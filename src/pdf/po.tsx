@@ -1,7 +1,7 @@
 import React from 'react';
 import { Document, Text, View } from '@react-pdf/renderer';
 import { D, formatMoneyDisplay, round2, sum } from '@/domain/money';
-import { resolveFormText, type FormHeader, type FormText } from '@/domain/form-templates';
+import { printsField, resolveFormText, type FormHeader, type FormText } from '@/domain/form-templates';
 import { PO_CONDITIONS } from '@/domain/po-conditions';
 import { type Signer } from '@/domain/signature';
 import { formatThaiDate } from '@/domain/thai';
@@ -58,6 +58,11 @@ export function PoPdfDoc({
   const signed: Signer[] = text.signatureLabels.map((label, i) => ({ ...signers?.[i], label }));
   // Printed in the order they sign: the purchaser, the purchasing head, then the approver on the right
   const signatures = signed;
+  // Parts the owner may leave off the print in ตั้งค่า > แบบฟอร์มเอกสาร
+  const showQuotation = printsField(text, 'quotationNo');
+  const showDelivery = printsField(text, 'deliveryDate');
+  const showContact = printsField(text, 'contact');
+  const showItemCode = printsField(text, 'itemCode');
 
   return (
     <Document>
@@ -87,16 +92,22 @@ export function PoPdfDoc({
           {/* As wide as the quantity-to-amount columns, so its lines run on into the table's */}
           <View style={{ width: RIGHT_CELL }}>
             <View style={[fs.cellBottom, { flexDirection: 'row' }]}>
-              {/* Quotation No. over the delivery date; the payment terms beside both */}
-              <View style={[fs.cellRight, { flex: 1 }]}>
-                <View style={[fs.cellBottom, CELL]}>
-                  <Field label="Quotation No." value="" labelWidth={64} tight />
+              {/* Quotation No. over the delivery date; the payment terms beside both. Either can be left off; with both off the terms take the row */}
+              {(showQuotation || showDelivery) && (
+                <View style={[fs.cellRight, { flex: 1 }]}>
+                  {showQuotation && (
+                    <View style={[showDelivery ? fs.cellBottom : {}, CELL]}>
+                      <Field label="Quotation No." value="" labelWidth={64} tight />
+                    </View>
+                  )}
+                  {showDelivery && (
+                    <View style={CELL}>
+                      <Field label="กำหนดส่งของ" value={po.deliveryDate ? formatThaiDate(po.deliveryDate) : '-'} labelWidth={60} tight />
+                    </View>
+                  )}
                 </View>
-                <View style={CELL}>
-                  <Field label="กำหนดส่งของ" value={po.deliveryDate ? formatThaiDate(po.deliveryDate) : '-'} labelWidth={60} tight />
-                </View>
-              </View>
-              <View style={[CELL, { width: TERMS_CELL }]}>
+              )}
+              <View style={[CELL, showQuotation || showDelivery ? { width: TERMS_CELL } : { flex: 1 }]}>
                 <Text style={fs.label}>เงื่อนไขการชำระเงิน :</Text>
                 {/* Thai typed without spaces still wraps inside the cell; WrapText's own inset undone */}
                 <View style={{ marginLeft: -3 }}>
@@ -107,11 +118,13 @@ export function PoPdfDoc({
             <View style={[fs.cellBottom, CELL]}>
               <Field label="สถานที่จัดส่ง" value={po.deliveryAddress || '-'} tight />
               {/* Who to call at the delivery place: the requester, as Contact Delivery was at the foot */}
-              <Field
-                label="Contact"
-                value={po.requesterName ? `${po.requesterName}${po.department ? ` (${po.department})` : ''}` : '-'}
-                tight
-              />
+              {showContact && (
+                <Field
+                  label="Contact"
+                  value={po.requesterName ? `${po.requesterName}${po.department ? ` (${po.department})` : ''}` : '-'}
+                  tight
+                />
+              )}
             </View>
             <View style={CELL}>
               <Field label="Project" value={`${po.projectCode} - ${po.projectName}`} tight />
@@ -138,7 +151,7 @@ export function PoPdfDoc({
               <RuledCell style={{ paddingHorizontal: 3 }}>
                 <Text>{l.description}</Text>
                 {l.detail ? <Text style={fs.small}>{l.detail}</Text> : null}
-                {l.ref?.itemCode ? <Text style={fs.small}>รหัสสินค้า {l.ref.itemCode}</Text> : null}
+                {l.ref?.itemCode && showItemCode ? <Text style={fs.small}>รหัสสินค้า {l.ref.itemCode}</Text> : null}
               </RuledCell>
               <RuledCell width={COL.qty} style={{ paddingHorizontal: 3 }}>
                 <Text style={{ textAlign: 'center' }}>

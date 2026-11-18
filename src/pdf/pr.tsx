@@ -1,7 +1,7 @@
 import React from 'react';
 import { Document, Text, View } from '@react-pdf/renderer';
 import { computeDocTotals, D, formatMoneyDisplay } from '@/domain/money';
-import { labelSigners, prFormKind, resolveFormText, type FormHeader, type FormText } from '@/domain/form-templates';
+import { labelSigners, prFormKind, printsField, resolveFormText, type FormHeader, type FormText } from '@/domain/form-templates';
 import { LINE_KIND_LABEL, PR_TYPE_META } from '@/domain/pr-type';
 import { type Signer } from '@/domain/signature';
 import { formatThaiDate } from '@/domain/thai';
@@ -61,6 +61,9 @@ export function PrPdfDoc({
   const signatures: Signer[] = labelSigners(signers ?? text.signatureLabels.map((label) => ({ label })), text.signatureLabels);
   // The goods form does not carry the department
   const requester = `${pr.requesterText || pr.requesterName}${pr.department && !goods ? ` (${pr.department})` : ''}`;
+  // Parts the owner may leave off the print in ตั้งค่า > แบบฟอร์มเอกสาร
+  const showContact = printsField(text, 'contact');
+  const showTerms = priced && printsField(text, 'paymentTerms');
 
   return (
     <Document>
@@ -81,8 +84,12 @@ export function PrPdfDoc({
             </View>
             <View style={[fs.pad, { flex: 1 }]}>
               <Field label="สถานที่จัดส่ง" value={pr.deliveryPlace || '-'} labelWidth={78} />
-              <Field label="Contact Delivery" value={requester} labelWidth={78} />
-              <Field label="Tel." value="" labelWidth={78} />
+              {showContact && (
+                <>
+                  <Field label="Contact Delivery" value={requester} labelWidth={78} />
+                  <Field label="Tel." value="" labelWidth={78} />
+                </>
+              )}
             </View>
           </View>
         ) : (
@@ -171,7 +178,7 @@ export function PrPdfDoc({
                   {l.detail ? <Text style={fs.small}>{l.detail}</Text> : null}
                   {/* The combined form says which part each line belongs to */}
                   {mixed ? <Text style={fs.small}>{LINE_KIND_LABEL[l.lineKind]}</Text> : null}
-                  {itemCode ? <Text style={fs.small}>รหัสสินค้า {itemCode}</Text> : null}
+                  {itemCode && printsField(text, 'itemCode') ? <Text style={fs.small}>รหัสสินค้า {itemCode}</Text> : null}
                 </RuledCell>
                 {!goods && (
                   <RuledCell width={PRICED_COL.boq}>
@@ -238,15 +245,18 @@ export function PrPdfDoc({
           )}
 
           {/* The goods form carries the contact up beside the delivery place */}
-          {!goods && (
+          {/* Either part can be left off in the settings; with both off the box goes, and Tel. goes with the contact */}
+          {!goods && (showContact || showTerms) && (
             <View style={[fs.box, { flexDirection: 'row', marginTop: 6 }]}>
-              <View style={[fs.cellRight, fs.pad, { flex: 1.1 }]}>
-                <Field label="Contact Delivery" value={requester} labelWidth={78} />
-                {priced && <Field label="เงื่อนไขการชำระเงิน" value={pr.paymentTerms || '-'} labelWidth={78} />}
+              <View style={[showContact ? fs.cellRight : {}, fs.pad, { flex: 1.1 }]}>
+                {showContact && <Field label="Contact Delivery" value={requester} labelWidth={78} />}
+                {showTerms && <Field label="เงื่อนไขการชำระเงิน" value={pr.paymentTerms || '-'} labelWidth={78} />}
               </View>
-              <View style={[fs.pad, { flex: 1 }]}>
-                <Field label="Tel." value="" labelWidth={30} />
-              </View>
+              {showContact && (
+                <View style={[fs.pad, { flex: 1 }]}>
+                  <Field label="Tel." value="" labelWidth={30} />
+                </View>
+              )}
             </View>
           )}
 
