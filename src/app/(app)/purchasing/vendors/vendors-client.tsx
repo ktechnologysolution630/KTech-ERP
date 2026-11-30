@@ -7,6 +7,7 @@ import { Search, Plus, Trash2 } from 'lucide-react';
 import { MasterWorkbookImport } from '@/components/master-workbook-import';
 import { VendorProfileDialog } from '@/components/vendor-profile-dialog';
 import { emptyVendorProfile } from '@/components/vendor-profile-values';
+import { nextRunningCode } from '@/domain/running-code';
 import { VendorDeleteDialog, VendorDeleteResultBanner } from '@/components/vendor-delete';
 import type { VendorDeleteResult } from '@/server/services/vendor-delete';
 import { deleteSuppliersAction } from './actions';
@@ -214,7 +215,7 @@ export function PurchasingVendorsClient({
       )}
 
       {/* Modal: เพิ่มซัพพลายเออร์ใหม่ */}
-      {showModal && <VendorProfileDialog vendorId={null} initial={emptyVendorProfile()} onClose={() => setShowModal(false)} />}
+      {showModal && <VendorProfileDialog vendorId={null} initial={{ ...emptyVendorProfile(), code: nextRunningCode(vendors.map((x) => x.code), 'V-') }} onClose={() => setShowModal(false)} />}
     </div>
   );
 }
