@@ -18,7 +18,7 @@ import { updateSettings } from '@/server/services/settings';
 async function setup() {
   const db = await createTestDb();
   const f = await seedBasics(db);
-  const boq = (no: string, description: string, qty: number, unit: string, materialRate: number) => ({
+  const boq = (no: string, description: string, qty: number, unit: string, materialRate: number, laborRate = 0) => ({
     isCategory: false,
     isBold: false,
     no,
@@ -26,7 +26,7 @@ async function setup() {
     qty,
     unit,
     materialRate,
-    laborRate: 0,
+    laborRate,
     note: '',
   });
   const header = {
@@ -47,7 +47,9 @@ async function setup() {
     ...header,
     lines: [
       { isCategory: true, isBold: true, no: '1', description: 'งานโครงสร้าง', qty: '', unit: '', materialRate: '', laborRate: '', note: '' },
-      boq('1.1', 'เหล็กเส้น DB12', 100, 'เส้น', 200),
+      boq('1.1', 'เหล็กเส้น DB12', 100, 'เส้น', 200, 30),
+      { isCategory: true, isBold: false, no: '1.2', description: 'งานผูกเหล็ก', qty: '', unit: '', materialRate: '', laborRate: '', note: '' },
+      boq('1.2.1', 'ผูกเหล็กคาน', 10, 'จุด', 0, 100),
     ],
   });
   await saveProjectMainBoq(db, f.users.owner, f.projectB, { ...header, lines: [boq('1.1', 'ปูนซีเมนต์', 50, 'ถุง', 150)] });
@@ -239,18 +241,50 @@ describe('PR over the BOQ quantity', () => {
     ).rejects.toMatchObject({ code: 'BOQ_LINE_MISMATCH' });
   });
 
-  test('hired work is not checked against the BOQ', async () => {
+  test('hired work draws on no BOQ line', async () => {
     const { db, f, steel } = await setup();
     const pr = await createPr(db, f.users.foreman, {
       projectId: f.projectA,
       prType: 'LABOR',
-      lines: [{ description: 'ค่าแรงผูกเหล็ก', unitName: 'งาน', category: 'งานโครงสร้าง', qty: D(1), estUnitPrice: D(5000), boqLineId: steel.id }],
+      lines: [{ description: 'ค่าแรงผูกเหล็ก', unitName: 'งาน', category: 'งานโครงสร้าง', qty: D(1), estUnitPrice: D(2000), boqLineId: steel.id }],
     });
     await submitPr(db, f.users.foreman, pr.id);
     const got = await getPr(db, f.users.pm, pr.id);
     expect(got.lines[0]!.boqLineId).toBeNull();
-    await approvePr(db, f.users.pm, pr.id, { boqReason: 'หน้างานใช้มากกว่าแบบ' });
+    expect(got.boqCheck.needsOwner).toBe(false);
+    await approvePr(db, f.users.pm, pr.id);
     expect((await getPr(db, f.users.pm, pr.id)).status).toBe('APPROVED');
+  });
+
+  test('hired work over the labour budget of its BOQ category needs the PM reason and the owner', async () => {
+    const { db, f } = await setup();
+    // งานโครงสร้าง labour in the BOQ: 100 × 30 + 10 × 100 (a sub-category keeps its parent) = 4,000
+    const labor = (category: string, amount: number) =>
+      createPr(db, f.users.foreman, {
+        projectId: f.projectA,
+        prType: 'LABOR',
+        lines: [{ description: 'ค่าแรง', unitName: 'งาน', category, qty: D(1), estUnitPrice: D(amount) }],
+      });
+    const first = await labor('งานโครงสร้าง', 3000);
+    await submitPr(db, f.users.foreman, first.id);
+    await approvePr(db, f.users.pm, first.id);
+    expect((await getPr(db, f.users.pm, first.id)).status).toBe('APPROVED');
+
+    const second = await labor('งานโครงสร้าง', 1500);
+    await submitPr(db, f.users.foreman, second.id);
+    expect((await getPr(db, f.users.pm, second.id)).boqCheck.laborOver).toEqual([
+      { category: 'งานโครงสร้าง', budget: '4000.00', requestedElsewhere: '3000.00', thisPr: '1500.00', over: '500.00' },
+    ]);
+    expect((await listPendingApprovals(db, f.users.pm)).find((a) => a.id === second.id)?.needsBoqReason).toBe(true);
+    await expect(approvePr(db, f.users.pm, second.id)).rejects.toMatchObject({ code: 'BOQ_REASON_REQUIRED' });
+    await approvePr(db, f.users.pm, second.id, { boqReason: 'ช่างเพิ่มงานรื้อแก้' });
+    expect((await getPr(db, f.users.pm, second.id)).status).toBe('OWNER_REVIEW');
+
+    // A category with no labour in the BOQ is over by the whole amount
+    const plumbing = await labor('งานสุขาภิบาล', 800);
+    await submitPr(db, f.users.foreman, plumbing.id);
+    expect((await getPr(db, f.users.pm, plumbing.id)).boqCheck.laborOver).toMatchObject([{ category: 'งานสุขาภิบาล', over: '800.00' }]);
+    await expect(approvePr(db, f.users.pm, plumbing.id)).rejects.toMatchObject({ code: 'BOQ_REASON_REQUIRED' });
   });
 
   test('the PR form lists the BOQ with what approved PRs already ask for', async () => {
@@ -259,7 +293,8 @@ describe('PR over the BOQ quantity', () => {
     await approvePr(db, f.users.pm, pr.id, { boqReason: 'หน้างานใช้มากกว่าแบบ' });
     const options = await listBoqQtyOptions(db, f.users.foreman);
     // The foreman only sees project A
-    expect(options).toEqual([
+    expect(options.map((o) => o.description)).toEqual(['เหล็กเส้น DB12', 'ผูกเหล็กคาน']);
+    expect(options.filter((o) => o.id === steel.id)).toEqual([
       expect.objectContaining({ id: steel.id, group: '1 งานโครงสร้าง', category: 'งานโครงสร้าง', unit: 'เส้น', qty: 100, requested: 30, remaining: 70 }),
     ]);
   });

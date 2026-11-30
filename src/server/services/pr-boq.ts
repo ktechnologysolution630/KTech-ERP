@@ -15,7 +15,15 @@ import {
 import { boqUsageLevel, type BoqUsageLevel } from '@/domain/boq-overrun';
 import { DomainError } from '@/domain/errors';
 import { D, type Decimal } from '@/domain/money';
-import { computePrBoqOver, stockCategoryOfBoq, type PrBoqOverLine } from '@/domain/pr-boq';
+import {
+  boqLaborBudgetByCategory,
+  computePrBoqOver,
+  computePrLaborOver,
+  prLaborAmount,
+  stockCategoryOfBoq,
+  type PrBoqOverLine,
+  type PrLaborOverLine,
+} from '@/domain/pr-boq';
 import { type StockCategory } from '@/domain/stock';
 import { formatQty } from '@/domain/pr-outstanding';
 import { type PrLineKind } from '@/domain/pr-type';
@@ -109,6 +117,10 @@ export interface PrLineForBoq {
   qty: Decimal.Value;
   boqLineId?: string | null;
   outsideBoq?: boolean;
+  /** Work category; labour lines are checked against its BOQ labour budget */
+  category?: string | null;
+  estUnitPrice?: Decimal.Value | null;
+  discount?: Decimal.Value | null;
 }
 
 /** Goods lines only draw on the BOQ; hired work is paid through milestones */
@@ -145,12 +157,60 @@ export interface PrBoqCheck {
   over: PrBoqOverLine[];
   /** Goods lines marked as not in the BOQ */
   outside: { description: string; qty: string; unit: string }[];
+  /** Work categories whose hired labour goes over the BOQ labour budget with this PR */
+  laborOver: PrLaborOverLine[];
   /** Over the BOQ quantity or outside it: the owner approves after the PM */
   needsOwner: boolean;
 }
 
-/** BOQ standing of a PR's goods lines against what other approved PRs already ask for */
-export async function checkPrBoq(tx: Db, prId: string | null, lines: PrLineForBoq[]): Promise<PrBoqCheck> {
+const NO_CATEGORY = 'ไม่ระบุหมวด';
+
+/** Hired labour other PRs past the PM ask for in each work category of a project */
+async function laborRequestedByCategory(tx: Db, projectId: string, excludePrId: string | null): Promise<Map<string, Decimal>> {
+  const rows = await tx
+    .select({ category: prLines.category, qty: prLines.qty, estUnitPrice: prLines.estUnitPrice, discount: prLines.discount })
+    .from(prLines)
+    .innerJoin(prs, eq(prs.id, prLines.prId))
+    .where(
+      and(
+        eq(prs.projectId, projectId),
+        eq(prLines.lineKind, 'LABOR'),
+        inArray(prs.status, [...COUNTING_STATUSES, 'CLOSED']),
+        excludePrId ? ne(prs.id, excludePrId) : undefined,
+      ),
+    );
+  const out = new Map<string, Decimal>();
+  for (const r of rows) {
+    const c = r.category || NO_CATEGORY;
+    out.set(c, (out.get(c) ?? D(0)).plus(prLaborAmount(r)));
+  }
+  return out;
+}
+
+/**
+ * Labour lines against the BOQ labour budget of their work category, counting other PRs past the PM.
+ * Only on a project with a BOQ; a category with no labour in the BOQ is over by the whole amount.
+ */
+async function checkPrLabor(tx: Db, projectId: string, prId: string | null, lines: PrLineForBoq[]): Promise<PrLaborOverLine[]> {
+  const thisPr = new Map<string, Decimal>();
+  for (const l of lines) {
+    if (l.lineKind !== 'LABOR') continue;
+    const c = l.category || NO_CATEGORY;
+    thisPr.set(c, (thisPr.get(c) ?? D(0)).plus(prLaborAmount(l)));
+  }
+  if (![...thisPr.values()].some((v) => v.gt(0))) return [];
+  const rows = await purchasableBoqRows(tx, projectId);
+  if (!rows.some((r) => !r.line.isCategory)) return [];
+  const elsewhere = await laborRequestedByCategory(tx, projectId, prId);
+  return computePrLaborOver({
+    budgetByCategory: boqLaborBudgetByCategory(rows.map((r) => r.line)),
+    thisPrByCategory: thisPr,
+    requestedElsewhereByCategory: elsewhere,
+  });
+}
+
+/** BOQ standing of a PR's goods lines, and of its labour lines when projectId is given, against what other approved PRs already ask for */
+export async function checkPrBoq(tx: Db, prId: string | null, lines: PrLineForBoq[], projectId?: string): Promise<PrBoqCheck> {
   const thisPr = new Map<string, Decimal>();
   const outside: PrBoqCheck['outside'] = [];
   for (const l of lines) {
@@ -164,7 +224,8 @@ export async function checkPrBoq(tx: Db, prId: string | null, lines: PrLineForBo
     requestedQtyByBoqLine(tx, ids, prId ?? undefined),
   ]);
   const over = computePrBoqOver({ boqLines: rows, thisPrByBoqLine: thisPr, requestedElsewhereByBoqLine: elsewhere });
-  return { over, outside, needsOwner: over.length > 0 || outside.length > 0 };
+  const laborOver = projectId ? await checkPrLabor(tx, projectId, prId, lines) : [];
+  return { over, outside, laborOver, needsOwner: over.length > 0 || outside.length > 0 || laborOver.length > 0 };
 }
 
 /**

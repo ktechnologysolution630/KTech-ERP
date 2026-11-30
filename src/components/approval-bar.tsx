@@ -8,6 +8,7 @@ export function ApprovalBar({
   onApprove,
   onReject,
   requireOverrideReason = false,
+  overrideRequired = false,
   overrideLabel = 'เหตุผลอนุมัติกรณีเกินยอด PO (ถ้ามี)',
   overridePlaceholder = 'ระบุเหตุผลกรณีจ่ายเกินยอด PO...',
 }: {
@@ -17,6 +18,8 @@ export function ApprovalBar({
   onApprove: (overrideReason?: string) => Promise<void | string>;
   onReject: (reason: string) => Promise<void | string>;
   requireOverrideReason?: boolean;
+  /** The approve button stays off until the reason is typed */
+  overrideRequired?: boolean;
   overrideLabel?: string;
   overridePlaceholder?: string;
 }) {
@@ -44,7 +47,8 @@ export function ApprovalBar({
         <div className="flex items-center gap-2">
           <button
             type="button"
-            disabled={pending}
+            disabled={pending || (overrideRequired && !overrideReason.trim())}
+            title={overrideRequired && !overrideReason.trim() ? 'ใส่เหตุผลก่อนจึงจะกดอนุมัติได้' : undefined}
             onClick={() => {
               setError(null);
               startTransition(async () => {
@@ -82,7 +86,9 @@ export function ApprovalBar({
             value={overrideReason}
             onChange={(e) => setOverrideReason(e.target.value)}
             placeholder={overridePlaceholder}
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+            required={overrideRequired}
+            maxLength={2000}
+            className={`w-full rounded-lg border bg-white px-3 py-1.5 text-xs ${overrideRequired && !overrideReason.trim() ? 'border-orange-400' : 'border-slate-300'}`}
           />
         </div>
       )}

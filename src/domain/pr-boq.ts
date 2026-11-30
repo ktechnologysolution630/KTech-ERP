@@ -77,3 +77,77 @@ export function computePrBoqOver(input: {
   }
   return lines;
 }
+
+/** A BOQ row as far as the labour budget of each work category is concerned, in sheet order */
+export interface BoqLaborRow {
+  boqId: string;
+  isCategory: boolean;
+  no: string;
+  description: string;
+  qty: Decimal.Value | null;
+  laborRate: Decimal.Value | null;
+}
+
+/**
+ * Labour budget (qty × labour rate) of each PR work category. A category row sets the work category
+ * of the rows below it until the next one that names another; a sub-category whose name says nothing
+ * (งานฉาบและผิวผนัง under งานสถาปัตยกรรม) keeps its parent's.
+ */
+export function boqLaborBudgetByCategory(rows: BoqLaborRow[]): Map<StockCategory, Decimal> {
+  const out = new Map<StockCategory, Decimal>();
+  let current: { boqId: string; category: StockCategory } | null = null;
+  for (const r of rows) {
+    if (current && current.boqId !== r.boqId) current = null;
+    if (r.isCategory) {
+      const c = stockCategoryOfBoq([r.no, r.description].join(' '));
+      if (c) current = { boqId: r.boqId, category: c };
+      continue;
+    }
+    const c = current?.category ?? stockCategoryOfBoq(r.description);
+    if (!c || r.qty === null || r.laborRate === null) continue;
+    const amount = D(r.qty).times(r.laborRate).toDecimalPlaces(2);
+    if (amount.gt(0)) out.set(c, (out.get(c) ?? D(0)).plus(amount));
+  }
+  return out;
+}
+
+/** One work category whose hired labour, with this PR, goes over the BOQ labour budget */
+export interface PrLaborOverLine {
+  category: string;
+  budget: string;
+  /** Hired labour other PRs past the PM already ask for in this category */
+  requestedElsewhere: string;
+  thisPr: string;
+  /** How far the category ends up over its budget, never more than this PR asks */
+  over: string;
+}
+
+/** Labour lines of a PR checked against the BOQ labour budget of their work category */
+export function computePrLaborOver(input: {
+  budgetByCategory: Map<string, Decimal>;
+  thisPrByCategory: Map<string, Decimal>;
+  requestedElsewhereByCategory: Map<string, Decimal>;
+}): PrLaborOverLine[] {
+  const out: PrLaborOverLine[] = [];
+  for (const [category, thisPr] of input.thisPrByCategory) {
+    if (thisPr.lte(0)) continue;
+    const budget = input.budgetByCategory.get(category) ?? D(0);
+    const elsewhere = input.requestedElsewhereByCategory.get(category) ?? D(0);
+    const overall = elsewhere.plus(thisPr).minus(budget);
+    if (overall.lte(0)) continue;
+    out.push({
+      category,
+      budget: budget.toFixed(2),
+      requestedElsewhere: elsewhere.toFixed(2),
+      thisPr: thisPr.toFixed(2),
+      over: Decimal.min(overall, thisPr).toFixed(2),
+    });
+  }
+  return out;
+}
+
+/** Baht a labour line asks for: qty × estimated unit price less its discount */
+export function prLaborAmount(l: { qty: Decimal.Value; estUnitPrice?: Decimal.Value | null; discount?: Decimal.Value | null }): Decimal {
+  const gross = D(l.qty).times(l.estUnitPrice ?? 0).minus(l.discount ?? 0);
+  return gross.gt(0) ? gross.toDecimalPlaces(2) : D(0);
+}

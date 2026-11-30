@@ -35,7 +35,7 @@ import { decideBoqOverrun } from './boq-overrun';
 import { approveCloseShort, rejectCloseShort } from './close-short';
 import { poPendingGross } from './inbox';
 import { approvePo, rejectPo, reviewPo } from './po';
-import { approvePr, projectIdsWithPm, rejectPr } from './pr';
+import { approvePr, prNeedsBoqReason, projectIdsWithPm, rejectPr } from './pr';
 import { transitionPrv } from './prv';
 import { approvePv, rejectPv } from './pv';
 import { getSettings } from './settings';
@@ -160,7 +160,11 @@ export async function listPendingApprovals(db: Db, actor: SessionUser): Promise<
     const atOwner = pr.status === 'OWNER_REVIEW';
     if (!can(actor, atOwner ? 'pr.approveOverBoq' : 'pr.approve', { projectId: pr.projectId, projectHasPm: withPm.has(pr.projectId) })) continue;
     const title = atOwner ? 'ขออนุมัติซื้อเกิน BOQ (PM อนุมัติแล้ว)' : 'ขออนุมัติซื้อวัสดุ';
-    result.push(item({ type: 'PR', id: pr.id, number: pr.number, title, amount: null, href: `/pr/${pr.id}`, projectId: pr.projectId, createdAt: pr.createdAt, requesterId: pr.requestedBy }));
+    const needsBoqReason = !atOwner && (await prNeedsBoqReason(db, pr.id, pr.projectId));
+    result.push({
+      ...item({ type: 'PR', id: pr.id, number: pr.number, title, amount: null, href: `/pr/${pr.id}`, projectId: pr.projectId, createdAt: pr.createdAt, requesterId: pr.requestedBy }),
+      ...(needsBoqReason ? { needsBoqReason } : {}),
+    });
   }
 
   for (const po of poRows) {
