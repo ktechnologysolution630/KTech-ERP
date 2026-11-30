@@ -387,21 +387,22 @@ export async function updatePr(
   });
 }
 
-/** Refusal code when a PR outside or over the BOQ is sent without a reason */
+/** Refusal code when the PM approves a PR outside or over the BOQ without a reason */
 export const BOQ_REASON_REQUIRED = 'BOQ_REASON_REQUIRED';
 
-/** The reason the requester gave, on the latest send, for asking outside or over the BOQ */
+/** The latest reason given for asking outside or over the BOQ: the PM's at approval, or an older requester's one */
 export function latestBoqReason(activities: { action: string; data: unknown }[]): string | null {
-  const sent = activities.find((a) => a.action === 'submit');
-  const reason = (sent?.data as { boqReason?: unknown } | null | undefined)?.boqReason;
-  return typeof reason === 'string' && reason.trim() ? reason : null;
+  for (const a of activities) {
+    const reason = (a.data as { boqReason?: unknown } | null | undefined)?.boqReason;
+    if (typeof reason === 'string' && reason.trim()) return reason;
+  }
+  return null;
 }
 
 export async function submitPr(
   db: Db,
   actor: SessionUser,
   id: string,
-  opts: { boqReason?: string | null } = {},
 ): Promise<void> {
   await db.transaction(async (tx) => {
     const [pr] = await tx.select().from(prs).where(eq(prs.id, id)).limit(1);
@@ -415,13 +416,6 @@ export async function submitPr(
       throw new DomainError('EMPTY_PR', 'ต้องมีรายการอย่างน้อย 1 รายการ');
     }
     await assertPrBoqLinesChosen(tx, pr.projectId, lines);
-
-    // Asking outside the BOQ or over it: the requester says why, for the PM and the owner
-    const boqReason = (opts.boqReason ?? '').trim().slice(0, 2000);
-    const { needsOwner } = await checkPrBoq(tx, id, lines);
-    if (needsOwner && !boqReason) {
-      throw new DomainError(BOQ_REASON_REQUIRED, 'ใบนี้มีรายการนอก BOQ หรือเกิน BOQ กรุณาใส่เหตุผลก่อนส่งขออนุมัติ');
-    }
 
     await tx
       .update(prs)
@@ -440,16 +434,7 @@ export async function submitPr(
       entityId: id,
       action: 'submit',
       userId: actor.id,
-      ...(needsOwner ? { note: `เหตุผลนอก/เกิน BOQ: ${boqReason}`, data: { boqReason } } : {}),
     });
-    if (needsOwner) {
-      await tx.insert(comments).values({
-        entityType: 'PR',
-        entityId: id,
-        userId: actor.id,
-        body: `เหตุผลที่ขอนอก/เกิน BOQ: ${boqReason}`,
-      });
-    }
 
     // The project's PM decides; without one, the owner decides in the PM's place
     const pms = await usersWithRole(tx, ['PM'], pr.projectId);
@@ -468,7 +453,12 @@ export async function submitPr(
  * SUBMITTED → APPROVED, or SUBMITTED → OWNER_REVIEW → APPROVED. The owner approving at the first
  * step covers both.
  */
-export async function approvePr(db: Db, actor: SessionUser, id: string): Promise<void> {
+export async function approvePr(
+  db: Db,
+  actor: SessionUser,
+  id: string,
+  opts: { boqReason?: string | null } = {},
+): Promise<void> {
   await db.transaction(async (tx) => {
     const [pr] = await tx.select().from(prs).where(eq(prs.id, id)).limit(1);
     if (!pr) throw new DomainError('NOT_FOUND', 'ไม่พบใบขอซื้อ', 404);
@@ -498,13 +488,27 @@ export async function approvePr(db: Db, actor: SessionUser, id: string): Promise
     }
 
     const check = await checkPrBoq(tx, pr.id, lines);
+    // Outside the BOQ or over it: the PM (or the owner in the PM's place) says why before approving
+    const boqReason = (opts.boqReason ?? '').trim().slice(0, 2000);
+    if (check.needsOwner && !boqReason) {
+      throw new DomainError(BOQ_REASON_REQUIRED, 'ใบนี้มีรายการนอก BOQ หรือเกิน BOQ กรุณาใส่เหตุผลก่อนอนุมัติ');
+    }
+    const reasonLog = check.needsOwner ? { data: { boqReason } } : {};
+    if (check.needsOwner) {
+      await tx.insert(comments).values({
+        entityType: 'PR',
+        entityId: id,
+        userId: actor.id,
+        body: `เหตุผลที่ขอนอก/เกิน BOQ: ${boqReason}`,
+      });
+    }
     if (check.needsOwner && !can(actor, 'pr.approveOverBoq', { projectId: pr.projectId })) {
       const summary = boqSummary(check);
       await tx
         .update(prs)
         .set({ status: 'OWNER_REVIEW', pmApprovedBy: actor.id, pmApprovedAt: new Date(), updatedAt: new Date() })
         .where(eq(prs.id, id));
-      await logActivity(tx, { entityType: 'PR', entityId: id, action: 'pm_approve', userId: actor.id, note: summary });
+      await logActivity(tx, { entityType: 'PR', entityId: id, action: 'pm_approve', userId: actor.id, note: summary, ...reasonLog });
       const owners = await usersWithRole(tx, ['OWNER']);
       await notify(tx, owners, {
         title: `ใบขอซื้อ ${pr.number} ขอซื้อเกิน BOQ รอเจ้าของอนุมัติ: ${summary}`,
@@ -529,7 +533,7 @@ export async function approvePr(db: Db, actor: SessionUser, id: string): Promise
         entityId: id,
         action: 'approve',
         userId: actor.id,
-        ...(check.needsOwner ? { note: boqSummary(check) } : {}),
+        ...(check.needsOwner ? { note: boqSummary(check), ...reasonLog } : {}),
       });
       const buyers = await usersWithRole(tx, ['PURCHASING', 'PURCHASING_HEAD']);
       await notify(tx, [pr.requestedBy, ...buyers], {

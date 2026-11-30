@@ -35,7 +35,7 @@ export const APPROVAL_TYPE_LABELS: Record<ApprovalType, string> = {
 /** Types whose workflow keeps a note with the decision; stock adjustments have none, so nothing is asked. */
 export const takesDecisionNote = (type: ApprovalType): boolean => type !== 'STOCK_ADJUST';
 /** A note given when approving is only kept by these; the others record just the rejection reason. */
-export const keepsApprovalNote = (type: ApprovalType): boolean => !['PR', 'PO', 'PO_REVIEW', 'CLOSE_SHORT', 'STOCK_ADJUST'].includes(type);
+export const keepsApprovalNote = (type: ApprovalType): boolean => !['PO', 'PO_REVIEW', 'CLOSE_SHORT', 'STOCK_ADJUST'].includes(type);
 
 export interface ApprovalItem {
   type: ApprovalType;
