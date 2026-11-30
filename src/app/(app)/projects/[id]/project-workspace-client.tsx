@@ -740,7 +740,7 @@ export function ProjectWorkspaceClient({
             tasks={tasks}
             groupSource={taskList.groupSource}
             groupOptions={taskList.groupOptions}
-            canManage={taskList.canManage}
+            canCreate={taskList.canCreate}
             canUpdateProgress={taskList.canUpdateProgress}
             users={allUsers}
             today={today}

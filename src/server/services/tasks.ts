@@ -30,6 +30,8 @@ export interface TaskDto {
   assigneeId: string | null;
   assigneeName: string | null;
   hasChildren: boolean;
+  /** The viewer may edit or delete this task (managers: any task; foremen: tasks they added) */
+  canEdit: boolean;
 }
 
 /** Where the กลุ่มงาน picker's ready-made groups come from */
@@ -43,6 +45,8 @@ export interface ProjectTaskList {
   groupSource: TaskGroupSource;
   groupOptions: TaskGroupOption[];
   canManage: boolean;
+  /** May add tasks (managers, and foremen of the project) */
+  canCreate: boolean;
   canUpdateProgress: boolean;
 }
 
@@ -109,6 +113,16 @@ async function loadTask(db: Db, taskId: string) {
   const [task] = await db.select().from(projectTasks).where(eq(projectTasks.id, taskId)).limit(1);
   if (!task) throw new DomainError('NOT_FOUND', 'ไม่พบงาน', 404);
   return task;
+}
+
+/** Managers edit any task; a foreman (task.create only) edits the tasks they added themselves. */
+function canEditTask(actor: SessionUser, task: { projectId: string; createdBy: string | null }) {
+  if (can(actor, 'task.manage', { projectId: task.projectId })) return true;
+  return task.createdBy === actor.id && can(actor, 'task.create', { projectId: task.projectId });
+}
+
+function assertCanEdit(actor: SessionUser, task: { projectId: string; createdBy: string | null }) {
+  if (!canEditTask(actor, task)) assertCan(actor, 'task.manage', { projectId: task.projectId });
 }
 
 async function assertAssignee(db: Db, assigneeId: string | null | undefined) {
@@ -197,10 +211,12 @@ export async function listProjectTasks(
       assigneeId: task.assigneeId,
       assigneeName,
       hasChildren: childrenOf.has(task.id),
+      canEdit: canEditTask(actor, task),
     })),
     groupSource: groups.source,
     groupOptions: groups.options,
     canManage: can(actor, 'task.manage', { projectId }),
+    canCreate: can(actor, 'task.create', { projectId }),
     canUpdateProgress: can(actor, 'task.progress', { projectId }),
   };
 }
@@ -212,7 +228,7 @@ export async function createTask(
   input: CreateTaskInput,
 ): Promise<{ id: string }> {
   await assertProject(db, projectId);
-  assertCan(actor, 'task.manage', { projectId });
+  assertCan(actor, 'task.create', { projectId });
   const data = assertValid(createSchema.safeParse(input));
   assertDates(data.startDate, data.dueDate);
   await assertAssignee(db, data.assigneeId);
@@ -304,7 +320,8 @@ export async function updateTask(
   const data = assertValid(updateSchema.safeParse(input));
   const keys = Object.keys(data).filter((k) => data[k as keyof typeof data] !== undefined);
   const progressOnly = keys.length > 0 && keys.every((k) => PROGRESS_ONLY_KEYS.has(k));
-  assertCan(actor, progressOnly ? 'task.progress' : 'task.manage', { projectId: task.projectId });
+  if (progressOnly) assertCan(actor, 'task.progress', { projectId: task.projectId });
+  else assertCanEdit(actor, task);
 
   assertDates(
     data.startDate !== undefined ? data.startDate : task.startDate,
@@ -334,6 +351,6 @@ export async function updateTask(
 /** Deletes a task; its sub-tasks go with it (FK cascade). */
 export async function deleteTask(db: Db, actor: SessionUser, taskId: string): Promise<void> {
   const task = await loadTask(db, taskId);
-  assertCan(actor, 'task.manage', { projectId: task.projectId });
+  assertCanEdit(actor, task);
   await db.delete(projectTasks).where(eq(projectTasks.id, taskId));
 }
