@@ -1,0 +1,2 @@
+ALTER TABLE "payables" ADD COLUMN "prv_id" uuid;--> statement-breakpoint
+ALTER TABLE "payables" ADD CONSTRAINT "payables_prv_id_prvs_id_fk" FOREIGN KEY ("prv_id") REFERENCES "public"."prvs"("id") ON DELETE no action ON UPDATE no action;

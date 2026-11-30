@@ -76,7 +76,13 @@ export default async function PrvDetailPage({ params }: { params: Promise<{ id: 
           </div>
           <div>
             <span className="text-slate-500">อ้างอิงใบสั่งซื้อ PO:</span>{' '}
-            <strong className="font-mono text-slate-900">{prv.po?.number || '-'}</strong>
+            {prv.po ? (
+              <Link href={`/po/${prv.po.id}`} className="font-mono font-bold text-blue-700 hover:underline print:text-slate-900 print:no-underline">
+                {prv.po.number}
+              </Link>
+            ) : (
+              <strong className="font-mono text-slate-900">-</strong>
+            )}
           </div>
         </div>
       </div>
@@ -233,7 +239,7 @@ export default async function PrvDetailPage({ params }: { params: Promise<{ id: 
           กลับไปหน้ารายการ PRV
         </Link>
 
-        <PrvActions id={prv.id} vendorId={prv.vendorId} allowed={prv.allowed} />
+        <PrvActions id={prv.id} vendorId={prv.vendorId} allowed={prv.allowed} payment={prv.payment} />
       </div>
 
       {sheet}

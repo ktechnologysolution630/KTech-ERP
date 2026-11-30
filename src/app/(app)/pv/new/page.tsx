@@ -11,7 +11,7 @@ import { SearchSelect } from '@/components/search-select';
 export default async function NewPvPage({
   searchParams,
 }: {
-  searchParams: Promise<{ vendorId?: string; error?: string | string[] }>;
+  searchParams: Promise<{ vendorId?: string; payableId?: string; error?: string | string[] }>;
 }) {
   const sp = await searchParams;
   const actor = await requireUser();
@@ -98,7 +98,8 @@ export default async function NewPvPage({
                 beforeVat: p.beforeVat,
                 gross: p.gross,
                 whtRate: p.defaultWhtRate,
-                checked: true,
+                // Opened from an approved PRV: tick only that claim's debt
+                checked: !sp.payableId || p.id === sp.payableId,
               }))}
             />
           )}

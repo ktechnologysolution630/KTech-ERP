@@ -14,6 +14,7 @@ import { listAttachments, listComments } from '@/server/services/attachments';
 import { type SerializedPoRevisionPayload } from '@/server/services/po';
 import { getCloseShortRequestsForPo } from '@/server/services/close-short';
 import { getPoSummary } from '@/server/services/invoice';
+import { listPrvsForPo } from '@/server/services/prv';
 import { listPoReceipts } from '@/server/services/receipt';
 import { getSettings } from '@/server/services/settings';
 import { ActivityFeed } from '@/components/activity-feed';
@@ -75,6 +76,11 @@ export default async function PoDetailPage({
       getCloseShortRequestsForPo(db, id),
       getPoSummary(db, id),
     ]);
+  const prvsForPo = await listPrvsForPo(db, id);
+  // Payments asked for from a project PO go through a ใบขอเบิก (PRV): PM checks, the owner approves, then accounting pays by PV
+  const poPayable = po.status === 'APPROVED' || po.status === 'ORDERED' || po.status === 'COMPLETED';
+  const viaPrv = Boolean(po.projectId);
+  const canOpenPrv = viaPrv && poPayable && can(actor, 'prv.create', { projectId: po.projectId! });
   const boqCheck = po.projectId ? await getPoBoqCheck(db, actor, id) : null;
   const signers = await poSigners(db, po);
   // Prices are the office's business: site staff see the order, not what other projects paid
@@ -362,7 +368,16 @@ export default async function PoDetailPage({
                   </td>
                   <td className="px-3 py-2 flex items-center gap-2">
                     <DocStatusBadge status={inst.status} />
+                    {inst.status === 'PENDING' && canOpenPrv && (
+                      <Link
+                        href={`/prv/new?poId=${po.id}&installment=${inst.seq}`}
+                        className="rounded bg-amber-600 hover:bg-amber-700 text-white px-2 py-1 text-[11px] font-medium"
+                      >
+                        ขอเบิกงวดนี้ (PRV)
+                      </Link>
+                    )}
                     {inst.status === 'PENDING' &&
+                      !viaPrv &&
                       (po.status === 'APPROVED' || po.status === 'ORDERED') &&
                       can(actor, 'payable.request') && (
                         <form
@@ -384,6 +399,40 @@ export default async function PoDetailPage({
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {prvsForPo.length > 0 && (
+        <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-2">
+          <h3 className="text-sm font-semibold text-slate-900">ใบขอเบิกเงิน (PRV) ของ PO นี้</h3>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[560px] text-xs">
+              <thead className="bg-slate-50 text-slate-600">
+                <tr>
+                  <th className="px-3 py-2 text-left">เลขที่</th>
+                  <th className="px-3 py-2 text-left">วันที่</th>
+                  <th className="px-3 py-2 text-right">ขอเบิก (รวม VAT)</th>
+                  <th className="px-3 py-2 text-right">จ่ายสุทธิ</th>
+                  <th className="px-3 py-2 text-left">สถานะ</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {prvsForPo.map((r) => (
+                  <tr key={r.id}>
+                    <td className="px-3 py-2">
+                      <Link href={`/prv/${r.id}`} className="font-mono font-medium text-blue-700 hover:underline">
+                        {r.prvNumber}
+                      </Link>
+                    </td>
+                    <td className="px-3 py-2">{formatThaiDate(r.date)}</td>
+                    <td className="px-3 py-2 text-right">฿{formatMoneyDisplay(D(r.totalAmount).plus(r.vatAmount).toFixed(2))}</td>
+                    <td className="px-3 py-2 text-right font-medium">฿{formatMoneyDisplay(r.netAmount)}</td>
+                    <td className="px-3 py-2">{prvStageLabel(r.status, r.payableStatus)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
@@ -485,7 +534,17 @@ export default async function PoDetailPage({
             </form>
           )}
 
+        {canOpenPrv && (
+          <Link
+            href={`/prv/new?poId=${po.id}`}
+            className="rounded-lg bg-amber-600 hover:bg-amber-700 text-white px-4 py-2 text-xs font-medium"
+          >
+            {po.paymentType === 'PREPAID' ? 'ขอเบิกเงินล่วงหน้า (PRV)' : 'ขอเบิกเงิน (PRV)'}
+          </Link>
+        )}
+
         {po.paymentType === 'PREPAID' &&
+          !viaPrv &&
           (po.status === 'APPROVED' || po.status === 'ORDERED') &&
           can(actor, 'payable.request') && (
             <form
@@ -576,4 +635,19 @@ export default async function PoDetailPage({
       </div>
     </div>
   );
+}
+
+/** Where a claim from this PO stands, from asking to paid */
+function prvStageLabel(status: string, payableStatus: string | null): string {
+  if (payableStatus === 'PAID') return 'จ่ายแล้ว';
+  if (payableStatus === 'IN_PV') return 'อยู่ในใบสำคัญจ่าย (PV)';
+  const labels: Record<string, string> = {
+    DRAFT: 'ร่าง',
+    SUBMITTED: 'รอ PM ตรวจ',
+    PM_VERIFIED: 'รอเจ้าของอนุมัติ',
+    APPROVED: 'อนุมัติแล้ว รอบัญชีทำ PV',
+    PV_CREATED: 'ออก PV แล้ว',
+    REJECTED: 'ไม่อนุมัติ',
+  };
+  return labels[status] ?? status;
 }

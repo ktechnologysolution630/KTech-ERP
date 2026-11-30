@@ -11,9 +11,12 @@ export function PrvActions({
   id,
   vendorId,
   allowed,
+  payment,
 }: {
   id: string;
   vendorId: string | null;
+  /** The debt approval set up and the PV paying it, once there is one */
+  payment?: { payableId: string; payableStatus: string; pvId: string | null; pvNumber: string | null } | null;
   allowed: { submit: boolean; edit: boolean; verify: boolean; approve: boolean; pay: boolean };
 }) {
   const router = useRouter();
@@ -76,8 +79,16 @@ export function PrvActions({
           </>
         )}
         {allowed.pay && vendorId && (
-          <Link href={`/pv/new?vendorId=${vendorId}`} className={`${btn} bg-purple-600 hover:bg-purple-700 text-white`}>
+          <Link
+            href={`/pv/new?vendorId=${vendorId}${payment ? `&payableId=${payment.payableId}` : ''}`}
+            className={`${btn} bg-purple-600 hover:bg-purple-700 text-white`}
+          >
             ออกใบสำคัญจ่าย (PV) ➔
+          </Link>
+        )}
+        {payment?.pvId && (
+          <Link href={`/pv/${payment.pvId}`} className={`${btn} bg-purple-50 text-purple-800 hover:bg-purple-100`}>
+            {payment.payableStatus === 'PAID' ? 'จ่ายแล้ว' : 'อยู่ใน'} ใบสำคัญจ่าย {payment.pvNumber}
           </Link>
         )}
       </div>
