@@ -43,7 +43,7 @@ describe('printed purchase requisition', () => {
       prType: 'GOODS',
       lines: [{ description: 'เหล็กเส้น DB12', unitName: 'เส้น', category: 'งานโครงสร้าง', qty: D(10), boqLineId: steel.id, itemId: f.itemCement }],
     });
-    await submitPr(db, f.users.foreman, pr.id);
+    await submitPr(db, f.users.foreman, pr.id, { boqReason: 'หน้างานใช้มากกว่าแบบ' });
     await approvePr(db, f.users.pm, pr.id);
     const doc = await getPr(db, f.users.pm, pr.id);
 
@@ -62,7 +62,7 @@ describe('printed purchase requisition', () => {
       prType: 'GOODS',
       lines: [{ description: 'ตะปู', unitName: 'กล่อง', category: 'งานโครงสร้าง', qty: D(3), outsideBoq: true }],
     });
-    await submitPr(db, f.users.foreman, pr.id);
+    await submitPr(db, f.users.foreman, pr.id, { boqReason: 'หน้างานใช้มากกว่าแบบ' });
     await approvePr(db, f.users.pm, pr.id);
 
     const waiting = await getPr(db, f.users.owner, pr.id);
@@ -88,7 +88,7 @@ describe('printed purchase requisition', () => {
       prType: 'LABOR',
       lines: [{ description: 'ค่าแรงเทพื้น', unitName: 'ตร.ม.', category: 'งานโครงสร้าง', qty: D(20), estUnitPrice: D(150) }],
     });
-    await submitPr(db, f.users.otherForeman, pr.id);
+    await submitPr(db, f.users.otherForeman, pr.id, { boqReason: 'หน้างานใช้มากกว่าแบบ' });
     await approvePr(db, f.users.owner, pr.id);
 
     expect(await boxes(db, await getPr(db, f.users.owner, pr.id))).toEqual([

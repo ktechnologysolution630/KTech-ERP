@@ -6,7 +6,9 @@ import { getDb } from '@/db/client';
 import { DomainError } from '@/domain/errors';
 import { requireDecider, requireWriter } from '@/server/auth/current-user';
 import { addComment } from '@/server/services/attachments';
+import { withErrorParam } from '@/lib/action-outcome';
 import {
+  BOQ_REASON_REQUIRED,
   approvePr,
   cancelPr,
   closePr,
@@ -33,9 +35,18 @@ export async function createPrAction(
   let created: { id: string };
   try {
     created = await createPr(db, actor, input);
-    if (input.submitNow) await submitPr(db, actor, created.id);
   } catch (err) {
     if (err instanceof DomainError) return { ok: false, error: err.message };
+    throw err;
+  }
+  try {
+    if (input.submitNow) await submitPr(db, actor, created.id);
+  } catch (err) {
+    // Saved already: send it from its page, where the BOQ reason is asked
+    if (err instanceof DomainError) {
+      revalidatePath('/pr');
+      redirect(withErrorParam(`/pr/${created.id}`, err.message));
+    }
     throw err;
   }
   revalidatePath('/pr');
@@ -52,6 +63,12 @@ export async function updatePrAction(
     await updatePr(db, actor, id, input);
     if (input.submitNow) await submitPr(db, actor, id);
   } catch (err) {
+    // Saved already: send it from its page, where the BOQ reason is asked
+    if (err instanceof DomainError && err.code === BOQ_REASON_REQUIRED) {
+      revalidatePath(`/pr/${id}`);
+      revalidatePath('/pr');
+      redirect(withErrorParam(`/pr/${id}`, err.message));
+    }
     if (err instanceof DomainError) return { ok: false, error: err.message };
     throw err;
   }
@@ -60,10 +77,10 @@ export async function updatePrAction(
   redirect(`/pr/${id}`);
 }
 
-export async function submitPrAction(id: string) {
+export async function submitPrAction(id: string, boqReason?: string | null) {
   const actor = await requireWriter();
   const db = await getDb();
-  await submitPr(db, actor, id);
+  await submitPr(db, actor, id, { boqReason });
   revalidatePath(`/pr/${id}`);
   revalidatePath('/pr');
 }

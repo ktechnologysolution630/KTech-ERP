@@ -10,7 +10,7 @@ import { can } from '@/server/policy';
 import { listActivity } from '@/server/services/activity';
 import { listAttachments, listComments } from '@/server/services/attachments';
 import { VAT_MODE_LABEL } from '@/components/doc-paper';
-import { getPr, projectIdsWithPm } from '@/server/services/pr';
+import { getPr, latestBoqReason, projectIdsWithPm } from '@/server/services/pr';
 import { LINE_KIND_LABEL, PR_TYPE_META } from '@/domain/pr-type';
 import { formatQty } from '@/domain/pr-outstanding';
 import { ActivityFeed } from '@/components/activity-feed';
@@ -70,11 +70,17 @@ export default async function PrDetailPage({
     (pr.status === 'OWNER_REVIEW' && can(actor, 'pr.approveOverBoq', { projectId: pr.projectId }));
   // Over the BOQ (or outside it): the owner approves after the PM
   const { boqCheck } = pr;
+  const sendable = pr.status === 'DRAFT' || (pr.status === 'REJECTED' && canEditPr(actor, pr));
+  // Outside the BOQ or over it: the requester must say why before sending
+  const needsBoqReason = boqCheck.needsOwner && sendable;
+  const boqReason = latestBoqReason(activities);
   const showBoqCheck =
     boqCheck.needsOwner &&
-    (pr.status === 'SUBMITTED' || pr.status === 'OWNER_REVIEW' || ((pr.status === 'APPROVED' || pr.status === 'CLOSED') && !!pr.pmApprovedBy));
-  const boqHeading =
-    pr.status === 'SUBMITTED'
+    (needsBoqReason ||
+      pr.status === 'SUBMITTED' || pr.status === 'OWNER_REVIEW' || ((pr.status === 'APPROVED' || pr.status === 'CLOSED') && !!pr.pmApprovedBy));
+  const boqHeading = needsBoqReason
+    ? 'ใบนี้มีรายการนอก BOQ หรือเกิน BOQ: ใส่เหตุผลในช่องด้านล่างก่อนส่งขออนุมัติ'
+    : pr.status === 'SUBMITTED'
       ? 'ใบนี้ขอเกิน BOQ: เมื่อ PM อนุมัติแล้ว จะส่งต่อให้เจ้าของอนุมัติอีกขั้น'
       : pr.status === 'OWNER_REVIEW'
       ? 'PM อนุมัติแล้ว รอเจ้าของอนุมัติ เพราะขอเกิน BOQ'
@@ -162,6 +168,11 @@ export default async function PrDetailPage({
               </li>
             ))}
           </ul>
+          {boqReason && !needsBoqReason && (
+            <p className="mt-2 rounded-lg bg-white/70 px-3 py-2 text-orange-900">
+              <strong>เหตุผลจากผู้ขอซื้อ:</strong> {boqReason}
+            </p>
+          )}
           {pr.pmApprovedByName && pr.pmApprovedAt && (
             <p className="mt-2 text-orange-800">
               PM อนุมัติแล้ว: {pr.pmApprovedByName} · {formatThaiDate(pr.pmApprovedAt)}
@@ -309,16 +320,32 @@ export default async function PrDetailPage({
 
       <div className="flex flex-wrap gap-2">
         {/* A PR sent back can go again as it is, or after แก้ไข */}
-        {(pr.status === 'DRAFT' || (pr.status === 'REJECTED' && canEdit)) && (
+        {sendable && (
           <form
-            action={async () => {
+            className={needsBoqReason ? 'flex w-full flex-col gap-2 rounded-xl border border-orange-300 bg-orange-50 p-4' : undefined}
+            action={async (formData: FormData) => {
               'use server';
-              await returnOnRefusal(`/pr/${id}`, () => submitPrAction(id));
+              const reason = String(formData.get('boqReason') ?? '');
+              await returnOnRefusal(`/pr/${id}`, () => submitPrAction(id, reason));
             }}
           >
+            {needsBoqReason && (
+              <label className="flex flex-col gap-1 text-xs font-semibold text-orange-900">
+                เหตุผลที่ขอนอก BOQ / เกิน BOQ (ต้องใส่)
+                <textarea
+                  name="boqReason"
+                  required
+                  rows={3}
+                  maxLength={2000}
+                  defaultValue={boqReason ?? ''}
+                  placeholder="เช่น แบบแก้ไขเพิ่มเติม, หน้างานจริงใช้มากกว่า BOQ"
+                  className="rounded-lg border border-orange-300 bg-white px-3 py-2 text-sm font-normal text-slate-900"
+                />
+              </label>
+            )}
             <button
               type="submit"
-              className="rounded-lg bg-blue-600 text-white px-4 py-2 text-xs font-medium"
+              className="self-start rounded-lg bg-blue-600 text-white px-4 py-2 text-xs font-medium"
             >
               {pr.status === 'REJECTED' ? 'ส่งขออนุมัติอีกครั้ง' : 'ส่งขออนุมัติ'}
             </button>
