@@ -212,6 +212,38 @@ export async function getPrvPoPrefill(db: Db, actor: SessionUser, poId: string, 
 }
 export type PrvPoPrefill = NonNullable<Awaited<ReturnType<typeof getPrvPoPrefill>>>;
 
+/**
+ * Installments of approved project POs still waiting to be claimed, for the people who claim them: site staff
+ * see their own projects. An installment that already has a claim (any stage but refused) is left out.
+ */
+export async function listClaimableInstallments(db: Db, actor: SessionUser) {
+  const rows = await db
+    .select({
+      installmentId: poInstallments.id,
+      seq: poInstallments.seq,
+      name: poInstallments.name,
+      amount: poInstallments.amount,
+      poId: pos.id,
+      poNumber: pos.number,
+      projectId: pos.projectId,
+      projectName: projects.name,
+      vendorName: vendors.name,
+    })
+    .from(poInstallments)
+    .innerJoin(pos, eq(pos.id, poInstallments.poId))
+    .innerJoin(projects, eq(projects.id, pos.projectId))
+    .innerJoin(vendors, eq(vendors.id, pos.vendorId))
+    .where(
+      and(
+        eq(poInstallments.status, 'PENDING'),
+        inArray(pos.status, [...PAYABLE_PO_STATUSES]),
+        sql`not exists (select 1 from ${prvs} where ${prvs.poId} = ${pos.id} and ${prvs.installmentNo} = ${poInstallments.seq} and ${prvs.status} <> 'REJECTED')`,
+      ),
+    )
+    .orderBy(pos.number, poInstallments.seq);
+  return rows.filter((r) => r.projectId && can(actor, 'prv.create', { projectId: r.projectId }));
+}
+
 /** Claims raised from one PO, newest first, for the PO page */
 export async function listPrvsForPo(db: Db, poId: string) {
   return db
