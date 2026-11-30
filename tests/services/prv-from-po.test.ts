@@ -9,6 +9,7 @@ import {
   deletePrv,
   getPrvById,
   getPrvPoPrefill,
+  listClaimableInstallments,
   listPrvsForPo,
   transitionPrv,
   type CreatePrvInput,
@@ -106,11 +107,16 @@ describe('paying a PO through a PRV (PO → PRV → PV)', () => {
         { name: 'งวดสุดท้าย 70%', condition: 'AFTER_DELIVERY', percent: D(70), amount: D(74900) },
       ],
     });
+    // Both installments wait in the PRV menu for the site; staff of another project do not see them
+    expect((await listClaimableInstallments(db, f.users.foreman)).map((i) => [i.poId, i.seq])).toEqual([[poId, 1], [poId, 2]]);
+    expect(await listClaimableInstallments(db, f.users.otherForeman)).toEqual([]);
     const prefill = (await getPrvPoPrefill(db, f.users.foreman, poId, 1))!;
     expect(prefill.installmentNo).toBe(1);
     expect(prefill.items).toEqual([expect.objectContaining({ description: 'งวดที่ 1: มัดจำ 30%', unitPrice: 30000 })]);
 
     const prv = await createPrv(db, f.users.foreman, fromPrefill(prefill, { whtRate: 0 }));
+    // Once claimed it leaves the waiting list
+    expect((await listClaimableInstallments(db, f.users.foreman)).map((i) => i.seq)).toEqual([2]);
     await transitionPrv(db, f.users.foreman, prv.id, 'submit');
     await transitionPrv(db, f.users.pm, prv.id, 'verify');
     await transitionPrv(db, f.users.owner, prv.id, 'approve');
@@ -122,6 +128,7 @@ describe('paying a PO through a PRV (PO → PRV → PV)', () => {
     await deletePrv(db, f.users.admin, prv.id);
     const [freed] = await db.select().from(poInstallments).where(eq(poInstallments.id, inst!.id));
     expect(freed!.status).toBe('PENDING');
+    expect((await listClaimableInstallments(db, f.users.foreman)).map((i) => i.seq)).toEqual([1, 2]);
     const [cancelled] = await db.select().from(payables).where(eq(payables.id, debt!.id));
     expect(cancelled).toMatchObject({ status: 'CANCELLED', prvId: null });
   });
