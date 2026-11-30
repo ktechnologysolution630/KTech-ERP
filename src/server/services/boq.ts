@@ -371,8 +371,8 @@ export async function writeBoqDocument(
       description: l.description,
       qty: l.isCategory ? null : fromAmount(l.qty, 3),
       unit: l.isCategory ? '' : l.unit,
-      materialRate: l.isCategory ? null : fromAmount(l.materialRate, 2),
-      laborRate: l.isCategory ? null : fromAmount(l.laborRate, 2),
+      materialRate: l.isCategory ? null : fromAmount(l.materialRate, 6),
+      laborRate: l.isCategory ? null : fromAmount(l.laborRate, 6),
       note: l.note,
     };
     if (l.id && keptIds.has(l.id)) {

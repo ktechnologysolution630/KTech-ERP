@@ -92,6 +92,21 @@ describe('boq service', () => {
     expect(second.grandTotal).toBe(0);
   });
 
+  test('a row converted to ก้อน keeps its 6-decimal rate, so its money is the same to the satang', async () => {
+    const db = await createTestDb();
+    const f = await seedBasics(db);
+    const brick = { isCategory: false, isBold: false, no: '1', description: 'ผนังก่ออิฐมวลเบา', unit: 'ก้อน', note: '' };
+    const saved = await saveProjectMainBoq(
+      db,
+      f.users.pm,
+      f.projectA,
+      sheetInput({ lines: [{ ...brick, qty: 2045.015, materialRate: 34.273584, laborRate: 14.405762 }] }),
+    );
+    const line = saved.lines.find((l) => l.description === brick.description)!;
+    expect(line.materialRate).toBe(34.273584);
+    expect(line.laborRate).toBe(14.405762);
+  });
+
   test('stale editor version is rejected with 409', async () => {
     const db = await createTestDb();
     const f = await seedBasics(db);

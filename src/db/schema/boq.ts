@@ -78,8 +78,9 @@ export const boqLines = pgTable(
     description: text('description').default('').notNull(),
     qty: numeric('qty', { precision: 14, scale: 3 }),
     unit: text('unit').default('').notNull(),
-    materialRate: numeric('material_rate', { precision: 14, scale: 2 }),
-    laborRate: numeric('labor_rate', { precision: 14, scale: 2 }),
+    /** 6 decimals so a row converted to another unit (ตร.ม. → ก้อน) keeps its money to the satang */
+    materialRate: numeric('material_rate', { precision: 18, scale: 6 }),
+    laborRate: numeric('labor_rate', { precision: 18, scale: 6 }),
     note: text('note').default('').notNull(),
     /**
      * Highest alert already sent for this row: 0, 50, 80, 100 or 101 (over). On an item, the quantity

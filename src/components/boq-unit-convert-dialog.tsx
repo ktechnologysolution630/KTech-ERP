@@ -1,10 +1,11 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
+import { D } from '@/domain/money';
 import { X } from 'lucide-react';
 import { computeBoqLine } from '@/domain/boq';
 import { formatMoneyDisplay } from '@/domain/money';
-import { convertRow, estimateSteelWeight } from '@/domain/unit-convert';
+import { convertRowExact, estimateBricksPerM2, estimateCementBags, estimateSteelWeight } from '@/domain/unit-convert';
 import { boqUnitStatus, sameUnit, type UnitReference } from '@/domain/unit-match';
 import { toRowInput, type BoqRow } from '@/components/boq-line-grid';
 
@@ -12,29 +13,48 @@ interface Plan {
   id: string;
   on: boolean;
   toUnit: string;
-  /** How many of the old unit make one new unit */
-  perUnit: string;
+  /** 'per': how many old units make one new unit (1 เส้น = 32 กก.); 'count': new units in one old unit (1 ตร.ม. = 8.33 ก้อน) */
+  mode: 'per' | 'count';
+  ratio: string;
   basis: string;
 }
 
-/** Rows counted by weight, or in another unit than their register item: these are the ones worth converting */
+/** Rows worth converting: steel by weight, bricks by area, cement by weight or area, and rows in another unit than their register item */
 export function convertCandidates(rows: BoqRow[], unitRef: UnitReference | null): Plan[] {
   const plans: Plan[] = [];
   for (const r of rows) {
     if (r.isCategory || !r.unit.trim()) continue;
     const status = unitRef ? boqUnitStatus(r, unitRef) : { kind: 'ok' as const };
-    const byWeight = sameUnit(r.unit, 'กก.') || sameUnit(r.unit, 'ตัน');
+    const isKg = sameUnit(r.unit, 'กก.');
+    const isTon = sameUnit(r.unit, 'ตัน');
+    const brick = sameUnit(r.unit, 'ตร.ม.') ? estimateBricksPerM2(r.description) : null;
+    const cement = !brick && !sameUnit(r.unit, 'ถุง') ? estimateCementBags(r.description, r.unit, isKg, isTon) : null;
+    const count = brick ?? cement;
+    if (count) {
+      const toUnit = status.kind === 'item-differs' && !sameUnit(status.itemUnit, r.unit) ? status.itemUnit : count.unit;
+      plans.push({
+        id: r.id,
+        on: count.newPerOld !== null,
+        toUnit,
+        mode: count.askPerNew ? 'per' : 'count',
+        ratio: count.newPerOld === null ? '' : String(Number(count.newPerOld.toFixed(6))),
+        basis: count.basis,
+      });
+      continue;
+    }
+    const byWeight = isKg || isTon;
     if (status.kind !== 'item-differs' && !byWeight) continue;
     const est = byWeight ? estimateSteelWeight(r.description) : null;
     // One ตัน is 1,000 กก.
-    const kg = est ? (sameUnit(r.unit, 'ตัน') ? est.kgPerUnit / 1000 : est.kgPerUnit) : null;
+    const kg = est ? (isTon ? est.kgPerUnit / 1000 : est.kgPerUnit) : null;
     const toUnit = status.kind === 'item-differs' ? status.itemUnit : (est?.unit ?? '');
     if (!toUnit && !est) continue;
     plans.push({
       id: r.id,
       on: !!toUnit && kg !== null,
       toUnit,
-      perUnit: kg !== null ? String(kg) : '',
+      mode: 'per',
+      ratio: kg !== null ? String(kg) : '',
       basis: est ? `${est.basis} ≈ ${est.kgPerUnit.toLocaleString('th-TH')} กก.` : '',
     });
   }
@@ -62,11 +82,19 @@ export function BoqUnitConvertDialog({
   const byId = useMemo(() => new Map(rows.map((r) => [r.id, r])), [rows]);
   const set = (id: string, patch: Partial<Plan>) => setPlans((ps) => ps.map((p) => (p.id === id ? { ...p, ...patch } : p)));
 
-  const converted = (p: Plan) => {
-    const row = byId.get(p.id)!;
-    const per = Number(p.perUnit);
-    return p.toUnit.trim() && per > 0 ? convertRow(row, p.toUnit.trim(), per) : null;
-  };
+  // Each row is converted once per change of its plan: the exact search can try a few thousand quantities
+  const results = useMemo(() => {
+    const out = new Map<string, { row: BoqRow | null; ready: boolean }>();
+    for (const p of plans) {
+      const row = byId.get(p.id)!;
+      const ratio = Number(p.ratio);
+      const ready = !!p.toUnit.trim() && ratio > 0 && Number.isFinite(ratio);
+      const newPerOld = p.mode === 'count' ? D(p.ratio || 0) : ready ? D(1).div(p.ratio) : D(0);
+      out.set(p.id, { ready, row: ready ? convertRowExact(row, p.toUnit.trim(), newPerOld) : null });
+    }
+    return out;
+  }, [plans, byId]);
+  const converted = (p: Plan) => results.get(p.id)?.row ?? null;
   const chosen = plans.filter((p) => p.on && converted(p));
   const before = chosen.reduce((s, p) => s + money(byId.get(p.id)!), 0);
   const after = chosen.reduce((s, p) => s + money(converted(p)!), 0);
@@ -78,7 +106,7 @@ export function BoqUnitConvertDialog({
           <div>
             <h2 className="text-sm font-bold text-slate-900">แปลงหน่วยและจำนวน</h2>
             <p className="mt-0.5 text-slate-600">
-              เช่น เหล็ก กก. เป็น เส้น: จำนวนใหม่ = จำนวนเดิม ÷ น้ำหนักต่อเส้น ราคาต่อหน่วย × น้ำหนักต่อเส้น ยอดเงินแต่ละแถวเท่าเดิม ตรวจน้ำหนักต่อหน่วยให้ตรงกับที่ซื้อจริงก่อนกดแปลง
+              เช่น เหล็ก กก. เป็น เส้น, อิฐ ตร.ม. เป็น ก้อน, ปูน กก. เป็น ถุง: จำนวนและราคาต่อหน่วยคิดใหม่ ยอดเงินแต่ละแถวเท่าเดิมทุกสตางค์ ตรวจอัตราแปลงให้ตรงกับที่ซื้อจริงก่อนกดแปลง
             </p>
           </div>
           <button type="button" onClick={onClose} className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="ปิด">
@@ -88,7 +116,7 @@ export function BoqUnitConvertDialog({
 
         <div className="min-h-0 flex-1 overflow-auto px-5 py-3">
           {plans.length === 0 ? (
-            <p className="py-8 text-center text-slate-500">ไม่มีแถวที่นับเป็นน้ำหนัก หรือนับคนละหน่วยกับสินค้าในทะเบียน</p>
+            <p className="py-8 text-center text-slate-500">ไม่มีแถวเหล็ก อิฐ หรือปูนที่แปลงได้ และไม่มีแถวที่นับคนละหน่วยกับสินค้าในทะเบียน</p>
           ) : (
             <table className="w-full border-collapse">
               <thead>
@@ -97,7 +125,7 @@ export function BoqUnitConvertDialog({
                   <th className="py-1.5 pr-2">รายการ</th>
                   <th className="py-1.5 pr-2 text-right">เดิม</th>
                   <th className="w-24 py-1.5 pr-2">หน่วยใหม่</th>
-                  <th className="w-40 py-1.5 pr-2">1 หน่วยใหม่ = ? หน่วยเดิม</th>
+                  <th className="w-52 py-1.5 pr-2">อัตราแปลง</th>
                   <th className="py-1.5 pr-2 text-right">ใหม่</th>
                   <th className="py-1.5 text-right">ยอดเงิน</th>
                 </tr>
@@ -128,21 +156,30 @@ export function BoqUnitConvertDialog({
                         />
                       </td>
                       <td className="py-1.5 pr-2">
-                        <div className="flex items-center gap-1">
+                        <div className="flex items-center gap-1 whitespace-nowrap text-slate-500">
+                          <span>1 {p.mode === 'count' ? row.unit : p.toUnit || 'หน่วยใหม่'} =</span>
                           <input
                             type="number"
                             min={0}
                             step="any"
-                            value={p.perUnit}
-                            onChange={(e) => set(p.id, { perUnit: e.target.value })}
-                            aria-label={`จำนวนหน่วยเดิมต่อ 1 หน่วยใหม่ของ ${row.description}`}
-                            className="w-full rounded border border-slate-300 px-1.5 py-1 text-right font-mono"
+                            value={p.ratio}
+                            onChange={(e) => set(p.id, { ratio: e.target.value, on: e.target.value !== '' && Number(e.target.value) > 0 ? true : p.on })}
+                            aria-label={`อัตราแปลงของ ${row.description}`}
+                            className="w-20 rounded border border-slate-300 px-1.5 py-1 text-right font-mono text-slate-900"
                           />
-                          <span className="whitespace-nowrap text-slate-500">{row.unit}</span>
+                          <span>{p.mode === 'count' ? p.toUnit || 'หน่วยใหม่' : row.unit}</span>
                         </div>
                       </td>
                       <td className="whitespace-nowrap py-1.5 pr-2 text-right font-mono">
-                        {out ? `${out.qty === '' ? '-' : out.qty.toLocaleString('th-TH')} ${out.unit}` : '-'}
+                        {out ? (
+                          `${out.qty === '' ? '-' : out.qty.toLocaleString('th-TH', { maximumFractionDigits: 3 })} ${out.unit}`
+                        ) : results.get(p.id)?.ready ? (
+                          <span className="font-sans text-[11px] text-amber-700" title="ไม่มีจำนวนใกล้เคียงที่ทำให้ยอดเงินเท่าเดิมทุกสตางค์ แถวนี้จะไม่ถูกแปลง">
+                            ยอดเงินไม่ลงตัว ไม่แปลง
+                          </span>
+                        ) : (
+                          '-'
+                        )}
                       </td>
                       <td className="whitespace-nowrap py-1.5 text-right font-mono">
                         {formatMoneyDisplay(money(row))}
