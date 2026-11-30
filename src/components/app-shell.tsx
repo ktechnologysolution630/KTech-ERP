@@ -35,6 +35,7 @@ import {
   FileCog,
   BookOpen,
   Ruler,
+  KeyRound,
 } from 'lucide-react';
 import type { SessionUser } from '@/db/schema';
 import { isMenuVisible, type MenuKey } from '@/domain/menu';
@@ -66,6 +67,8 @@ interface AppShellProps {
   pendingApprovalCount?: Promise<number> | null;
   canManageUsers?: boolean;
   canManageSettings?: boolean;
+  /** Administrators and the people they chose may open the password vault */
+  canOpenVault?: boolean;
   children: React.ReactNode;
 }
 
@@ -75,7 +78,7 @@ function PendingBadge({ count }: { count: Promise<number> }) {
   return n > 0 ? <span className="rounded-full bg-emerald-600 px-1.5 text-[10px] font-bold text-white">{n}</span> : null;
 }
 
-export function AppShell({ user, unreadCount = 0, companyName, companyNameEn, logoUrl, pendingApprovalCount = null, canManageUsers = false, canManageSettings = false, children }: AppShellProps) {
+export function AppShell({ user, unreadCount = 0, companyName, companyNameEn, logoUrl, pendingApprovalCount = null, canManageUsers = false, canManageSettings = false, canOpenVault = false, children }: AppShellProps) {
   const pathname = usePathname();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -826,6 +829,26 @@ export function AppShell({ user, unreadCount = 0, companyName, companyNameEn, lo
                   </div>
                 )}
               </div>
+              )}
+
+              {/* คลังรหัสผ่าน */}
+              {canOpenVault && (
+              <Link
+                href="/vault"
+                prefetch={false}
+                className={`flex items-center justify-between px-2.5 py-2 rounded-lg font-medium transition ${
+                  pathname.startsWith('/vault')
+                    ? 'bg-blue-50 text-brand font-semibold'
+                    : 'text-slate-700 hover:bg-slate-100'
+                }`}
+                title="คลังรหัสผ่าน"
+              >
+                <div className="flex items-center gap-2.5">
+                  <KeyRound className="w-4 h-4 text-slate-500 shrink-0" />
+                  {!collapsed && <span>คลังรหัสผ่าน</span>}
+                </div>
+                {!collapsed && <span className="text-[10px] text-slate-400">Passwords</span>}
+              </Link>
               )}
 
               {/* Settings: company settings, users, doc numbers, forms and profile in one group.
