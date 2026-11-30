@@ -12,12 +12,15 @@ export function PrvActions({
   vendorId,
   allowed,
   payment,
+  onPo = false,
 }: {
   id: string;
   vendorId: string | null;
+  /** A claim on a PO: after the PM it goes to purchasing, then the owner */
+  onPo?: boolean;
   /** The debt approval set up and the PV paying it, once there is one */
   payment?: { payableId: string; payableStatus: string; pvId: string | null; pvNumber: string | null } | null;
-  allowed: { submit: boolean; edit: boolean; verify: boolean; approve: boolean; pay: boolean };
+  allowed: { submit: boolean; edit: boolean; verify: boolean; review: boolean; approve: boolean; pay: boolean };
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -60,8 +63,18 @@ export function PrvActions({
         )}
         {allowed.verify && (
           <>
-            <button type="button" disabled={isPending} onClick={() => run('verify', 'รับรองผลงานและส่งให้เจ้าของอนุมัติ?')} className={`${btn} bg-amber-600 hover:bg-amber-700 text-white`}>
-              PM รับรองผลงาน ➔ ส่งเจ้าของอนุมัติ
+            <button type="button" disabled={isPending} onClick={() => run('verify', onPo ? 'รับรองผลงานและส่งให้จัดซื้อตรวจ?' : 'รับรองผลงานและส่งให้เจ้าของอนุมัติ?')} className={`${btn} bg-amber-600 hover:bg-amber-700 text-white`}>
+              {onPo ? 'PM รับรองผลงาน ➔ ส่งจัดซื้อตรวจ' : 'PM รับรองผลงาน ➔ ส่งเจ้าของอนุมัติ'}
+            </button>
+            <button type="button" disabled={isPending} onClick={() => run('reject', '')} className={`${btn} bg-rose-50 text-rose-700 hover:bg-rose-100`}>
+              <XCircle className="h-3.5 w-3.5" /> ตีกลับ
+            </button>
+          </>
+        )}
+        {allowed.review && (
+          <>
+            <button type="button" disabled={isPending} onClick={() => run('review', 'ตรวจกับ PO แล้ว ส่งให้เจ้าของอนุมัติ?')} className={`${btn} bg-indigo-600 hover:bg-indigo-700 text-white`}>
+              <CheckCircle2 className="h-3.5 w-3.5" /> จัดซื้ออนุมัติ ➔ ส่งเจ้าของอนุมัติ
             </button>
             <button type="button" disabled={isPending} onClick={() => run('reject', '')} className={`${btn} bg-rose-50 text-rose-700 hover:bg-rose-100`}>
               <XCircle className="h-3.5 w-3.5" /> ตีกลับ

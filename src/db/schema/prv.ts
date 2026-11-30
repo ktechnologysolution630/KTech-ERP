@@ -23,6 +23,8 @@ export type PrvStatus =
   | 'DRAFT'
   | 'SUBMITTED'
   | 'PM_VERIFIED'
+  /** A claim on a PO: purchasing checked it against the PO after the PM, before the owner */
+  | 'PURCHASING_REVIEWED'
   | 'APPROVED'
   | 'PV_CREATED'
   | 'REJECTED';

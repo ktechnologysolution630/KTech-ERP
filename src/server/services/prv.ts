@@ -398,17 +398,31 @@ export async function updatePrv(db: Db, actor: SessionUser, id: string, input: C
   });
 }
 
-export type PrvTransition = 'submit' | 'verify' | 'approve' | 'reject';
+export type PrvTransition = 'submit' | 'verify' | 'review' | 'approve' | 'reject';
 
 const TRANSITIONS: Record<PrvTransition, { from: PrvStatus[]; to: PrvStatus }> = {
   submit: { from: ['DRAFT', 'REJECTED'], to: 'SUBMITTED' },
   verify: { from: ['SUBMITTED'], to: 'PM_VERIFIED' },
-  approve: { from: ['PM_VERIFIED'], to: 'APPROVED' },
-  reject: { from: ['SUBMITTED', 'PM_VERIFIED'], to: 'REJECTED' },
+  review: { from: ['PM_VERIFIED'], to: 'PURCHASING_REVIEWED' },
+  approve: { from: ['PM_VERIFIED', 'PURCHASING_REVIEWED'], to: 'APPROVED' },
+  reject: { from: ['SUBMITTED', 'PM_VERIFIED', 'PURCHASING_REVIEWED'], to: 'REJECTED' },
 };
 
 /**
+ * Who acts next on a claim at this status. A claim on a PO goes PM → purchasing → owner;
+ * any other claim goes PM → owner.
+ */
+export function prvNextStep(prv: { status: PrvStatus; poId: string | null }): 'verify' | 'review' | 'approve' | null {
+  if (prv.status === 'SUBMITTED') return 'verify';
+  if (prv.status === 'PM_VERIFIED') return prv.poId ? 'review' : 'approve';
+  if (prv.status === 'PURCHASING_REVIEWED') return 'approve';
+  return null;
+}
+const STEP_POLICY = { verify: 'prv.verify', review: 'prv.review', approve: 'prv.approve' } as const;
+
+/**
  * DRAFT → SUBMITTED (requester) → PM_VERIFIED (project PM / owner) → APPROVED (owner).
+ * A claim on a PO has one more check: PM_VERIFIED → PURCHASING_REVIEWED (purchasing) → APPROVED.
  * Either reviewer may reject with a reason; the requester can resubmit. Nobody approves their
  * own request. Approval creates a payable so finance pays it through a PV like any other bill.
  */
@@ -421,7 +435,8 @@ export async function transitionPrv(db: Db, actor: SessionUser, id: string, acti
     const [prv] = await tx.select().from(prvs).where(eq(prvs.id, id)).for('update');
     if (!prv) throw new DomainError('NOT_FOUND', 'ไม่พบใบขอเบิก', 404);
     const rule = TRANSITIONS[action];
-    if (!rule.from.includes(prv.status)) {
+    const step = prvNextStep(prv);
+    if (!rule.from.includes(prv.status) || (action !== 'submit' && action !== 'reject' && action !== step)) {
       throw new DomainError('INVALID_STATE', 'สถานะเอกสารเปลี่ยนไปแล้ว กรุณาโหลดหน้าใหม่', 409);
     }
 
@@ -429,8 +444,8 @@ export async function transitionPrv(db: Db, actor: SessionUser, id: string, acti
       if (prv.requestedBy !== actor.id) assertCan(actor, 'prv.create', { projectId: prv.projectId });
     } else {
       if (prv.requestedBy === actor.id) throw new DomainError('SELF_APPROVAL', 'ตรวจ/อนุมัติใบขอเบิกของตนเองไม่ได้', 403);
-      const needed = action === 'approve' || (action === 'reject' && prv.status === 'PM_VERIFIED') ? 'prv.approve' : 'prv.verify';
-      assertCan(actor, needed, { projectId: prv.projectId });
+      // Whoever may take the next step may also send it back
+      assertCan(actor, STEP_POLICY[step!], { projectId: prv.projectId });
     }
 
     const now = new Date();
@@ -506,7 +521,14 @@ export async function transitionPrv(db: Db, actor: SessionUser, id: string, acti
         category: 'FINANCE',
         projectId: prv.projectId,
       });
-    } else if (action === 'verify') {
+    } else if (action === 'verify' && prv.poId) {
+      await notify(tx, (await usersWithRole(tx, ['PURCHASING', 'PURCHASING_HEAD'])).filter((u) => u !== actor.id), {
+        title: `${prv.prvNumber} รอจัดซื้อตรวจกับ PO`,
+        href,
+        category: 'FINANCE',
+        projectId: prv.projectId,
+      });
+    } else if (action === 'verify' || action === 'review') {
       await notify(tx, (await usersWithRole(tx, ['OWNER'])).filter((u) => u !== actor.id), {
         title: `${prv.prvNumber} รออนุมัติจ่าย`,
         href,
@@ -634,8 +656,9 @@ export async function getPrvById(db: Db, actor: SessionUser, id: string) {
       submit: (prv.status === 'DRAFT' || prv.status === 'REJECTED') && (isRequester || can(actor, 'prv.create', { projectId: prv.projectId })),
       // The same people, at the same stage, as sending it
       edit: (prv.status === 'DRAFT' || prv.status === 'REJECTED') && (isRequester || can(actor, 'prv.create', { projectId: prv.projectId })),
-      verify: prv.status === 'SUBMITTED' && !isRequester && can(actor, 'prv.verify', { projectId: prv.projectId }),
-      approve: prv.status === 'PM_VERIFIED' && !isRequester && can(actor, 'prv.approve', { projectId: prv.projectId }),
+      verify: prvNextStep(prv) === 'verify' && !isRequester && can(actor, 'prv.verify', { projectId: prv.projectId }),
+      review: prvNextStep(prv) === 'review' && !isRequester && can(actor, 'prv.review', { projectId: prv.projectId }),
+      approve: prvNextStep(prv) === 'approve' && !isRequester && can(actor, 'prv.approve', { projectId: prv.projectId }),
       // Older claims have no linked debt recorded; they keep the button as before
       pay: prv.status === 'APPROVED' && (!payment || payment.payableStatus === 'OPEN') && can(actor, 'pv.manage'),
     },

@@ -74,7 +74,7 @@ export async function prvSigners(
   prv: { status: PrvStatus; requestedBy: string; verifiedBy: string | null; verifiedAt: When; approvedBy: string | null; approvedAt: When; date: When; createdAt: Date },
 ): Promise<Signer[]> {
   const people = await signerPeople(db, [prv.requestedBy, prv.verifiedBy, prv.approvedBy]);
-  const verified = prv.status === 'PM_VERIFIED' || prv.status === 'APPROVED' || prv.status === 'PV_CREATED';
+  const verified = prv.status === 'PM_VERIFIED' || prv.status === 'PURCHASING_REVIEWED' || prv.status === 'APPROVED' || prv.status === 'PV_CREATED';
   const approved = prv.status === 'APPROVED' || prv.status === 'PV_CREATED';
   return [
     signerLine('ผู้ขอเบิก', people, prv.requestedBy, prv.date ?? prv.createdAt, prv.status !== 'DRAFT'),

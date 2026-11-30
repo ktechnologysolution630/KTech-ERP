@@ -239,7 +239,7 @@ export default async function PrvDetailPage({ params }: { params: Promise<{ id: 
           กลับไปหน้ารายการ PRV
         </Link>
 
-        <PrvActions id={prv.id} vendorId={prv.vendorId} allowed={prv.allowed} payment={prv.payment} />
+        <PrvActions id={prv.id} vendorId={prv.vendorId} allowed={prv.allowed} payment={prv.payment} onPo={!!prv.poId} />
       </div>
 
       {sheet}

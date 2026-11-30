@@ -644,7 +644,8 @@ function prvStageLabel(status: string, payableStatus: string | null): string {
   const labels: Record<string, string> = {
     DRAFT: 'ร่าง',
     SUBMITTED: 'รอ PM ตรวจ',
-    PM_VERIFIED: 'รอเจ้าของอนุมัติ',
+    PM_VERIFIED: 'รอจัดซื้อตรวจ',
+    PURCHASING_REVIEWED: 'รอเจ้าของอนุมัติ',
     APPROVED: 'อนุมัติแล้ว รอบัญชีทำ PV',
     PV_CREATED: 'ออก PV แล้ว',
     REJECTED: 'ไม่อนุมัติ',

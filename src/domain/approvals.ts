@@ -11,6 +11,7 @@ export const APPROVAL_TYPES = [
   'PETTY_CASH_CLAIM',
   'STOCK_ADJUST',
   'PRV_VERIFY',
+  'PRV_REVIEW',
   'PRV_APPROVE',
 ] as const;
 
@@ -29,6 +30,7 @@ export const APPROVAL_TYPE_LABELS: Record<ApprovalType, string> = {
   PETTY_CASH_CLAIM: 'เบิกชดเชยเงินสดย่อย',
   STOCK_ADJUST: 'ปรับยอดสต็อก',
   PRV_VERIFY: 'ใบขอเบิก (รอตรวจรับรอง)',
+  PRV_REVIEW: 'ใบขอเบิก (รอจัดซื้อตรวจกับ PO)',
   PRV_APPROVE: 'ใบขอเบิก (รออนุมัติจ่าย)',
 };
 
