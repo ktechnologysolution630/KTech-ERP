@@ -71,17 +71,16 @@ export default async function PrDetailPage({
   // Over the BOQ (or outside it): the owner approves after the PM
   const { boqCheck } = pr;
   const sendable = pr.status === 'DRAFT' || (pr.status === 'REJECTED' && canEditPr(actor, pr));
-  // Outside the BOQ or over it: the requester must say why before sending
-  const needsBoqReason = boqCheck.needsOwner && sendable;
+  // Outside the BOQ or over it: the PM says why when approving
+  const needsBoqReason = boqCheck.needsOwner && pr.status === 'SUBMITTED';
   const boqReason = latestBoqReason(activities);
   const showBoqCheck =
     boqCheck.needsOwner &&
-    (needsBoqReason ||
-      pr.status === 'SUBMITTED' || pr.status === 'OWNER_REVIEW' || ((pr.status === 'APPROVED' || pr.status === 'CLOSED') && !!pr.pmApprovedBy));
-  const boqHeading = needsBoqReason
-    ? 'ใบนี้มีรายการนอก BOQ หรือเกิน BOQ: ใส่เหตุผลในช่องด้านล่างก่อนส่งขออนุมัติ'
+    (sendable || pr.status === 'SUBMITTED' || pr.status === 'OWNER_REVIEW' || ((pr.status === 'APPROVED' || pr.status === 'CLOSED') && !!pr.pmApprovedBy));
+  const boqHeading = sendable
+    ? 'ใบนี้มีรายการนอก BOQ หรือเกิน BOQ: ส่งขออนุมัติได้เลย PM จะใส่เหตุผลตอนอนุมัติ'
     : pr.status === 'SUBMITTED'
-      ? 'ใบนี้ขอเกิน BOQ: เมื่อ PM อนุมัติแล้ว จะส่งต่อให้เจ้าของอนุมัติอีกขั้น'
+      ? 'ใบนี้ขอนอก/เกิน BOQ: PM ใส่เหตุผลแล้วอนุมัติ จากนั้นส่งต่อให้เจ้าของอนุมัติอีกขั้น'
       : pr.status === 'OWNER_REVIEW'
       ? 'PM อนุมัติแล้ว รอเจ้าของอนุมัติ เพราะขอเกิน BOQ'
       : 'เจ้าของอนุมัติให้ซื้อเกิน BOQ แล้ว';
@@ -168,9 +167,9 @@ export default async function PrDetailPage({
               </li>
             ))}
           </ul>
-          {boqReason && !needsBoqReason && (
+          {boqReason && !sendable && pr.status !== 'SUBMITTED' && (
             <p className="mt-2 rounded-lg bg-white/70 px-3 py-2 text-orange-900">
-              <strong>เหตุผลจากผู้ขอซื้อ:</strong> {boqReason}
+              <strong>เหตุผลนอก/เกิน BOQ:</strong> {boqReason}
             </p>
           )}
           {pr.pmApprovedByName && pr.pmApprovedAt && (
@@ -191,9 +190,12 @@ export default async function PrDetailPage({
               ? 'ต้องอนุมัติโดย PM ของโครงการนี้ก่อน ถ้าขอเกิน BOQ จึงส่งต่อให้เจ้าของบริษัท'
               : 'โครงการนี้ไม่มี PM เจ้าของบริษัทอนุมัติแทน'
           }
-          onApprove={async () => {
+          requireOverrideReason={needsBoqReason}
+          overrideLabel="เหตุผลที่ขอนอก BOQ / เกิน BOQ (PM ต้องใส่ก่อนอนุมัติ)"
+          overridePlaceholder="เช่น แบบแก้ไขเพิ่มเติม, หน้างานจริงใช้มากกว่า BOQ"
+          onApprove={async (reason) => {
             'use server';
-            return messageOnRefusal(() => approvePrAction(id));
+            return messageOnRefusal(() => approvePrAction(id, reason));
           }}
           onReject={async (reason) => {
             'use server';
@@ -322,27 +324,11 @@ export default async function PrDetailPage({
         {/* A PR sent back can go again as it is, or after แก้ไข */}
         {sendable && (
           <form
-            className={needsBoqReason ? 'flex w-full flex-col gap-2 rounded-xl border border-orange-300 bg-orange-50 p-4' : undefined}
-            action={async (formData: FormData) => {
+            action={async () => {
               'use server';
-              const reason = String(formData.get('boqReason') ?? '');
-              await returnOnRefusal(`/pr/${id}`, () => submitPrAction(id, reason));
+              await returnOnRefusal(`/pr/${id}`, () => submitPrAction(id));
             }}
           >
-            {needsBoqReason && (
-              <label className="flex flex-col gap-1 text-xs font-semibold text-orange-900">
-                เหตุผลที่ขอนอก BOQ / เกิน BOQ (ต้องใส่)
-                <textarea
-                  name="boqReason"
-                  required
-                  rows={3}
-                  maxLength={2000}
-                  defaultValue={boqReason ?? ''}
-                  placeholder="เช่น แบบแก้ไขเพิ่มเติม, หน้างานจริงใช้มากกว่า BOQ"
-                  className="rounded-lg border border-orange-300 bg-white px-3 py-2 text-sm font-normal text-slate-900"
-                />
-              </label>
-            )}
             <button
               type="submit"
               className="self-start rounded-lg bg-blue-600 text-white px-4 py-2 text-xs font-medium"

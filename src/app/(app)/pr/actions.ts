@@ -8,7 +8,6 @@ import { requireDecider, requireWriter } from '@/server/auth/current-user';
 import { addComment } from '@/server/services/attachments';
 import { withErrorParam } from '@/lib/action-outcome';
 import {
-  BOQ_REASON_REQUIRED,
   approvePr,
   cancelPr,
   closePr,
@@ -42,7 +41,7 @@ export async function createPrAction(
   try {
     if (input.submitNow) await submitPr(db, actor, created.id);
   } catch (err) {
-    // Saved already: send it from its page, where the BOQ reason is asked
+    // Saved already: show the refusal on its page
     if (err instanceof DomainError) {
       revalidatePath('/pr');
       redirect(withErrorParam(`/pr/${created.id}`, err.message));
@@ -63,12 +62,6 @@ export async function updatePrAction(
     await updatePr(db, actor, id, input);
     if (input.submitNow) await submitPr(db, actor, id);
   } catch (err) {
-    // Saved already: send it from its page, where the BOQ reason is asked
-    if (err instanceof DomainError && err.code === BOQ_REASON_REQUIRED) {
-      revalidatePath(`/pr/${id}`);
-      revalidatePath('/pr');
-      redirect(withErrorParam(`/pr/${id}`, err.message));
-    }
     if (err instanceof DomainError) return { ok: false, error: err.message };
     throw err;
   }
@@ -77,18 +70,18 @@ export async function updatePrAction(
   redirect(`/pr/${id}`);
 }
 
-export async function submitPrAction(id: string, boqReason?: string | null) {
+export async function submitPrAction(id: string) {
   const actor = await requireWriter();
   const db = await getDb();
-  await submitPr(db, actor, id, { boqReason });
+  await submitPr(db, actor, id);
   revalidatePath(`/pr/${id}`);
   revalidatePath('/pr');
 }
 
-export async function approvePrAction(id: string) {
+export async function approvePrAction(id: string, boqReason?: string) {
   const actor = await requireDecider();
   const db = await getDb();
-  await approvePr(db, actor, id);
+  await approvePr(db, actor, id, { boqReason });
   revalidatePath(`/pr/${id}`);
   revalidatePath('/pr');
 }

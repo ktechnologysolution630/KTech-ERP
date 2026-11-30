@@ -67,7 +67,7 @@ const steelLine = (boqLineId: string, qty: number): PrLineInput => ({
 /** A goods PR the foreman writes and sends for approval */
 async function submittedPr(db: Db, f: SeededBasics, lines: PrLineInput[]) {
   const pr = await createPr(db, f.users.foreman, { projectId: f.projectA, prType: 'GOODS', lines });
-  await submitPr(db, f.users.foreman, pr.id, { boqReason: 'หน้างานใช้มากกว่าแบบ' });
+  await submitPr(db, f.users.foreman, pr.id);
   return pr;
 }
 
@@ -104,7 +104,7 @@ describe('PR over the BOQ quantity', () => {
     const pr = await submittedPr(db, f, [steelLine(steel.id, 60)]);
     expect((await getPr(db, f.users.pm, pr.id)).boqCheck.needsOwner).toBe(false);
 
-    await approvePr(db, f.users.pm, pr.id);
+    await approvePr(db, f.users.pm, pr.id, { boqReason: 'หน้างานใช้มากกว่าแบบ' });
     expect((await getPr(db, f.users.pm, pr.id)).status).toBe('APPROVED');
     expect(await prNotes(db, f.users.owner.id, pr.number)).toEqual([]);
   });
@@ -112,13 +112,13 @@ describe('PR over the BOQ quantity', () => {
   test('over the BOQ: the PR shows the excess, the PM approval sends it to the owner, and no PO can be made yet', async () => {
     const { db, f, steel } = await setup();
     const first = await submittedPr(db, f, [steelLine(steel.id, 60)]);
-    await approvePr(db, f.users.pm, first.id);
+    await approvePr(db, f.users.pm, first.id, { boqReason: 'หน้างานใช้มากกว่าแบบ' });
 
     const second = await submittedPr(db, f, [steelLine(steel.id, 50)]);
     const before = await getPr(db, f.users.pm, second.id);
     expect(before.boqCheck.over).toMatchObject([{ boqLineId: steel.id, boqQty: '100', requestedElsewhere: '60', thisPr: '50', over: '10' }]);
 
-    await approvePr(db, f.users.pm, second.id);
+    await approvePr(db, f.users.pm, second.id, { boqReason: 'หน้างานใช้มากกว่าแบบ' });
     const waiting = await getPr(db, f.users.owner, second.id);
     expect(waiting.status).toBe('OWNER_REVIEW');
     expect(waiting.pmApprovedByName).toBe('วิชัย ผู้จัดการโครงการ');
@@ -130,14 +130,14 @@ describe('PR over the BOQ quantity', () => {
       createPo(db, f.users.buyer, poFromPrLine(f.projectA, f.vendorCo, waiting.lines[0]!.id, 50)),
     ).rejects.toMatchObject({ code: 'PR_NOT_APPROVED' });
     // Only the owner decides at this step
-    await expect(approvePr(db, f.users.pm, second.id)).rejects.toMatchObject({ status: 403 });
+    await expect(approvePr(db, f.users.pm, second.id, { boqReason: 'หน้างานใช้มากกว่าแบบ' })).rejects.toMatchObject({ status: 403 });
   });
 
   test('once the owner approves, purchasing orders it and the PO line draws on the BOQ line', async () => {
     const { db, f, steel } = await setup();
     const pr = await submittedPr(db, f, [steelLine(steel.id, 110)]);
-    await approvePr(db, f.users.pm, pr.id);
-    await approvePr(db, f.users.owner, pr.id);
+    await approvePr(db, f.users.pm, pr.id, { boqReason: 'หน้างานใช้มากกว่าแบบ' });
+    await approvePr(db, f.users.owner, pr.id, { boqReason: 'หน้างานใช้มากกว่าแบบ' });
     const approved = await getPr(db, f.users.owner, pr.id);
     expect(approved.status).toBe('APPROVED');
     expect(await prNotes(db, f.users.pm.id, pr.number)).toContainEqual(expect.stringContaining('เจ้าของอนุมัติซื้อเกิน BOQ แล้ว'));
@@ -153,7 +153,7 @@ describe('PR over the BOQ quantity', () => {
     expect((await getPr(db, f.users.pm, atPm.id)).status).toBe('REJECTED');
 
     const atOwner = await submittedPr(db, f, [steelLine(steel.id, 120)]);
-    await approvePr(db, f.users.pm, atOwner.id);
+    await approvePr(db, f.users.pm, atOwner.id, { boqReason: 'หน้างานใช้มากกว่าแบบ' });
     await expect(rejectPr(db, f.users.pm, atOwner.id, 'ไม่เอา')).rejects.toMatchObject({ status: 403 });
     await rejectPr(db, f.users.owner, atOwner.id, 'ใช้เท่า BOQ');
     expect((await getPr(db, f.users.pm, atOwner.id)).status).toBe('REJECTED');
@@ -167,10 +167,10 @@ describe('PR over the BOQ quantity', () => {
 
     expect(await ownerSees()).toEqual([]);
     expect(await prNotes(db, f.users.owner.id, pr.number)).toEqual([]);
-    await expect(approvePr(db, f.users.owner, pr.id)).rejects.toMatchObject({ status: 403 });
+    await expect(approvePr(db, f.users.owner, pr.id, { boqReason: 'หน้างานใช้มากกว่าแบบ' })).rejects.toMatchObject({ status: 403 });
     await expect(rejectPr(db, f.users.owner, pr.id, 'ไม่เอา')).rejects.toMatchObject({ status: 403 });
 
-    await approvePr(db, f.users.pm, pr.id);
+    await approvePr(db, f.users.pm, pr.id, { boqReason: 'หน้างานใช้มากกว่าแบบ' });
     expect(await ownerSees()).toEqual([pr.id]);
   });
 
@@ -182,11 +182,11 @@ describe('PR over the BOQ quantity', () => {
       prType: 'GOODS',
       lines: [{ description: 'ปูนซีเมนต์', unitName: 'ถุง', category: 'งานโครงสร้าง', qty: D(60), boqLineId: cementB.id }],
     });
-    await submitPr(db, f.users.otherForeman, pr.id, { boqReason: 'หน้างานใช้มากกว่าแบบ' });
+    await submitPr(db, f.users.otherForeman, pr.id);
     expect(await prNotes(db, f.users.owner.id, pr.number)).toEqual([expect.stringContaining('โครงการไม่มี PM')]);
     expect((await listPendingApprovals(db, f.users.owner)).map((a) => a.id)).toContain(pr.id);
 
-    await approvePr(db, f.users.owner, pr.id);
+    await approvePr(db, f.users.owner, pr.id, { boqReason: 'หน้างานใช้มากกว่าแบบ' });
     expect((await getPr(db, f.users.owner, pr.id)).status).toBe('APPROVED');
   });
 
@@ -195,31 +195,33 @@ describe('PR over the BOQ quantity', () => {
     const pr = await submittedPr(db, f, [{ description: 'ตะปู', unitName: 'กล่อง', category: 'งานโครงสร้าง', qty: D(3), outsideBoq: true }]);
     const check = (await getPr(db, f.users.pm, pr.id)).boqCheck;
     expect(check).toMatchObject({ needsOwner: true, outside: [{ description: 'ตะปู', qty: '3', unit: 'กล่อง' }] });
-    await approvePr(db, f.users.pm, pr.id);
+    await approvePr(db, f.users.pm, pr.id, { boqReason: 'หน้างานใช้มากกว่าแบบ' });
     expect((await getPr(db, f.users.pm, pr.id)).status).toBe('OWNER_REVIEW');
   });
 
-  test('outside or over the BOQ, the PR is sent only with a reason, which the approvers see', async () => {
+  test('outside or over the BOQ, the requester sends without a reason and the PM gives it before approving', async () => {
     const { db, f, steel } = await setup();
-    const outside = await createPr(db, f.users.foreman, {
-      projectId: f.projectA,
-      prType: 'GOODS',
-      lines: [{ description: 'ตะปู', unitName: 'กล่อง', category: 'งานโครงสร้าง', qty: D(3), outsideBoq: true }],
-    });
-    await expect(submitPr(db, f.users.foreman, outside.id)).rejects.toMatchObject({ code: 'BOQ_REASON_REQUIRED' });
-    await expect(submitPr(db, f.users.foreman, outside.id, { boqReason: '   ' })).rejects.toMatchObject({ code: 'BOQ_REASON_REQUIRED' });
-    expect((await getPr(db, f.users.foreman, outside.id)).status).toBe('DRAFT');
-
-    await submitPr(db, f.users.foreman, outside.id, { boqReason: 'แบบแก้ไขเพิ่มงานรั้ว' });
+    const outside = await submittedPr(db, f, [{ description: 'ตะปู', unitName: 'กล่อง', category: 'งานโครงสร้าง', qty: D(3), outsideBoq: true }]);
     expect((await getPr(db, f.users.pm, outside.id)).status).toBe('SUBMITTED');
+
+    await expect(approvePr(db, f.users.pm, outside.id)).rejects.toMatchObject({ code: 'BOQ_REASON_REQUIRED' });
+    await expect(approvePr(db, f.users.pm, outside.id, { boqReason: '   ' })).rejects.toMatchObject({ code: 'BOQ_REASON_REQUIRED' });
+    expect((await getPr(db, f.users.pm, outside.id)).status).toBe('SUBMITTED');
+
+    await approvePr(db, f.users.pm, outside.id, { boqReason: 'แบบแก้ไขเพิ่มงานรั้ว' });
+    expect((await getPr(db, f.users.owner, outside.id)).status).toBe('OWNER_REVIEW');
     expect(latestBoqReason(await listActivity(db, 'PR', outside.id))).toBe('แบบแก้ไขเพิ่มงานรั้ว');
     expect((await listComments(db, 'PR', outside.id)).map((c) => c.body)).toEqual(['เหตุผลที่ขอนอก/เกิน BOQ: แบบแก้ไขเพิ่มงานรั้ว']);
+    // The owner's step needs no new reason
+    await approvePr(db, f.users.owner, outside.id);
+    expect((await getPr(db, f.users.owner, outside.id)).status).toBe('APPROVED');
 
     // Over the BOQ quantity asks too; within it needs no reason
-    const over = await createPr(db, f.users.foreman, { projectId: f.projectA, prType: 'GOODS', lines: [steelLine(steel.id, 120)] });
-    await expect(submitPr(db, f.users.foreman, over.id)).rejects.toMatchObject({ code: 'BOQ_REASON_REQUIRED' });
-    const within = await createPr(db, f.users.foreman, { projectId: f.projectA, prType: 'GOODS', lines: [steelLine(steel.id, 10)] });
-    await submitPr(db, f.users.foreman, within.id);
+    const over = await submittedPr(db, f, [steelLine(steel.id, 120)]);
+    await expect(approvePr(db, f.users.pm, over.id)).rejects.toMatchObject({ code: 'BOQ_REASON_REQUIRED' });
+    const within = await submittedPr(db, f, [steelLine(steel.id, 10)]);
+    await approvePr(db, f.users.pm, within.id);
+    expect((await getPr(db, f.users.pm, within.id)).status).toBe('APPROVED');
     expect(await listComments(db, 'PR', within.id)).toEqual([]);
   });
 
@@ -247,14 +249,14 @@ describe('PR over the BOQ quantity', () => {
     await submitPr(db, f.users.foreman, pr.id);
     const got = await getPr(db, f.users.pm, pr.id);
     expect(got.lines[0]!.boqLineId).toBeNull();
-    await approvePr(db, f.users.pm, pr.id);
+    await approvePr(db, f.users.pm, pr.id, { boqReason: 'หน้างานใช้มากกว่าแบบ' });
     expect((await getPr(db, f.users.pm, pr.id)).status).toBe('APPROVED');
   });
 
   test('the PR form lists the BOQ with what approved PRs already ask for', async () => {
     const { db, f, steel } = await setup();
     const pr = await submittedPr(db, f, [steelLine(steel.id, 30)]);
-    await approvePr(db, f.users.pm, pr.id);
+    await approvePr(db, f.users.pm, pr.id, { boqReason: 'หน้างานใช้มากกว่าแบบ' });
     const options = await listBoqQtyOptions(db, f.users.foreman);
     // The foreman only sees project A
     expect(options).toEqual([
@@ -278,10 +280,10 @@ describe('item quantity alerts', () => {
       [20, f.users.pm],
     ] as const) {
       const pr = await submittedPr(db, f, [steelLine(steel.id, qty)]);
-      await approvePr(db, by, pr.id);
+      await approvePr(db, by, pr.id, { boqReason: 'หน้างานใช้มากกว่าแบบ' });
     }
     const over = await submittedPr(db, f, [steelLine(steel.id, 5)]);
-    await approvePr(db, f.users.pm, over.id); // waits on the owner, but already counts
+    await approvePr(db, f.users.pm, over.id, { boqReason: 'หน้างานใช้มากกว่าแบบ' }); // waits on the owner, but already counts
 
     for (const told of [f.users.pm, f.users.buyer, f.users.buyerHead]) {
       expect(await qtyAlerts(db, told.id)).toEqual(['NOTICE', 'WARNING', 'CRITICAL', 'OVER']);
@@ -294,16 +296,16 @@ describe('item quantity alerts', () => {
   test('a cancelled or closed PR lowers the level so the next request alerts again', async () => {
     const { db, f, steel } = await setup();
     const pr = await submittedPr(db, f, [steelLine(steel.id, 50)]);
-    await approvePr(db, f.users.pm, pr.id);
+    await approvePr(db, f.users.pm, pr.id, { boqReason: 'หน้างานใช้มากกว่าแบบ' });
     await cancelPr(db, f.users.foreman, pr.id);
     const again = await submittedPr(db, f, [steelLine(steel.id, 50)]);
-    await approvePr(db, f.users.pm, again.id);
+    await approvePr(db, f.users.pm, again.id, { boqReason: 'หน้างานใช้มากกว่าแบบ' });
     expect(await qtyAlerts(db, f.users.pm.id)).toEqual(['NOTICE', 'NOTICE']);
 
     // Closed with nothing ordered: the quantity is released
     await closePr(db, f.users.pm, again.id);
     const third = await submittedPr(db, f, [steelLine(steel.id, 60)]);
-    await approvePr(db, f.users.pm, third.id);
+    await approvePr(db, f.users.pm, third.id, { boqReason: 'หน้างานใช้มากกว่าแบบ' });
     expect(await qtyAlerts(db, f.users.pm.id)).toEqual(['NOTICE', 'NOTICE', 'NOTICE']);
   });
 });
