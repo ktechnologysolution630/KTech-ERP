@@ -32,6 +32,8 @@ export type EntityType =
   | 'CUSTOMER'
   | 'COMPANY_ACCOUNT'
   | 'ACCOUNT_CATEGORY'
+  /** An entry of the password vault, or the vault itself for access changes */
+  | 'VAULT'
   /** The wipe of all accounting documents */
   | 'ACCOUNTING'
   /** The reset of every document in the system */

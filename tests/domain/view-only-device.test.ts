@@ -64,6 +64,8 @@ describe('every action that writes refuses a view-only device', () => {
     'loadVoBoqAction', 'loadVoDocumentAction', 'loadUnitReferenceAction',
     'loadFleetLiveAction', 'loadTripRouteAction',
     'itemUsageAction',
+    // Shows or copies a stored password; it changes nothing (each use is logged)
+    'revealVaultEntryAction',
   ];
   /** Written from any device, phones included: vehicles (owner, 2026-11-11) and asset checks (owner, 2026-11-27) */
   const ANY_DEVICE_DIRS = ['vehicles/', 'assets/'];
