@@ -104,7 +104,7 @@ export function AppShell({ user, unreadCount = 0, companyName, companyNameEn, lo
   );
 
   const isSettingsSection =
-    pathname.startsWith('/settings') || pathname.startsWith('/master/users') || pathname.startsWith('/profile');
+    pathname.startsWith('/settings') || pathname.startsWith('/master/users') || pathname.startsWith('/profile') || pathname.startsWith('/vault');
   const [openSettings, setOpenSettings] = useState<boolean>(isSettingsSection);
 
   const isStockActive = (tabKey: string) => {
@@ -831,26 +831,6 @@ export function AppShell({ user, unreadCount = 0, companyName, companyNameEn, lo
               </div>
               )}
 
-              {/* คลังรหัสผ่าน */}
-              {canOpenVault && (
-              <Link
-                href="/vault"
-                prefetch={false}
-                className={`flex items-center justify-between px-2.5 py-2 rounded-lg font-medium transition ${
-                  pathname.startsWith('/vault')
-                    ? 'bg-blue-50 text-brand font-semibold'
-                    : 'text-slate-700 hover:bg-slate-100'
-                }`}
-                title="คลังรหัสผ่าน"
-              >
-                <div className="flex items-center gap-2.5">
-                  <KeyRound className="w-4 h-4 text-slate-500 shrink-0" />
-                  {!collapsed && <span>คลังรหัสผ่าน</span>}
-                </div>
-                {!collapsed && <span className="text-[10px] text-slate-400">Passwords</span>}
-              </Link>
-              )}
-
               {/* Settings: company settings, users, doc numbers, forms and profile in one group.
                   Everyone sees the group, because everyone has a profile (their signature). */}
               <div>
@@ -933,6 +913,20 @@ export function AppShell({ user, unreadCount = 0, companyName, companyNameEn, lo
                     >
                       <FileCog className="w-3.5 h-3.5 shrink-0" />
                       <span>แบบฟอร์มเอกสาร</span>
+                    </Link>
+                    )}
+                    {canOpenVault && (
+                    <Link
+                      href="/vault"
+                      prefetch={false}
+                      className={`flex items-center gap-2 px-2 py-1.5 rounded-md text-[11.5px] transition ${
+                        pathname.startsWith('/vault')
+                          ? 'bg-blue-50 text-blue-700 font-semibold'
+                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                      }`}
+                    >
+                      <KeyRound className="w-3.5 h-3.5 shrink-0" />
+                      <span>คลังรหัสผ่าน</span>
                     </Link>
                     )}
                     <Link
