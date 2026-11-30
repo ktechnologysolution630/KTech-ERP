@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { type Db } from '@/db/client';
 import {
   advances,
+  pettyCashClaims,
+  pettyCashFunds,
   boqOverrunRequests,
   closeShortRequests,
   payables,
@@ -28,6 +30,7 @@ import { apAmount } from '@/domain/boq-overrun';
 import { bangkokDateString } from '@/domain/thai';
 import { can } from '@/server/policy';
 import { decideAdvance, decideReceiptSubstitute } from './advances';
+import { decidePettyCashClaim } from './petty-cash';
 import { decideBoqOverrun } from './boq-overrun';
 import { approveCloseShort, rejectCloseShort } from './close-short';
 import { poPendingGross } from './inbox';
@@ -55,7 +58,7 @@ export async function listPendingApprovals(db: Db, actor: SessionUser): Promise<
   // waiting; names follow in a second round, for the documents found. A remote database answers each
   // round trip with a delay, so this runs as two waits rather than one per workflow.
   const none = Promise.resolve([] as never[]);
-  const [settings, prRows, poRows, pvRows, pvProjects, closeShortRows, overrunRows, voRows, advanceRows, substituteRows, adjustRows, prvRows] =
+  const [settings, prRows, poRows, pvRows, pvProjects, closeShortRows, overrunRows, voRows, advanceRows, substituteRows, adjustRows, prvRows, pettyRows] =
     await Promise.all([
       getSettings(db),
       db.select().from(prs).where(inArray(prs.status, ['SUBMITTED', 'OWNER_REVIEW'])),
@@ -93,6 +96,13 @@ export async function listPendingApprovals(db: Db, actor: SessionUser): Promise<
             .where(eq(stockAdjustRequests.status, 'PENDING'))
         : none,
       db.select().from(prvs).where(or(eq(prvs.status, 'SUBMITTED'), eq(prvs.status, 'PM_VERIFIED'))),
+      can(actor, 'advance.approve')
+        ? db
+            .select({ c: pettyCashClaims, fundName: pettyCashFunds.name, projectId: pettyCashFunds.projectId })
+            .from(pettyCashClaims)
+            .innerJoin(pettyCashFunds, eq(pettyCashFunds.id, pettyCashClaims.fundId))
+            .where(eq(pettyCashClaims.status, 'PENDING'))
+        : none,
     ]);
   const poLimit = D(settings.poApprovalLimit);
 
@@ -113,6 +123,7 @@ export async function listPendingApprovals(db: Db, actor: SessionUser): Promise<
   overrunRows.forEach((r) => note(r.projectId, r.requestedBy));
   voRows.forEach((r) => note(r.projectId, r.requestedBy));
   advanceRows.forEach((r) => note(r.projectId, r.payeeId));
+  pettyRows.forEach(({ c, projectId }) => note(projectId, c.requestedBy));
   substituteRows.forEach((r) => note(r.projectId, r.payerId));
   adjustRows.forEach(({ r }) => note(r.projectId, r.requestedBy));
   prvRows.forEach((r) => note(r.projectId, r.requestedBy));
@@ -191,6 +202,11 @@ export async function listPendingApprovals(db: Db, actor: SessionUser): Promise<
     result.push(item({ type: 'ADVANCE', id: a.id, number: a.number, title: a.purpose, amount: money(a.amount), href: `/advances/${a.id}`, projectId: a.projectId, createdAt: a.createdAt, requesterId: a.payeeId }));
   }
 
+  for (const { c, fundName, projectId } of pettyRows) {
+    if (c.requestedBy === actor.id) continue;
+    result.push(item({ type: 'PETTY_CASH_CLAIM', id: c.id, number: c.number, title: fundName, amount: money(c.total), href: `/petty-cash/${c.fundId}`, projectId, createdAt: c.createdAt, requesterId: c.requestedBy }));
+  }
+
   for (const rs of substituteRows) {
     if (rs.payerId === actor.id) continue;
     result.push(item({ type: 'RECEIPT_SUBSTITUTE', id: rs.id, number: rs.number ?? '-', title: 'ค่าใช้จ่ายที่ไม่มีใบเสร็จ', amount: money(rs.total), href: `/receipt-substitutes/${rs.id}`, projectId: rs.projectId, createdAt: rs.createdAt, requesterId: rs.payerId }));
@@ -259,6 +275,8 @@ export async function decideApproval(
       return decideAdvance(db, actor, id, approve, note);
     case 'RECEIPT_SUBSTITUTE':
       return decideReceiptSubstitute(db, actor, id, approve, note);
+    case 'PETTY_CASH_CLAIM':
+      return decidePettyCashClaim(db, actor, id, approve, note);
     case 'STOCK_ADJUST':
       await decideStockAdjust(db, actor, id, approve);
       return;

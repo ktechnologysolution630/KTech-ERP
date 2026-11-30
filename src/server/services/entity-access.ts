@@ -13,6 +13,7 @@ import {
   invoices,
   milestones,
   payables,
+  pettyCashFunds,
   pos,
   projects,
   prs,
@@ -61,6 +62,8 @@ const LOOKUPS: Record<Exclude<EntityType, LogOnlyEntityType>, Lookup> = {
   AR_INVOICE: { table: arInvoices, id: arInvoices.id, project: arInvoices.projectId },
   ADVANCE: { table: advances, id: advances.id, project: advances.projectId },
   RECEIPT_SUBSTITUTE: { table: receiptSubstitutes, id: receiptSubstitutes.id, project: receiptSubstitutes.projectId },
+  // The custodian keeps the receipts of their float, whatever their project access
+  PETTY_CASH: { table: pettyCashFunds, id: pettyCashFunds.id, project: pettyCashFunds.projectId, people: sql<string[]>`array[${pettyCashFunds.custodianId}]::text[]` },
   STOCK_ADJUST: { table: stockAdjustRequests, id: stockAdjustRequests.id, project: stockAdjustRequests.projectId },
   PRV: { table: prvs, id: prvs.id, project: prvs.projectId },
   DAILY_REPORT: { table: dailyReports, id: dailyReports.id, project: dailyReports.projectId },

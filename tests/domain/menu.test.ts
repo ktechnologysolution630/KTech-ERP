@@ -28,6 +28,7 @@ describe('which menu entry a URL belongs to', () => {
     ['/ar/receivables', 'FIN_RECEIVABLES'],
     ['/ar/output-vat', 'FIN_OUTPUT_VAT'],
     ['/advances/abc', 'FIN_ADVANCES'],
+    ['/petty-cash/claims/abc', 'FIN_PETTY_CASH'],
     ['/receipt-substitutes', 'FIN_RECEIPT_SUBSTITUTES'],
     ['/invoices/new', 'FIN_AP_INVOICES'],
     ['/pv/abc', 'FIN_PV'],
@@ -144,7 +145,7 @@ describe('every page and entry is accounted for', () => {
       ['/stock', 'overview'], ['/stock', 'movements'], ['/stock', 'low-stock'], ['/stock', 'issues'], ['/stock', 'material-usage'], ['/stock', 'all-stock'], ['/stock', 'stock-count'], ['/stock', 'stock-adjust'], ['/stock/card'],
       ['/purchasing'], ['/purchasing/project-report'], ['/pr'], ['/po'], ['/purchasing/approve'], ['/purchasing/ap'], ['/purchasing/vendors'], ['/purchasing/items'], ['/receive'],
       ['/labor-payments', 'payment-milestones'], ['/labor-payments', 'receive-milestones'], ['/labor-payments', 'milestones'], ['/labor-payments/contractors'], ['/prv'], ['/payables'],
-      ['/ar/customers'], ['/ar/invoices'], ['/accounting'], ['/accounting/gl'], ['/accounting/input-vat'], ['/accounting/bill-scan'], ['/accounting/settings'], ['/accounting/wht'], ['/accounting/reports'], ['/accounting/wht-report'], ['/accounting/project-budget-report'], ['/sales/income'], ['/sales/expense'], ['/ar/credit-notes'], ['/cash-bank'], ['/sales/quotations'], ['/sales/sales-orders'], ['/sales/receipts'], ['/sales/tax-invoices'], ['/sales/debit-notes'], ['/sales/abbreviated-tax-invoices'], ['/ar/receivables'], ['/ar/output-vat'], ['/advances'], ['/receipt-substitutes'], ['/invoices'], ['/pv'], ['/cheques'], ['/exports'], ['/assets'],
+      ['/ar/customers'], ['/ar/invoices'], ['/accounting'], ['/accounting/gl'], ['/accounting/input-vat'], ['/accounting/bill-scan'], ['/accounting/settings'], ['/accounting/wht'], ['/accounting/reports'], ['/accounting/wht-report'], ['/accounting/project-budget-report'], ['/sales/income'], ['/sales/expense'], ['/ar/credit-notes'], ['/cash-bank'], ['/sales/quotations'], ['/sales/sales-orders'], ['/sales/receipts'], ['/sales/tax-invoices'], ['/sales/debit-notes'], ['/sales/abbreviated-tax-invoices'], ['/ar/receivables'], ['/ar/output-vat'], ['/advances'], ['/petty-cash'], ['/receipt-substitutes'], ['/invoices'], ['/pv'], ['/cheques'], ['/exports'], ['/assets'],
       ['/handover'], ['/warranty'],
       ['/vehicles'], ['/vehicles/live'], ['/vehicles/report'], ['/vehicles/fleet'],
     ];

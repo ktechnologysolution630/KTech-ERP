@@ -60,6 +60,9 @@ export type DocPrefix =
   | 'AST'
   | 'JV'
   | 'AJ'
+  | 'PCF'
+  | 'PCV'
+  | 'PCR'
   | 'V';
 
 /** Daily report number by report date, e.g. DR-20261104-001; several reports on one day get the next number. */

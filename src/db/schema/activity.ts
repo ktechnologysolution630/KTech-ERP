@@ -17,6 +17,7 @@ export type EntityType =
   | 'AR_INVOICE'
   | 'ADVANCE'
   | 'RECEIPT_SUBSTITUTE'
+  | 'PETTY_CASH'
   | 'STOCK_ADJUST'
   | 'PRV'
   | 'PROJECT'
