@@ -5,6 +5,10 @@ import {
   attachments,
   comments,
   payables,
+  pvLines,
+  pvs,
+  poInstallments,
+  poLines,
   pos,
   projectMembers,
   projects,
@@ -18,6 +22,7 @@ import {
   type SessionUser,
 } from '@/db/schema';
 import { DomainError } from '@/domain/errors';
+import { D, Decimal, round2, sum } from '@/domain/money';
 import { computePrvTotals, PRV_BANK_ACCOUNTS, PRV_NEW_CATEGORIES, PRV_PAY_METHODS } from '@/domain/prv';
 import { bangkokDateString } from '@/domain/thai';
 import { assertCan, can, isSiteScopedOnly } from '@/server/policy';
@@ -25,6 +30,7 @@ import { logActivity } from './activity';
 import { removeStoredFile } from './attachments';
 import { notify, usersWithRole } from './notifications';
 import { deletedNumbersData, nextDocNumber } from './numbering';
+import { lockPo } from './po';
 
 export type { PrvCategory, PrvStatus };
 
@@ -33,6 +39,8 @@ const percent = (label: string) => z.number().finite().min(0, `${label}ต้อ
 
 const createSchema = z.object({
   date: isoDate.optional(),
+  /** The approved PO this claim pays against (PO → PRV → PV); its project and payee come from the PO */
+  poId: z.string().uuid().nullable().default(null),
   projectId: z.string().uuid('กรุณาเลือกโครงการ'),
   vendorId: z.string().uuid('กรุณาเลือกผู้รับเงินจากรายชื่อผู้รับเหมา/ผู้ขาย'),
   category: z.enum(PRV_NEW_CATEGORIES),
@@ -66,6 +74,164 @@ function parse<T>(schema: z.ZodType<T, z.ZodTypeDef, unknown>, input: unknown): 
   return r.data;
 }
 
+/** PO states a claim may be raised against: approved and not cancelled */
+const PAYABLE_PO_STATUSES = ['APPROVED', 'ORDERED', 'COMPLETED'] as const;
+/** Rounding slack when checking a claim against what the PO is worth */
+const PO_CLAIM_TOLERANCE = D('1');
+
+/**
+ * What has already been asked for against a PO, with VAT: every claim (PRV) raised from it, whatever its
+ * stage, plus debts set up on the PO without a claim (older prepaid/installment requests and credit bills).
+ */
+export async function poClaimedSoFar(tx: Db, poId: string, excludePrvId?: string): Promise<Decimal> {
+  const [claims, direct] = await Promise.all([
+    tx
+      .select({ total: prvs.totalAmount, vat: prvs.vatAmount })
+      .from(prvs)
+      .where(and(eq(prvs.poId, poId), excludePrvId ? ne(prvs.id, excludePrvId) : undefined)),
+    tx
+      .select({ gross: payables.gross })
+      .from(payables)
+      .where(and(eq(payables.poId, poId), ne(payables.status, 'CANCELLED'), sql`${payables.prvId} is null`)),
+  ]);
+  return round2(sum([...claims.map((c) => D(c.total).plus(c.vat)), ...direct.map((p) => D(p.gross))]));
+}
+
+/**
+ * Ties a claim to its PO: the PO must be approved, the claim takes the PO's project and payee, and the
+ * claims on it may not add up to more than the PO is worth.
+ */
+async function checkPoClaim(
+  tx: Db,
+  data: { poId: string; projectId: string; vendorId: string; installmentNo: number | null },
+  claimGross: Decimal,
+  excludePrvId?: string,
+) {
+  const po = await lockPo(tx, data.poId);
+  if (!(PAYABLE_PO_STATUSES as readonly string[]).includes(po.status)) {
+    throw new DomainError('INVALID_STATUS', `${po.number} ยังไม่ได้รับอนุมัติหรือถูกยกเลิกแล้ว จึงขอเบิกไม่ได้`, 409);
+  }
+  if (!po.projectId) throw new DomainError('INVALID_PRV', `${po.number} ไม่ได้ผูกกับโครงการ ให้ขอเบิกจากหน้า PO แทน`);
+  if (po.projectId !== data.projectId) throw new DomainError('INVALID_PRV', `โครงการต้องตรงกับ ${po.number}`);
+  if (po.vendorId !== data.vendorId) throw new DomainError('INVALID_PRV', `ผู้รับเงินต้องเป็นผู้ขายใน ${po.number}`);
+  const claimed = await poClaimedSoFar(tx, po.id, excludePrvId);
+  const remaining = round2(D(po.gross).minus(claimed));
+  if (claimGross.gt(remaining.plus(PO_CLAIM_TOLERANCE))) {
+    throw new DomainError(
+      'PO_CLAIM_EXCEEDED',
+      `ยอดขอเบิกรวม VAT ฿${claimGross.toFixed(2)} เกินยอดคงเหลือของ ${po.number} (฿${remaining.toFixed(2)} จาก ฿${D(po.gross).toFixed(2)})`,
+      409,
+    );
+  }
+  if (po.paymentType === 'INSTALLMENT' && data.installmentNo) {
+    const [inst] = await tx
+      .select({ status: poInstallments.status, name: poInstallments.name })
+      .from(poInstallments)
+      .where(and(eq(poInstallments.poId, po.id), eq(poInstallments.seq, data.installmentNo)))
+      .limit(1);
+    if (inst && inst.status !== 'PENDING') {
+      throw new DomainError('INVALID_STATUS', `งวด ${inst.name} ของ ${po.number} ขอเบิกหรือจ่ายไปแล้ว`, 409);
+    }
+  }
+  return po;
+}
+
+/**
+ * What a new claim opened from a PO starts with: the PO's project, payee, lines and VAT, the payee's usual
+ * withholding rate, and how much of the PO is left to claim. With an installment, the one line is that
+ * installment's amount before VAT.
+ */
+export async function getPrvPoPrefill(db: Db, actor: SessionUser, poId: string, installmentSeq?: number) {
+  if (!z.string().uuid().safeParse(poId).success) return null;
+  const [row] = await db
+    .select({ po: pos, vendorName: vendors.name, whtRate: vendors.defaultWhtRate, projectName: projects.name })
+    .from(pos)
+    .innerJoin(vendors, eq(vendors.id, pos.vendorId))
+    .leftJoin(projects, eq(projects.id, pos.projectId))
+    .where(eq(pos.id, poId))
+    .limit(1);
+  if (!row || !row.po.projectId) return null;
+  const po = row.po;
+  if (!can(actor, 'prv.create', { projectId: po.projectId! })) return null;
+
+  const [lines, installments, claimed] = await Promise.all([
+    db.select().from(poLines).where(eq(poLines.poId, po.id)).orderBy(poLines.sort, poLines.createdAt),
+    db.select().from(poInstallments).where(eq(poInstallments.poId, po.id)).orderBy(poInstallments.seq),
+    poClaimedSoFar(db, po.id),
+  ]);
+  const gross = D(po.gross);
+  const remaining = Decimal.max(round2(gross.minus(claimed)), D(0));
+  const vatRate = D(po.beforeVat).gt(0) && D(po.vat).gt(0) ? Number(round2(D(po.vat).div(po.beforeVat).times(100))) : 0;
+  const nothingClaimed = claimed.lte(0);
+  const inst = installmentSeq ? installments.find((i) => i.seq === installmentSeq && i.status === 'PENDING') : undefined;
+
+  type Item = { description: string; documentNo: string; poNumber: string; quantity: number; unit: string; unitPrice: number; progressPercent: number };
+  let items: Item[];
+  if (inst) {
+    // The installment amount includes VAT; the claim line is its share before VAT
+    const beforeVat = gross.gt(0) ? round2(D(inst.amount).times(po.beforeVat).div(gross)) : D(inst.amount);
+    items = [{ description: `งวดที่ ${inst.seq}: ${inst.name}`, documentNo: '', poNumber: po.number, quantity: 1, unit: 'งวด', unitPrice: Number(beforeVat), progressPercent: 100 }];
+  } else if (po.paymentType === 'PREPAID' || !nothingClaimed) {
+    // A deposit, or a later claim on a PO partly claimed already: one line for what is left
+    const beforeVat = gross.gt(0) ? round2(remaining.times(po.beforeVat).div(gross)) : remaining;
+    items = [{ description: `${po.paymentType === 'PREPAID' ? 'จ่ายล่วงหน้าตาม' : 'เบิกตาม'} ${po.number}`, documentNo: '', poNumber: po.number, quantity: 1, unit: 'งวด', unitPrice: Number(beforeVat), progressPercent: 100 }];
+  } else {
+    items = lines.map((l) => {
+      const amount = D(l.allocatedBeforeVat);
+      const qty = D(l.qty);
+      const unitPrice = qty.gt(0) ? round2(amount.div(qty)) : amount;
+      // Keep the PO's quantity when it divides evenly; otherwise claim the line as one lot so the money is exact
+      const exact = qty.gt(0) && unitPrice.times(qty).eq(amount);
+      return {
+        description: exact ? l.description : `${l.description} (${Number(qty)} ${l.unitName})`,
+        documentNo: '',
+        poNumber: po.number,
+        quantity: exact ? Number(qty) : 1,
+        unit: exact ? l.unitName : 'งาน',
+        unitPrice: Number(exact ? unitPrice : amount),
+        progressPercent: 100,
+      };
+    });
+  }
+
+  return {
+    poId: po.id,
+    poNumber: po.number,
+    projectId: po.projectId!,
+    projectName: row.projectName ?? '',
+    vendorId: po.vendorId,
+    vendorName: row.vendorName,
+    gross: gross.toFixed(2),
+    claimed: claimed.toFixed(2),
+    remaining: remaining.toFixed(2),
+    vatRate,
+    whtRate: row.whtRate,
+    installmentNo: inst?.seq ?? null,
+    items,
+  };
+}
+export type PrvPoPrefill = NonNullable<Awaited<ReturnType<typeof getPrvPoPrefill>>>;
+
+/** Claims raised from one PO, newest first, for the PO page */
+export async function listPrvsForPo(db: Db, poId: string) {
+  return db
+    .select({
+      id: prvs.id,
+      prvNumber: prvs.prvNumber,
+      date: prvs.date,
+      status: prvs.status,
+      installmentNo: prvs.installmentNo,
+      totalAmount: prvs.totalAmount,
+      vatAmount: prvs.vatAmount,
+      netAmount: prvs.netAmount,
+      payableStatus: payables.status,
+    })
+    .from(prvs)
+    .leftJoin(payables, and(eq(payables.prvId, prvs.id), ne(payables.status, 'CANCELLED')))
+    .where(eq(prvs.poId, poId))
+    .orderBy(desc(prvs.createdAt));
+}
+
 export async function createPrv(db: Db, actor: SessionUser, input: CreatePrvInput) {
   const data = parse(createSchema, input);
   assertCan(actor, 'prv.create', { projectId: data.projectId });
@@ -77,6 +243,7 @@ export async function createPrv(db: Db, actor: SessionUser, input: CreatePrvInpu
     if (!project) throw new DomainError('NOT_FOUND', 'ไม่พบโครงการ', 404);
     const [vendor] = await tx.select({ id: vendors.id, name: vendors.name }).from(vendors).where(eq(vendors.id, data.vendorId)).limit(1);
     if (!vendor) throw new DomainError('NOT_FOUND', 'ไม่พบผู้รับเงินที่เลือก', 404);
+    if (data.poId) await checkPoClaim(tx, { ...data, poId: data.poId }, totals.total.plus(totals.vat));
 
     const prvNumber = await nextDocNumber(tx, 'PRV');
     const [prv] = await tx
@@ -85,6 +252,7 @@ export async function createPrv(db: Db, actor: SessionUser, input: CreatePrvInpu
         prvNumber,
         date: data.date ?? bangkokDateString(),
         projectId: data.projectId,
+        poId: data.poId,
         vendorId: vendor.id,
         payeeName: vendor.name,
         category: data.category,
@@ -145,12 +313,16 @@ export async function updatePrv(db: Db, actor: SessionUser, id: string, input: C
     if (!project) throw new DomainError('NOT_FOUND', 'ไม่พบโครงการ', 404);
     const [vendor] = await tx.select({ id: vendors.id, name: vendors.name }).from(vendors).where(eq(vendors.id, data.vendorId)).limit(1);
     if (!vendor) throw new DomainError('NOT_FOUND', 'ไม่พบผู้รับเงินที่เลือก', 404);
+    // A claim opened from a PO stays on that PO
+    const poId = prv.poId ?? data.poId;
+    if (poId) await checkPoClaim(tx, { ...data, poId }, totals.total.plus(totals.vat), prv.id);
 
     const [updated] = await tx
       .update(prvs)
       .set({
         date: data.date ?? prv.date,
         projectId: data.projectId,
+        poId,
         vendorId: vendor.id,
         payeeName: vendor.name,
         category: data.category,
@@ -249,8 +421,34 @@ export async function transitionPrv(db: Db, actor: SessionUser, id: string, acti
         beforeVat: Number(prv.totalAmount) - Number(prv.retentionAmount),
         vat: Number(prv.vatAmount),
       };
+      let sourceType: 'CONTRACTOR_CLAIM' | 'EXPENSE' | 'PREPAID_REQUEST' | 'INSTALLMENT' =
+        prv.category === 'CONTRACTOR_PROGRESS' ? 'CONTRACTOR_CLAIM' : 'EXPENSE';
+      let installmentId: string | null = null;
+      if (prv.poId) {
+        const po = await lockPo(tx, prv.poId);
+        if (!(PAYABLE_PO_STATUSES as readonly string[]).includes(po.status)) {
+          throw new DomainError('INVALID_STATUS', `${po.number} ถูกยกเลิกแล้ว จึงอนุมัติจ่ายไม่ได้`, 409);
+        }
+        // A deposit or an installment of a purchase is booked against the vendor's bill later, as before
+        if (po.paymentType === 'PREPAID') sourceType = 'PREPAID_REQUEST';
+        if (po.paymentType === 'INSTALLMENT' && prv.installmentNo) {
+          const [inst] = await tx
+            .select({ id: poInstallments.id, status: poInstallments.status })
+            .from(poInstallments)
+            .where(and(eq(poInstallments.poId, po.id), eq(poInstallments.seq, prv.installmentNo)))
+            .limit(1);
+          if (inst && inst.status === 'PENDING') {
+            installmentId = inst.id;
+            sourceType = 'INSTALLMENT';
+            await tx.update(poInstallments).set({ status: 'REQUESTED', updatedAt: now }).where(eq(poInstallments.id, inst.id));
+          }
+        }
+      }
       await tx.insert(payables).values({
-        sourceType: prv.category === 'CONTRACTOR_PROGRESS' ? 'CONTRACTOR_CLAIM' : 'EXPENSE',
+        sourceType,
+        poId: prv.poId,
+        prvId: prv.id,
+        installmentId,
         projectId: prv.projectId,
         vendorId: prv.vendorId,
         beforeVat: totals.beforeVat.toFixed(2),
@@ -311,19 +509,27 @@ export async function deletePrv(db: Db, actor: SessionUser, id: string): Promise
     if (prv.status === 'PV_CREATED') throw new DomainError('PRV_IN_USE', `${prv.prvNumber} ออก PV แล้ว จึงลบไม่ได้`, 409);
 
     const [payable] = await tx
-      .select({ id: payables.id, status: payables.status })
+      .select({ id: payables.id, status: payables.status, installmentId: payables.installmentId })
       .from(payables)
       .where(
         and(
           eq(payables.projectId, prv.projectId),
           ne(payables.status, 'CANCELLED'),
-          or(eq(payables.note, prv.prvNumber), like(payables.note, `${prv.prvNumber} ·%`)),
+          or(eq(payables.prvId, prv.id), eq(payables.note, prv.prvNumber), like(payables.note, `${prv.prvNumber} ·%`)),
         ),
       )
       .for('update');
     if (payable?.status === 'PAID') throw new DomainError('PRV_IN_USE', `${prv.prvNumber} จ่ายเงินแล้ว จึงลบไม่ได้`, 409);
     if (payable?.status === 'IN_PV') throw new DomainError('PRV_IN_USE', `${prv.prvNumber} อยู่ในใบสำคัญจ่ายแล้ว กรุณายกเลิกใบสำคัญจ่ายก่อน`, 409);
     if (payable) await tx.update(payables).set({ status: 'CANCELLED', updatedAt: new Date() }).where(eq(payables.id, payable.id));
+    if (payable?.installmentId) {
+      await tx
+        .update(poInstallments)
+        .set({ status: 'PENDING', updatedAt: new Date() })
+        .where(and(eq(poInstallments.id, payable.installmentId), eq(poInstallments.status, 'REQUESTED')));
+    }
+    // Cancelled debts stay on record; they just stop pointing at the claim being removed
+    await tx.update(payables).set({ prvId: null }).where(eq(payables.prvId, id));
 
     const files = await tx.select({ url: attachments.url }).from(attachments).where(and(eq(attachments.entityType, 'PRV'), eq(attachments.entityId, id)));
     await tx.delete(attachments).where(and(eq(attachments.entityType, 'PRV'), eq(attachments.entityId, id)));
@@ -361,7 +567,7 @@ export async function getPrvById(db: Db, actor: SessionUser, id: string) {
   if (!prv) return null;
   assertCan(actor, 'project.view', { projectId: prv.projectId });
 
-  const [items, [project], [vendor], [po], people] = await Promise.all([
+  const [items, [project], [vendor], [po], people, [payment]] = await Promise.all([
     db.select().from(prvItems).where(eq(prvItems.prvId, prv.id)).orderBy(prvItems.createdAt),
     db.select().from(projects).where(eq(projects.id, prv.projectId)).limit(1),
     prv.vendorId ? db.select().from(vendors).where(eq(vendors.id, prv.vendorId)).limit(1) : Promise.resolve([null]),
@@ -370,6 +576,15 @@ export async function getPrvById(db: Db, actor: SessionUser, id: string) {
       .select({ id: users.id, name: users.name })
       .from(users)
       .where(inArray(users.id, [prv.requestedBy, prv.verifiedBy, prv.approvedBy].filter((x): x is string => !!x))),
+    // The debt approval set up, and the payment voucher paying it (the newest, if one was cancelled and redone)
+    db
+      .select({ payableId: payables.id, payableStatus: payables.status, pvId: pvs.id, pvNumber: pvs.number })
+      .from(payables)
+      .leftJoin(pvLines, eq(pvLines.payableId, payables.id))
+      .leftJoin(pvs, and(eq(pvs.id, pvLines.pvId), ne(pvs.status, 'CANCELLED')))
+      .where(and(eq(payables.prvId, prv.id), ne(payables.status, 'CANCELLED')))
+      .orderBy(sql`${pvs.createdAt} desc nulls last`)
+      .limit(1),
   ]);
   const nameOf = (uid: string | null) => (uid ? (people.find((p) => p.id === uid)?.name ?? '-') : null);
   const isRequester = prv.requestedBy === actor.id;
@@ -382,13 +597,15 @@ export async function getPrvById(db: Db, actor: SessionUser, id: string) {
     requestedByName: nameOf(prv.requestedBy) ?? '-',
     verifiedByName: nameOf(prv.verifiedBy),
     approvedByName: nameOf(prv.approvedBy),
+    payment: payment ?? null,
     allowed: {
       submit: (prv.status === 'DRAFT' || prv.status === 'REJECTED') && (isRequester || can(actor, 'prv.create', { projectId: prv.projectId })),
       // The same people, at the same stage, as sending it
       edit: (prv.status === 'DRAFT' || prv.status === 'REJECTED') && (isRequester || can(actor, 'prv.create', { projectId: prv.projectId })),
       verify: prv.status === 'SUBMITTED' && !isRequester && can(actor, 'prv.verify', { projectId: prv.projectId }),
       approve: prv.status === 'PM_VERIFIED' && !isRequester && can(actor, 'prv.approve', { projectId: prv.projectId }),
-      pay: prv.status === 'APPROVED' && can(actor, 'pv.manage'),
+      // Older claims have no linked debt recorded; they keep the button as before
+      pay: prv.status === 'APPROVED' && (!payment || payment.payableStatus === 'OPEN') && can(actor, 'pv.manage'),
     },
   };
 }

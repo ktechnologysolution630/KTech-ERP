@@ -45,9 +45,30 @@ export interface PrvFormExisting {
   payBank: PrvBankAccount | null;
   notes: string;
   items: LineItem[];
+  /** The PO the claim was opened from, if any */
+  poId: string | null;
 }
 
-const newLine = (): LineItem => ({ description: '', documentNo: '', poNumber: '', quantity: 1, unit: 'งวด', unitPrice: 0, progressPercent: 100 });
+/** The PO a claim is opened from: it fixes the project and payee and shows how much is left to claim */
+export interface PrvFormPo {
+  poId: string;
+  poNumber: string;
+  gross: string;
+  claimed: string;
+  remaining: string;
+}
+
+/** What a new claim from a PO starts with */
+export interface PrvFormPrefill extends PrvFormPo {
+  projectId: string;
+  vendorId: string;
+  vatRate: number;
+  whtRate: number;
+  installmentNo: number | null;
+  items: LineItem[];
+}
+
+const newLine = (poNumber = ''): LineItem => ({ description: '', documentNo: '', poNumber, quantity: 1, unit: 'งวด', unitPrice: 0, progressPercent: 100 });
 
 const field = 'w-full rounded-lg border border-slate-300 px-3 py-2 bg-white text-slate-900 focus:border-blue-600 focus:outline-none';
 const cellInput = 'w-full border-b border-slate-200 py-1 focus:border-blue-600 focus:outline-none bg-transparent';
@@ -58,29 +79,39 @@ export function PrvFormClient({
   vendors,
   initialProjectId,
   existing,
+  prefill,
+  po: poInfo,
 }: {
   projects: Array<{ id: string; name: string }>;
   vendors: Array<{ id: string; name: string }>;
   initialProjectId?: string;
   /** Editing a saved draft or sent-back claim; a new one when left out */
   existing?: PrvFormExisting;
+  /** A new claim opened from an approved PO */
+  prefill?: PrvFormPrefill;
+  /** The PO an existing claim belongs to */
+  po?: PrvFormPo;
 }) {
+  const po: PrvFormPo | undefined = prefill ?? poInfo;
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  const [projectId, setProjectId] = useState(existing?.projectId ?? initialProjectId ?? projects[0]?.id ?? '');
-  const [vendorId, setVendorId] = useState(existing?.vendorId ?? '');
+  const [projectId, setProjectId] = useState(existing?.projectId ?? prefill?.projectId ?? initialProjectId ?? projects[0]?.id ?? '');
+  const [vendorId, setVendorId] = useState(existing?.vendorId ?? prefill?.vendorId ?? '');
   const [category, setCategory] = useState<(typeof PRV_NEW_CATEGORIES)[number]>(existing?.category ?? 'CONTRACTOR_PROGRESS');
-  const [installmentNo, setInstallmentNo] = useState(existing?.installmentNo ?? 1);
+  const [installmentNo, setInstallmentNo] = useState(existing?.installmentNo ?? prefill?.installmentNo ?? 1);
   const [date, setDate] = useState(existing?.date ?? bangkokDateString());
-  const [retentionPercent, setRetentionPercent] = useState(existing?.retentionPercent ?? 5);
-  const [whtRate, setWhtRate] = useState(existing?.whtRate ?? 3);
-  const [vatRate, setVatRate] = useState(existing?.vatRate ?? 7);
+  // A PO claim has no retention unless the user adds it; VAT and withholding follow the PO and the payee
+  const [retentionPercent, setRetentionPercent] = useState(existing?.retentionPercent ?? (prefill ? 0 : 5));
+  const [whtRate, setWhtRate] = useState(existing?.whtRate ?? prefill?.whtRate ?? 3);
+  const [vatRate, setVatRate] = useState(existing?.vatRate ?? prefill?.vatRate ?? 7);
   const [notes, setNotes] = useState(existing?.notes ?? '');
   const [payMethod, setPayMethod] = useState<PrvPayMethod | null>(existing?.payMethod ?? null);
   const [payBank, setPayBank] = useState<PrvBankAccount | null>(existing?.payBank ?? null);
-  const [items, setItems] = useState<LineItem[]>(existing?.items.length ? existing.items : [newLine()]);
-  const backHref = existing ? `/prv/${existing.id}` : '/prv';
+  const [items, setItems] = useState<LineItem[]>(
+    existing?.items.length ? existing.items : prefill?.items.length ? prefill.items : [newLine(po?.poNumber)],
+  );
+  const backHref = existing ? `/prv/${existing.id}` : prefill ? `/po/${prefill.poId}` : '/prv';
 
   const updateItem = <K extends keyof LineItem>(idx: number, key: K, value: LineItem[K]) =>
     setItems((prev) => prev.map((it, i) => (i === idx ? { ...it, [key]: value } : it)));
@@ -97,7 +128,7 @@ export function PrvFormClient({
       <div className="flex items-center justify-between border-b border-slate-200 pb-3">
         <Link href={backHref} className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900">
           <ArrowLeft className="h-4 w-4" />
-          {existing ? `กลับไปหน้า ${existing.number}` : 'กลับไปหน้ารายการ PRV'}
+          {existing ? `กลับไปหน้า ${existing.number}` : prefill ? `กลับไปหน้า ${prefill.poNumber}` : 'กลับไปหน้ารายการ PRV'}
         </Link>
         <span className="text-xs text-slate-400 font-mono">FORM: PAYMENT REQUEST VOUCHER</span>
       </div>
@@ -110,7 +141,9 @@ export function PrvFormClient({
             </div>
             <div>
               <h1 className="text-lg font-bold">{existing ? `แก้ไขใบขอเบิกเงิน ${existing.number}` : 'เปิดใบขอเบิกเงิน & เสนอจ่าย (PRV)'}</h1>
-              <p className="text-xs text-blue-100">Payment Certificate รับรองผลงานเพื่อขออนุมัติจ่าย · ค่าของตาม PO ให้เบิกผ่านใบแจ้งหนี้/PO</p>
+              <p className="text-xs text-blue-100">
+                {po ? `ขอเบิกตาม ${po.poNumber} · PM ตรวจ เจ้าของอนุมัติ แล้วบัญชีทำใบสำคัญจ่าย (PV)` : 'Payment Certificate รับรองผลงานเพื่อขออนุมัติจ่าย'}
+              </p>
             </div>
           </div>
         </div>
@@ -122,6 +155,7 @@ export function PrvFormClient({
             startTransition(async () => {
               const input = {
                 date,
+                poId: po?.poId ?? null,
                 projectId,
                 vendorId,
                 category,
@@ -145,10 +179,20 @@ export function PrvFormClient({
           className="p-6 space-y-6 text-xs"
         >
           <fieldset disabled={isPending} className="space-y-6">
+            {po && (
+              <div className="flex flex-wrap items-center gap-x-6 gap-y-1 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-blue-900">
+                <span>
+                  ขอเบิกตาม <strong className="font-mono">{po.poNumber}</strong>
+                </span>
+                <span>ยอด PO ฿{baht(Number(po.gross))}</span>
+                <span>ขอเบิกไปแล้ว ฿{baht(Number(po.claimed))}</span>
+                <span className="font-semibold">คงเหลือเบิกได้ ฿{baht(Number(po.remaining))} (รวม VAT)</span>
+              </div>
+            )}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               <label className="block">
                 <span className="block font-medium text-slate-700 mb-1">โครงการก่อสร้าง *</span>
-                <SearchSelect required value={projectId} onChange={(e) => setProjectId(e.target.value)} className={field}>
+                <SearchSelect required disabled={!!po} value={projectId} onChange={(e) => setProjectId(e.target.value)} className={field}>
                   {projects.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.name}
@@ -168,7 +212,7 @@ export function PrvFormClient({
               </label>
               <label className="block">
                 <span className="block font-medium text-slate-700 mb-1">ผู้รับเงิน / ผู้รับเหมา *</span>
-                <SearchSelect required value={vendorId} onChange={(e) => setVendorId(e.target.value)} className={field}>
+                <SearchSelect required disabled={!!po} value={vendorId} onChange={(e) => setVendorId(e.target.value)} className={field}>
                   <option value="">-- เลือกผู้รับเหมา / ผู้ขาย --</option>
                   {vendors.map((v) => (
                     <option key={v.id} value={v.id}>
@@ -176,9 +220,11 @@ export function PrvFormClient({
                     </option>
                   ))}
                 </SearchSelect>
-                <Link href="/labor-payments/contractors" className="mt-1 inline-block text-[11px] text-blue-600 hover:underline">
-                  + เพิ่มผู้รับเหมาใหม่
-                </Link>
+                {!po && (
+                  <Link href="/labor-payments/contractors" className="mt-1 inline-block text-[11px] text-blue-600 hover:underline">
+                    + เพิ่มผู้รับเหมาใหม่
+                  </Link>
+                )}
               </label>
               {category === 'CONTRACTOR_PROGRESS' && (
                 <label className="block">
@@ -197,7 +243,7 @@ export function PrvFormClient({
                 <span className="font-bold text-slate-900 text-sm">รายการขอเบิก / งวดงาน</span>
                 <button
                   type="button"
-                  onClick={() => setItems((p) => [...p, newLine()])}
+                  onClick={() => setItems((p) => [...p, newLine(po?.poNumber)])}
                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-blue-50 text-blue-700 hover:bg-blue-100 font-semibold"
                 >
                   <Plus className="h-3.5 w-3.5" />

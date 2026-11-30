@@ -13,6 +13,7 @@ import {
 import { users } from './core';
 import { projects, vendors } from './master';
 import { pos, poInstallments } from './po';
+import { prvs } from './prv';
 
 export type InvoiceStatus = 'ACTIVE' | 'CANCELLED';
 
@@ -81,6 +82,8 @@ export const payables = pgTable('payables', {
     .references(() => vendors.id),
   invoiceId: uuid('invoice_id').references(() => invoices.id),
   installmentId: uuid('installment_id').references(() => poInstallments.id),
+  /** The approved ใบขอเบิก (PRV) this debt came from; payments against a PO go PO → PRV → PV */
+  prvId: uuid('prv_id').references(() => prvs.id),
   beforeVat: numeric('before_vat', { precision: 14, scale: 2 }).notNull(),
   vat: numeric('vat', { precision: 14, scale: 2 }).notNull(),
   gross: numeric('gross', { precision: 14, scale: 2 }).notNull(),

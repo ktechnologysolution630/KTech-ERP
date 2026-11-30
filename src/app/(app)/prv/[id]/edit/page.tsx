@@ -5,7 +5,8 @@ import { PRV_BANK_ACCOUNTS, PRV_NEW_CATEGORIES, PRV_PAY_METHODS, type PrvBankAcc
 import { requireUser } from '@/server/auth/current-user';
 import { can } from '@/server/policy';
 import { listProjectOptions, listVendorOptions } from '@/server/services/lookups';
-import { getPrvById } from '@/server/services/prv';
+import { getPrvById, poClaimedSoFar } from '@/server/services/prv';
+import { D } from '@/domain/money';
 import { PrvFormClient } from '../../new/prv-form-client';
 
 type NewCategory = (typeof PRV_NEW_CATEGORIES)[number];
@@ -34,7 +35,11 @@ export default async function EditPrvPage({ params }: { params: Promise<{ id: st
     );
   }
 
-  const [allProjects, allVendors] = await Promise.all([listProjectOptions(db), listVendorOptions(db)]);
+  const [allProjects, allVendors, poClaimed] = await Promise.all([
+    listProjectOptions(db),
+    listVendorOptions(db),
+    prv.po ? poClaimedSoFar(db, prv.po.id, prv.id) : null,
+  ]);
   // The claim's own project stays listed even if the person may not open new claims there
   const projects = allProjects.filter((p) => p.id === prv.projectId || can(actor, 'prv.create', { projectId: p.id }));
   const total = Number(prv.totalAmount);
@@ -59,6 +64,7 @@ export default async function EditPrvPage({ params }: { params: Promise<{ id: st
         payMethod: PRV_PAY_METHODS.includes(prv.payMethod as PrvPayMethod) ? (prv.payMethod as PrvPayMethod) : null,
         payBank: PRV_BANK_ACCOUNTS.includes(prv.payBank as PrvBankAccount) ? (prv.payBank as PrvBankAccount) : null,
         notes: prv.notes ?? '',
+        poId: prv.poId,
         items: prv.items.map((it) => ({
           description: it.description,
           documentNo: it.documentNo,
@@ -69,6 +75,17 @@ export default async function EditPrvPage({ params }: { params: Promise<{ id: st
           progressPercent: Number(it.progressPercent),
         })),
       }}
+      po={
+        prv.po && poClaimed
+          ? {
+              poId: prv.po.id,
+              poNumber: prv.po.number,
+              gross: prv.po.gross,
+              claimed: poClaimed.toFixed(2),
+              remaining: D(prv.po.gross).minus(poClaimed).toFixed(2),
+            }
+          : undefined
+      }
     />
   );
 }
