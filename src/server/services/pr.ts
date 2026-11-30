@@ -18,7 +18,7 @@ import { DomainError } from '@/domain/errors';
 import { STOCK_CATEGORIES } from '@/domain/stock';
 import { groupsOfCategory } from '@/domain/item-groups';
 import { type PrLineKind, type PrType } from '@/domain/pr-type';
-import { D, round2, type Decimal } from '@/domain/money';
+import { D, formatMoneyDisplay, round2, type Decimal } from '@/domain/money';
 import { formatQty } from '@/domain/pr-outstanding';
 import { assertCan, can, isSiteScopedOnly } from '@/server/policy';
 import { logActivity } from './activity';
@@ -186,6 +186,7 @@ const boqLineOf = (l: ParsedLine) => ({
 function boqSummary(check: PrBoqCheck): string {
   const parts = check.over.map((o) => `เกิน BOQ ${[o.boqNo, o.description].filter(Boolean).join(' ')} ${formatQty(Number(o.over))}${o.unit ? ` ${o.unit}` : ''}`);
   if (check.outside.length > 0) parts.push(`นอก BOQ ${check.outside.length} รายการ`);
+  for (const l of check.laborOver) parts.push(`ค่าแรง${l.category} เกิน BOQ ${formatMoneyDisplay(l.over)} บาท`);
   return parts.join(' · ');
 }
 
@@ -399,6 +400,12 @@ export function latestBoqReason(activities: { action: string; data: unknown }[])
   return null;
 }
 
+/** Whether a PR's lines go outside or over the BOQ (goods quantity or labour budget), so approving needs a reason */
+export async function prNeedsBoqReason(db: Db, prId: string, projectId: string): Promise<boolean> {
+  const lines = await db.select().from(prLines).where(eq(prLines.prId, prId));
+  return (await checkPrBoq(db, prId, lines, projectId)).needsOwner;
+}
+
 export async function submitPr(
   db: Db,
   actor: SessionUser,
@@ -487,7 +494,7 @@ export async function approvePr(
       throw new DomainError('INVALID_STATE', 'อนุมัติได้เฉพาะใบขอซื้อที่ส่งขออนุมัติแล้ว', 409);
     }
 
-    const check = await checkPrBoq(tx, pr.id, lines);
+    const check = await checkPrBoq(tx, pr.id, lines, pr.projectId);
     // Outside the BOQ or over it: the PM (or the owner in the PM's place) says why before approving
     const boqReason = (opts.boqReason ?? '').trim().slice(0, 2000);
     if (check.needsOwner && !boqReason) {
@@ -739,6 +746,7 @@ export async function getPr(db: Db, actor: SessionUser, id: string) {
       db,
       id,
       rawLines.map((r) => r.line),
+      pr.projectId,
     ),
     pr.pmApprovedBy
       ? db.select({ name: users.name }).from(users).where(eq(users.id, pr.pmApprovedBy)).limit(1)

@@ -49,6 +49,8 @@ export interface ApprovalItem {
   requesterName: string;
   amount: number | null;
   href: string;
+  /** A PR outside or over the BOQ at the PM's step: approving needs the reason */
+  needsBoqReason?: boolean;
 }
 
 export interface ApprovalProjectGroup {

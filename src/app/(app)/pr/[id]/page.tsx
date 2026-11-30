@@ -78,7 +78,7 @@ export default async function PrDetailPage({
     boqCheck.needsOwner &&
     (sendable || pr.status === 'SUBMITTED' || pr.status === 'OWNER_REVIEW' || ((pr.status === 'APPROVED' || pr.status === 'CLOSED') && !!pr.pmApprovedBy));
   const boqHeading = sendable
-    ? 'ใบนี้มีรายการนอก BOQ หรือเกิน BOQ: ส่งขออนุมัติได้เลย PM จะใส่เหตุผลตอนอนุมัติ'
+    ? 'ใบนี้มีรายการนอก BOQ หรือเกิน BOQ: ส่งขออนุมัติได้เลย PM ต้องใส่เหตุผลตอนอนุมัติ'
     : pr.status === 'SUBMITTED'
       ? 'ใบนี้ขอนอก/เกิน BOQ: PM ใส่เหตุผลแล้วอนุมัติ จากนั้นส่งต่อให้เจ้าของอนุมัติอีกขั้น'
       : pr.status === 'OWNER_REVIEW'
@@ -166,6 +166,13 @@ export default async function PrDetailPage({
                 นอก BOQ: {o.description} {formatQty(Number(o.qty))} {o.unit}
               </li>
             ))}
+            {boqCheck.laborOver.map((o) => (
+              <li key={`labor-${o.category}`}>
+                ค่าแรง{o.category}: ใบนี้ขอ {formatMoneyDisplay(o.thisPr)} · BOQ {formatMoneyDisplay(o.budget)} · PR อื่นที่อนุมัติแล้ว{' '}
+                {formatMoneyDisplay(o.requestedElsewhere)} ·{' '}
+                <strong>เกิน {formatMoneyDisplay(o.over)} บาท</strong>
+              </li>
+            ))}
           </ul>
           {boqReason && !sendable && pr.status !== 'SUBMITTED' && (
             <p className="mt-2 rounded-lg bg-white/70 px-3 py-2 text-orange-900">
@@ -191,6 +198,7 @@ export default async function PrDetailPage({
               : 'โครงการนี้ไม่มี PM เจ้าของบริษัทอนุมัติแทน'
           }
           requireOverrideReason={needsBoqReason}
+          overrideRequired={needsBoqReason}
           overrideLabel="เหตุผลที่ขอนอก BOQ / เกิน BOQ (PM ต้องใส่ก่อนอนุมัติ)"
           overridePlaceholder="เช่น แบบแก้ไขเพิ่มเติม, หน้างานจริงใช้มากกว่า BOQ"
           onApprove={async (reason) => {
