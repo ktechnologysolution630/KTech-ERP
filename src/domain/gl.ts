@@ -30,7 +30,21 @@ export const GL_BOOK_LABEL: Record<GlBook, string> = {
 };
 
 /** The document a journal entry was made from */
-export type JournalSource = 'AP_INVOICE' | 'AP_CREDIT_NOTE' | 'PV' | 'AR_INVOICE' | 'AR_RECEIPT' | 'AR_CREDIT_NOTE' | 'SALES_DOC' | 'STOCK_ADJUST' | 'OPENING' | 'YEAR_CLOSE' | 'MANUAL';
+export type JournalSource =
+  | 'AP_INVOICE'
+  | 'AP_CREDIT_NOTE'
+  | 'PV'
+  | 'AR_INVOICE'
+  | 'AR_RECEIPT'
+  | 'AR_CREDIT_NOTE'
+  | 'SALES_DOC'
+  | 'STOCK_ADJUST'
+  | 'PETTY_CASH_OPEN'
+  | 'PETTY_CASH_CLAIM'
+  | 'PETTY_CASH_CLOSE'
+  | 'OPENING'
+  | 'YEAR_CLOSE'
+  | 'MANUAL';
 export const JOURNAL_SOURCE_LABEL: Record<JournalSource, string> = {
   AP_INVOICE: 'ซื้อเชื่อ/รับสินค้า (RR)',
   AP_CREDIT_NOTE: 'ใบลดหนี้ผู้ขาย/ส่งคืนสินค้า',
@@ -40,6 +54,9 @@ export const JOURNAL_SOURCE_LABEL: Record<JournalSource, string> = {
   AR_CREDIT_NOTE: 'ใบลดหนี้',
   SALES_DOC: 'เอกสารขาย/รับ-จ่าย',
   STOCK_ADJUST: 'ปรับปรุงสต็อก (AJ)',
+  PETTY_CASH_OPEN: 'ตั้งวงเงินสดย่อย',
+  PETTY_CASH_CLAIM: 'เบิกชดเชยเงินสดย่อย',
+  PETTY_CASH_CLOSE: 'ปิดวงเงินสดย่อย',
   OPENING: 'ยอดยกมา',
   YEAR_CLOSE: 'ปิดบัญชีสิ้นปี',
   MANUAL: 'บันทึกด้วยมือ',
@@ -48,6 +65,7 @@ export const JOURNAL_SOURCE_LABEL: Record<JournalSource, string> = {
 /** The accounts the automatic postings use; each maps to one account of the chart */
 export type SystemAccountKey =
   | 'CASH'
+  | 'PETTY_CASH'
   | 'BANK'
   | 'AR'
   | 'RETENTION_AR'
@@ -71,6 +89,7 @@ export type SystemAccountKey =
 
 export const SYSTEM_ACCOUNT_LABEL: Record<SystemAccountKey, string> = {
   CASH: 'เงินสด',
+  PETTY_CASH: 'เงินสดย่อย',
   BANK: 'เงินฝากธนาคาร',
   AR: 'ลูกหนี้การค้า',
   RETENTION_AR: 'ลูกหนี้เงินประกันผลงาน',
@@ -96,6 +115,7 @@ export const SYSTEM_ACCOUNT_LABEL: Record<SystemAccountKey, string> = {
 /** The chart a new company starts with (Thai standard numbering); seeded by the migration */
 export const DEFAULT_CHART: { code: string; name: string; type: GlAccountType; systemKey?: SystemAccountKey }[] = [
   { code: '1110', name: 'เงินสด', type: 'ASSET', systemKey: 'CASH' },
+  { code: '1115', name: 'เงินสดย่อย', type: 'ASSET', systemKey: 'PETTY_CASH' },
   { code: '1120', name: 'เงินฝากธนาคาร', type: 'ASSET', systemKey: 'BANK' },
   { code: '1130', name: 'ลูกหนี้การค้า', type: 'ASSET', systemKey: 'AR' },
   { code: '1135', name: 'ลูกหนี้เงินประกันผลงาน', type: 'ASSET', systemKey: 'RETENTION_AR' },
@@ -307,6 +327,25 @@ export function salesDocLines(input: {
 export function stockAdjustLines(input: { value: Decimal.Value }): DraftLine[] {
   const v = D(input.value);
   return finishLines(v.gte(0) ? [dr('INVENTORY', v), cr('STOCK_ADJUST', v)] : [dr('STOCK_ADJUST', v.abs()), cr('INVENTORY', v.abs())]);
+}
+
+/**
+ * ตั้งวงเงินสดย่อย: the float leaves the safe or the bank for the custodian.
+ * Dr เงินสดย่อย / Cr เงินสด or เงินฝากธนาคาร. Closing the fund is the same entry the other way.
+ */
+export function pettyCashFloatLines(input: { amount: Decimal.Value; method: string; closing?: boolean }): DraftLine[] {
+  const from = cashOrBank(input.method);
+  return finishLines(input.closing ? [dr(from, input.amount), cr('PETTY_CASH', input.amount)] : [dr('PETTY_CASH', input.amount), cr(from, input.amount)]);
+}
+
+/**
+ * เบิกชดเชยเงินสดย่อย: the spent expenses reach the books when they are paid back, topping the float up.
+ * Dr ค่าใช้จ่าย (before VAT), Dr ภาษีซื้อ / Cr เงินสด or เงินฝากธนาคาร.
+ */
+export function pettyCashClaimLines(input: { total: Decimal.Value; vat: Decimal.Value; method: string }): DraftLine[] {
+  const total = D(input.total);
+  const vat = D(input.vat);
+  return finishLines([dr('EXPENSE', total.minus(vat)), dr('VAT_INPUT', vat), cr(cashOrBank(input.method), total)]);
 }
 
 /** One line per account and side, so a PV of ten bills reads as a short entry */

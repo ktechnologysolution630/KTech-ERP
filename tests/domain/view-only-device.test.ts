@@ -76,7 +76,7 @@ describe('every action that writes refuses a view-only device', () => {
    */
   const DECISIONS = [
     'approvePrAction', 'rejectPrAction', 'reviewPoAction', 'approvePoAction', 'rejectPoAction', 'approveCloseShortAction', 'rejectCloseShortAction',
-    'approvePvAction', 'rejectPvAction', 'decideAdvanceAction', 'decideReceiptSubstituteAction', 'decideApprovalAction',
+    'approvePvAction', 'rejectPvAction', 'decideAdvanceAction', 'decidePettyCashClaimAction', 'decideReceiptSubstituteAction', 'decideApprovalAction',
     'decideBoqOverrunAction', 'decideVoAction', 'decideStockAdjustAction', 'transitionPrvAction', 'advanceMilestoneAction',
   ];
   const appDir = join(process.cwd(), 'src/app/(app)');

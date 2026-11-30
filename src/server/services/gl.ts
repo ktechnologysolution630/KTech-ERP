@@ -11,6 +11,8 @@ import {
   journalEntries,
   journalLines,
   payables,
+  pettyCashClaims,
+  pettyCashFunds,
   poLines,
   pos,
   pvLines as pvLineTable,
@@ -31,6 +33,8 @@ import {
   arReceiptLines,
   entryFingerprint,
   GL_ACCOUNT_TYPES,
+  pettyCashClaimLines,
+  pettyCashFloatLines,
   pvLines,
   salesDocLines,
   sideOf,
@@ -52,7 +56,19 @@ import { assertPeriodOpen, closedThrough } from './gl-period';
 export const SALES_STOCK_REF = 'SALES_DOC';
 
 /** The documents that post automatically, in the order a full re-post walks them */
-export const AUTO_SOURCES = ['AP_INVOICE', 'AP_CREDIT_NOTE', 'PV', 'AR_INVOICE', 'AR_RECEIPT', 'AR_CREDIT_NOTE', 'SALES_DOC', 'STOCK_ADJUST'] as const;
+export const AUTO_SOURCES = [
+  'AP_INVOICE',
+  'AP_CREDIT_NOTE',
+  'PV',
+  'AR_INVOICE',
+  'AR_RECEIPT',
+  'AR_CREDIT_NOTE',
+  'SALES_DOC',
+  'STOCK_ADJUST',
+  'PETTY_CASH_OPEN',
+  'PETTY_CASH_CLAIM',
+  'PETTY_CASH_CLOSE',
+] as const;
 export type AutoSource = (typeof AUTO_SOURCES)[number];
 
 /**
@@ -204,6 +220,39 @@ async function draftFor(tx: Db, source: AutoSource, id: string): Promise<EntryDr
         lines: stockAdjustLines({ value }),
       };
     }
+    case 'PETTY_CASH_OPEN':
+    case 'PETTY_CASH_CLOSE': {
+      const [f] = await tx.select().from(pettyCashFunds).where(eq(pettyCashFunds.id, id));
+      if (!f) return null;
+      const closing = source === 'PETTY_CASH_CLOSE';
+      if (closing && (f.status !== 'CLOSED' || !f.closedOn)) return null;
+      return {
+        date: closing ? f.closedOn! : f.openedOn,
+        book: closing ? 'RV' : 'PS',
+        sourceNumber: f.number,
+        description: `${closing ? 'ปิดวงเงินสดย่อย รับเงินคืน' : 'ตั้งวงเงินสดย่อย'} ${f.name}`,
+        partyName: '',
+        projectId: f.projectId,
+        lines: pettyCashFloatLines({ amount: f.amount, method: closing ? (f.closeMethod ?? 'CASH') : f.openMethod, closing }),
+      };
+    }
+    case 'PETTY_CASH_CLAIM': {
+      const [row] = await tx
+        .select({ c: pettyCashClaims, fundName: pettyCashFunds.name, projectId: pettyCashFunds.projectId })
+        .from(pettyCashClaims)
+        .innerJoin(pettyCashFunds, eq(pettyCashFunds.id, pettyCashClaims.fundId))
+        .where(eq(pettyCashClaims.id, id));
+      if (!row || row.c.status !== 'PAID' || !row.c.paidOn) return null;
+      return {
+        date: row.c.paidOn,
+        book: 'PS',
+        sourceNumber: row.c.number,
+        description: `เบิกชดเชยเงินสดย่อย ${row.fundName}`,
+        partyName: '',
+        projectId: row.projectId,
+        lines: pettyCashClaimLines({ total: row.c.total, vat: row.c.vat, method: row.c.payMethod ?? 'CASH' }),
+      };
+    }
     case 'SALES_DOC': {
       const [d] = await tx.select().from(salesDocs).where(eq(salesDocs.id, id));
       if (!d || d.status !== 'ISSUED') return null;
@@ -303,7 +352,19 @@ export async function syncJournal(tx: Db, source: AutoSource, id: string, actorI
 }
 
 async function sourceIds(db: Db, source: AutoSource): Promise<string[]> {
-  const table = { AP_INVOICE: invoices, AP_CREDIT_NOTE: apCreditNotes, PV: pvs, AR_INVOICE: arInvoices, AR_RECEIPT: arReceipts, AR_CREDIT_NOTE: arCreditNotes, SALES_DOC: salesDocs, STOCK_ADJUST: stockAdjustRequests }[source];
+  const table = {
+    AP_INVOICE: invoices,
+    AP_CREDIT_NOTE: apCreditNotes,
+    PV: pvs,
+    AR_INVOICE: arInvoices,
+    AR_RECEIPT: arReceipts,
+    AR_CREDIT_NOTE: arCreditNotes,
+    SALES_DOC: salesDocs,
+    STOCK_ADJUST: stockAdjustRequests,
+    PETTY_CASH_OPEN: pettyCashFunds,
+    PETTY_CASH_CLAIM: pettyCashClaims,
+    PETTY_CASH_CLOSE: pettyCashFunds,
+  }[source];
   const rows = await db.select({ id: table.id }).from(table);
   return rows.map((r) => r.id);
 }
@@ -563,6 +624,11 @@ export function sourceHref(e: { sourceType: JournalSource; sourceId: string | nu
       return extra.invoiceId ? `/invoices/${extra.invoiceId}` : null;
     case 'SALES_DOC':
       return extra.kind ? `/sales/${SALES_DOC_META[extra.kind].slug}/${e.sourceId}` : null;
+    case 'PETTY_CASH_OPEN':
+    case 'PETTY_CASH_CLOSE':
+      return `/petty-cash/${e.sourceId}`;
+    case 'PETTY_CASH_CLAIM':
+      return `/petty-cash/claims/${e.sourceId}`;
     default:
       return null;
   }

@@ -4,6 +4,8 @@ import { type Db } from '@/db/client';
 import {
   advanceExpenses,
   advances,
+  pettyCashFunds,
+  pettyCashVouchers,
   arCreditNotes,
   arInvoices,
   arReceipts,
@@ -289,6 +291,10 @@ export async function deleteProject(db: Db, actor: SessionUser, projectId: strin
       await tx.update(arInvoices).set({ milestoneId: null }).where(inArray(arInvoices.milestoneId, d.milestoneIds));
 
       await tx.update(advanceExpenses).set({ substituteId: null }).where(inArray(advanceExpenses.substituteId, d.substituteIds));
+      await tx.update(pettyCashVouchers).set({ substituteId: null }).where(inArray(pettyCashVouchers.substituteId, d.substituteIds));
+      // A petty cash float is the company's cash, already in the books: it stays, as an office float
+      await tx.update(pettyCashVouchers).set({ projectId: null }).where(eq(pettyCashVouchers.projectId, projectId));
+      await tx.update(pettyCashFunds).set({ projectId: null }).where(eq(pettyCashFunds.projectId, projectId));
       await tx.delete(receiptSubstitutes).where(inArray(receiptSubstitutes.id, d.substituteIds));
       await tx.update(receiptSubstitutes).set({ advanceId: null }).where(inArray(receiptSubstitutes.advanceId, d.advanceIds));
       // Trip costs claimed on these advances can be claimed again
