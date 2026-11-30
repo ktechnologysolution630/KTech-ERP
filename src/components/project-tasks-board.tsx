@@ -27,7 +27,7 @@ interface ProjectTasksBoardProps {
   tasks: TaskDto[];
   groupSource: TaskGroupSource;
   groupOptions: TaskGroupOption[];
-  canManage: boolean;
+  canCreate: boolean;
   canUpdateProgress: boolean;
   users: { id: string; name: string }[];
   today: string;
@@ -76,7 +76,7 @@ export function ProjectTasksBoard({
   tasks,
   groupSource,
   groupOptions,
-  canManage,
+  canCreate,
   canUpdateProgress,
   users,
   today,
@@ -159,7 +159,7 @@ export function ProjectTasksBoard({
           <h3 className="font-bold text-sm text-slate-900">Task Board</h3>
           <p className="text-xs text-slate-500">{tasks.length} งาน · เปลี่ยนสถานะและความคืบหน้าได้จากการ์ด</p>
         </div>
-        {canManage && (
+        {canCreate && (
           <button
             type="button"
             onClick={openCreate}
@@ -202,7 +202,7 @@ export function ProjectTasksBoard({
                             {t.hasChildren && <span className="ml-1 text-[10px] text-slate-400">(กลุ่มงาน)</span>}
                           </h4>
                         </div>
-                        {canManage && (
+                        {t.canEdit && (
                           <div className="flex shrink-0 gap-0.5">
                             <button
                               type="button"

@@ -25,6 +25,7 @@ export type Action =
   | 'project.manage'
   | 'project.delete'
   | 'task.manage'
+  | 'task.create'
   | 'task.progress'
   | 'milestone.manage'
   | 'milestone.approve'
@@ -217,6 +218,11 @@ export function can(u: SessionUser, action: Action, ctx: PolicyContext = {}): bo
       // Site staff report progress on tasks of their own projects
       if (hasRole(u, ['GENERAL_MANAGER', 'OWNER', 'ADMIN'])) return true;
       return hasRole(u, SITE_ROLES) && isProjectMember(u, ctx.projectId);
+    }
+    case 'task.create': {
+      // Site foremen add tasks too; they may then edit/delete only the tasks they added
+      if (hasRole(u, ['GENERAL_MANAGER', 'OWNER', 'ADMIN'])) return true;
+      return hasRole(u, ['PM', 'ENGINEER', 'ARCHITECT', 'FOREMAN']) && isProjectMember(u, ctx.projectId);
     }
     case 'task.manage':
     case 'boq.manage': {

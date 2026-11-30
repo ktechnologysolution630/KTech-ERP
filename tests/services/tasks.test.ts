@@ -52,7 +52,7 @@ describe('task service', () => {
     expect(list.tasks).toHaveLength(0);
   });
 
-  test('foreman may only report status and progress on own project', async () => {
+  test('foreman adds tasks on own project and edits/deletes only the ones they added', async () => {
     const db = await createTestDb();
     const f = await seedBasics(db);
     const t = await createTask(db, f.users.pm, f.projectA, { title: 'เทคอนกรีต' });
@@ -61,16 +61,25 @@ describe('task service', () => {
     await expect(updateTask(db, f.users.foreman, t.id, { title: 'เปลี่ยนชื่อ' })).rejects.toMatchObject({
       status: 403,
     });
-    await expect(createTask(db, f.users.foreman, f.projectA, { title: 'x' })).rejects.toMatchObject({ status: 403 });
     await expect(deleteTask(db, f.users.foreman, t.id)).rejects.toMatchObject({ status: 403 });
+
+    const own = await createTask(db, f.users.foreman, f.projectA, { title: 'ผูกเหล็กเสา' });
+    await updateTask(db, f.users.foreman, own.id, { title: 'ผูกเหล็กเสาชั้น 1' });
+    await expect(createTask(db, f.users.otherForeman, f.projectA, { title: 'x' })).rejects.toMatchObject({ status: 403 });
+    await expect(updateTask(db, f.users.otherForeman, own.id, { title: 'y' })).rejects.toMatchObject({ status: 403 });
     await expect(updateTask(db, f.users.otherForeman, t.id, { progress: 90 })).rejects.toMatchObject({
       status: 403,
     });
 
     const view = await listProjectTasks(db, f.users.foreman, f.projectA);
     expect(view.canManage).toBe(false);
+    expect(view.canCreate).toBe(true);
     expect(view.canUpdateProgress).toBe(true);
-    expect(view.tasks[0].progress).toBe(40);
+    expect(view.tasks.find((x) => x.id === t.id)).toMatchObject({ progress: 40, canEdit: false });
+    expect(view.tasks.find((x) => x.id === own.id)).toMatchObject({ title: 'ผูกเหล็กเสาชั้น 1', canEdit: true });
+
+    await deleteTask(db, f.users.foreman, own.id);
+    expect((await listProjectTasks(db, f.users.foreman, f.projectA)).tasks).toHaveLength(1);
   });
 });
 
