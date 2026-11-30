@@ -167,7 +167,7 @@ function linesForType(type: PrType, lines: ParsedLine[], stripPrices: boolean): 
   const unpriced = shaped.findIndex((l) => l.lineKind === 'LABOR' && !priceOf(l).gt(0));
   if (unpriced >= 0) throw new DomainError('INVALID_PR', `กรุณาระบุราคาค่าจ้างของรายการ "${shaped[unpriced]!.description}"`);
   if (type === 'GOODS_AND_LABOR' && !(shaped.some((l) => l.lineKind === 'GOODS') && shaped.some((l) => l.lineKind === 'LABOR'))) {
-    throw new DomainError('INVALID_PR', 'ใบขอซื้อและจ้างทำงานต้องมีทั้งรายการสินค้าและรายการจ้างทำงาน');
+    throw new DomainError('INVALID_PR', 'ใบขอจ้างแจ้งค่าแรง ค่าของต้องมีทั้งรายการสินค้าและรายการจ้างทำงาน');
   }
   return shaped;
 }

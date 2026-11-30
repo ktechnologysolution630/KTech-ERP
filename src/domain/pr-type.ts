@@ -6,7 +6,7 @@ export type PrLineKind = 'GOODS' | 'LABOR';
 
 export const PR_TYPE_META: Record<PrType, { label: string; short: string; titleTh: string; titleEn: string; hint: string; priced: boolean }> = {
   GOODS: {
-    label: 'ขอซื้อสินค้า (ไม่มีราคา)',
+    label: 'ขอซื้อสินค้า',
     short: 'สั่งสินค้า',
     titleTh: 'ใบขอซื้อ',
     titleEn: 'PURCHASE REQUISITION',
@@ -14,7 +14,7 @@ export const PR_TYPE_META: Record<PrType, { label: string; short: string; titleT
     priced: false,
   },
   LABOR: {
-    label: 'ขอจ้างช่าง (มีราคา)',
+    label: 'ขอจ้างช่าง',
     short: 'จ้างช่าง',
     titleTh: 'ใบขอจ้างช่าง',
     titleEn: 'LABOR HIRE REQUISITION',
@@ -22,7 +22,7 @@ export const PR_TYPE_META: Record<PrType, { label: string; short: string; titleT
     priced: true,
   },
   GOODS_AND_LABOR: {
-    label: 'ขอซื้อและจ้างทำงาน',
+    label: 'ขอจ้างแจ้งค่าแรง ค่าของ',
     short: 'ซื้อและจ้าง',
     titleTh: 'ใบขอซื้อและจ้างทำงาน',
     titleEn: 'PURCHASE AND WORK REQUISITION',
