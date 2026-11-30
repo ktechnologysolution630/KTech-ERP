@@ -430,7 +430,7 @@ export function PrForm({
     const options = line.category ? boqFor(line.category) : [];
     return (
       <>
-        <select
+        <SearchSelect
           value={chosen}
           disabled={!line.category}
           onChange={(e) => {
@@ -461,7 +461,7 @@ export function PrForm({
             </optgroup>
           ))}
           <option value={OUTSIDE_BOQ}>นอก BOQ</option>
-        </select>
+        </SearchSelect>
         {line.category && options.length === 0 && (
           <p className="mt-1 px-1 text-[11px] text-slate-500">BOQ ไม่มีรายการในหมวดนี้</p>
         )}
