@@ -7,6 +7,7 @@ import { BulkDeleteBar, BulkDeleteProvider, SelectAllBox, SelectBox } from '@/co
 import { deleteCustomersAction } from '@/app/(app)/accounting/delete-actions';
 import { saveCustomerAction } from '../actions';
 import { SearchSelect } from '@/components/search-select';
+import { nextRunningCode } from '@/domain/running-code';
 
 export interface CustomerRow {
   id: string;
@@ -87,7 +88,7 @@ export function CustomersClient({
           />
           <button
             type="button"
-            onClick={() => setForm({ ...EMPTY })}
+            onClick={() => setForm({ ...EMPTY, code: nextRunningCode(customers.map((x) => x.code), 'C-') })}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-brand text-white text-xs font-medium hover:bg-blue-700"
           >
             <Plus className="w-3.5 h-3.5" /> เพิ่มลูกค้า
