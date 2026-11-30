@@ -6,7 +6,9 @@ import { notifications, type NotificationLevel } from '@/db/schema';
 import { type Db } from '@/db/client';
 import { D } from '@/domain/money';
 import { getProjectBoqSheet, saveProjectMainBoq } from '@/server/services/boq';
-import { approvePr, cancelPr, closePr, createPr, getPr, rejectPr, submitPr, type PrLineInput } from '@/server/services/pr';
+import { approvePr, cancelPr, closePr, createPr, getPr, latestBoqReason, rejectPr, submitPr, type PrLineInput } from '@/server/services/pr';
+import { listActivity } from '@/server/services/activity';
+import { listComments } from '@/server/services/attachments';
 import { approvePo, createPo, getPo, submitPo, reviewPo } from '@/server/services/po';
 import { listBoqQtyOptions } from '@/server/services/pr-boq';
 import { listPendingApprovals } from '@/server/services/approvals';
@@ -65,7 +67,7 @@ const steelLine = (boqLineId: string, qty: number): PrLineInput => ({
 /** A goods PR the foreman writes and sends for approval */
 async function submittedPr(db: Db, f: SeededBasics, lines: PrLineInput[]) {
   const pr = await createPr(db, f.users.foreman, { projectId: f.projectA, prType: 'GOODS', lines });
-  await submitPr(db, f.users.foreman, pr.id);
+  await submitPr(db, f.users.foreman, pr.id, { boqReason: 'หน้างานใช้มากกว่าแบบ' });
   return pr;
 }
 
@@ -180,7 +182,7 @@ describe('PR over the BOQ quantity', () => {
       prType: 'GOODS',
       lines: [{ description: 'ปูนซีเมนต์', unitName: 'ถุง', category: 'งานโครงสร้าง', qty: D(60), boqLineId: cementB.id }],
     });
-    await submitPr(db, f.users.otherForeman, pr.id);
+    await submitPr(db, f.users.otherForeman, pr.id, { boqReason: 'หน้างานใช้มากกว่าแบบ' });
     expect(await prNotes(db, f.users.owner.id, pr.number)).toEqual([expect.stringContaining('โครงการไม่มี PM')]);
     expect((await listPendingApprovals(db, f.users.owner)).map((a) => a.id)).toContain(pr.id);
 
@@ -195,6 +197,30 @@ describe('PR over the BOQ quantity', () => {
     expect(check).toMatchObject({ needsOwner: true, outside: [{ description: 'ตะปู', qty: '3', unit: 'กล่อง' }] });
     await approvePr(db, f.users.pm, pr.id);
     expect((await getPr(db, f.users.pm, pr.id)).status).toBe('OWNER_REVIEW');
+  });
+
+  test('outside or over the BOQ, the PR is sent only with a reason, which the approvers see', async () => {
+    const { db, f, steel } = await setup();
+    const outside = await createPr(db, f.users.foreman, {
+      projectId: f.projectA,
+      prType: 'GOODS',
+      lines: [{ description: 'ตะปู', unitName: 'กล่อง', category: 'งานโครงสร้าง', qty: D(3), outsideBoq: true }],
+    });
+    await expect(submitPr(db, f.users.foreman, outside.id)).rejects.toMatchObject({ code: 'BOQ_REASON_REQUIRED' });
+    await expect(submitPr(db, f.users.foreman, outside.id, { boqReason: '   ' })).rejects.toMatchObject({ code: 'BOQ_REASON_REQUIRED' });
+    expect((await getPr(db, f.users.foreman, outside.id)).status).toBe('DRAFT');
+
+    await submitPr(db, f.users.foreman, outside.id, { boqReason: 'แบบแก้ไขเพิ่มงานรั้ว' });
+    expect((await getPr(db, f.users.pm, outside.id)).status).toBe('SUBMITTED');
+    expect(latestBoqReason(await listActivity(db, 'PR', outside.id))).toBe('แบบแก้ไขเพิ่มงานรั้ว');
+    expect((await listComments(db, 'PR', outside.id)).map((c) => c.body)).toEqual(['เหตุผลที่ขอนอก/เกิน BOQ: แบบแก้ไขเพิ่มงานรั้ว']);
+
+    // Over the BOQ quantity asks too; within it needs no reason
+    const over = await createPr(db, f.users.foreman, { projectId: f.projectA, prType: 'GOODS', lines: [steelLine(steel.id, 120)] });
+    await expect(submitPr(db, f.users.foreman, over.id)).rejects.toMatchObject({ code: 'BOQ_REASON_REQUIRED' });
+    const within = await createPr(db, f.users.foreman, { projectId: f.projectA, prType: 'GOODS', lines: [steelLine(steel.id, 10)] });
+    await submitPr(db, f.users.foreman, within.id);
+    expect(await listComments(db, 'PR', within.id)).toEqual([]);
   });
 
   test('once the project has a BOQ, a PR is sent only when every goods line names its BOQ line', async () => {
