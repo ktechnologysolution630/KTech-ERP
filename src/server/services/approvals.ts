@@ -255,7 +255,7 @@ export async function decideApproval(
 
   switch (type) {
     case 'PR':
-      return approve ? approvePr(db, actor, id) : rejectPr(db, actor, id, note);
+      return approve ? approvePr(db, actor, id, { boqReason: note }) : rejectPr(db, actor, id, note);
     case 'PO':
       return approve ? approvePo(db, actor, id) : rejectPo(db, actor, id, note);
     // The purchasing head's check; approving passes the PO on to the owner, never past them

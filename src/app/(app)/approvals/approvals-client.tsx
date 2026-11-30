@@ -76,7 +76,7 @@ function DecisionDialog({ item, approve, onClose }: { item: ApprovalItem; approv
         {askNote && (
           <label className="block">
             <span className="mb-1 block font-medium text-slate-700">
-              {approve ? (item.type === 'PV' ? 'หมายเหตุ (ต้องระบุ หากยอดจ่ายเกินวงเงิน PO)' : 'หมายเหตุ (ถ้ามี)') : 'เหตุผลที่ไม่อนุมัติ'}
+              {approve ? (item.type === 'PV' ? 'หมายเหตุ (ต้องระบุ หากยอดจ่ายเกินวงเงิน PO)' : item.type === 'PR' ? 'เหตุผลที่ขอนอก/เกิน BOQ (ต้องใส่ หากใบนี้นอกหรือเกิน BOQ)' : 'หมายเหตุ (ถ้ามี)') : 'เหตุผลที่ไม่อนุมัติ'}
               {reasonRequired && <span className="text-red-500"> *</span>}
             </span>
             <textarea rows={3} maxLength={1000} value={note} autoFocus={reasonRequired} onChange={(e) => setNote(e.target.value)} className={`${fieldClass} w-full`} />
