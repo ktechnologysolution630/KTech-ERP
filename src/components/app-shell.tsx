@@ -42,6 +42,7 @@ import { isMenuVisible, type MenuKey } from '@/domain/menu';
 import { logoutAction } from '@/app/login/actions';
 import { ViewOnlyNotice } from '@/components/view-only-notice';
 import { KeepServerAwake } from '@/components/keep-server-awake';
+import { UsageAssistant } from '@/components/usage-assistant';
 import {
   listMyNotificationsAction,
   markAllMyNotificationsReadAction,
@@ -1033,6 +1034,7 @@ export function AppShell({ user, unreadCount = 0, companyName, companyNameEn, lo
 
         <ViewOnlyNotice />
         <KeepServerAwake />
+        <UsageAssistant roles={user.roles} userName={user.name} />
 
         {/* Page Content Body */}
         <main className="flex-1 p-4 md:p-6 xl:p-8 overflow-x-clip">
