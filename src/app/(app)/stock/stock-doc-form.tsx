@@ -5,7 +5,6 @@ import { useRouter } from 'next/navigation';
 import { Package, Paperclip, Plus, X } from 'lucide-react';
 import type { StockPageData } from '@/server/services/stock';
 import type { BoqPickCategory, StockDocRow } from '@/server/services/stock-docs';
-import { D, formatMoneyDisplay, round2 } from '@/domain/money';
 import { DateInput } from '@/components/date-input';
 import { createStockDocAction } from './actions';
 import { SearchSelect } from '@/components/search-select';
@@ -105,21 +104,6 @@ const n = (v: string) => {
   return Number.isFinite(x) && x > 0 ? x : 0;
 };
 
-/** Value of a receipt line as the server will book it (same rule as receiptLineValue) */
-function lineValue(l: Line, taxType: string) {
-  const qty = n(l.quantity);
-  const gross = round2(D(qty).times(D(n(l.unitPrice))).minus(D(n(l.discount))));
-  let beforeVat = gross;
-  let vat = D(0);
-  if (taxType === 'VAT7') vat = round2(gross.times(0.07));
-  else if (taxType === 'INCLUSIVE') {
-    vat = round2(gross.times(0.07).div(1.07));
-    beforeVat = round2(gross.minus(vat));
-  }
-  const extra = round2(D(n(l.extraCost)));
-  return { beforeVat, vat, extra, net: round2(beforeVat.plus(vat).plus(extra)), unitCost: qty > 0 ? round2(beforeVat.plus(extra).div(qty)) : D(0) };
-}
-
 /** รับเข้า / จ่ายออก / โอนย้าย / ยืม as one document of several lines */
 export function StockDocDialog({
   data,
@@ -176,10 +160,11 @@ export function StockDocDialog({
   });
 
   const setLine = (i: number, patch: Partial<Line>) => setLines((prev) => prev.map((l, j) => (j === i ? { ...l, ...patch } : l)));
-  /** Typing a known SKU picks that item; anything else is a new item (receipts only) */
+  /** Typing a known SKU picks that item; anything else is a new item (receipts only).
+   *  Receipts no longer ask for prices: cost comes from the item register's cost price. */
   const typeSku = (i: number, sku: string) => {
     const it = itemBySku.get(sku.trim().toLowerCase());
-    setLine(i, it ? { sku: it.sku, stockItemId: it.id, name: it.name, unit: it.unit, unitPrice: lines[i]!.unitPrice || (it.unitCost ? String(it.unitCost) : '') } : { sku, stockItemId: '' });
+    setLine(i, it ? { sku: it.sku, stockItemId: it.id, name: it.name, unit: it.unit, unitPrice: it.unitCost ? String(it.unitCost) : '' } : { sku, stockItemId: '', unitPrice: '' });
   };
   const pickItem = (i: number, id: string) => {
     const it = itemById.get(id);
@@ -187,8 +172,6 @@ export function StockDocDialog({
   };
   const balanceAt = (itemId: string, loc: string) => itemById.get(itemId)?.balances.find((b) => toOption(b.projectId) === loc)?.quantity ?? 0;
 
-  const values = lines.map((l) => lineValue(l, taxType));
-  const totals = values.reduce((a, v) => ({ beforeVat: a.beforeVat.plus(v.beforeVat), vat: a.vat.plus(v.vat), net: a.net.plus(v.net) }), { beforeVat: D(0), vat: D(0), net: D(0) });
   const boqCategories = options.boqTree.filter((c) => c.projectId === useProject);
   const boqLines = boqCategories.find((c) => c.id === boqCategory)?.lines ?? [];
 
@@ -554,7 +537,7 @@ export function StockDocDialog({
 
           <Card
             title={kind === 'RECEIVE' ? 'รายการรับเข้า' : 'วัสดุ'}
-            hint={kind === 'RECEIVE' ? 'เพิ่มวัสดุที่รับเข้า พร้อมจำนวน ราคา ส่วนลด และต้นทุนเพิ่ม' : 'เลือกวัสดุที่มีในสต็อกและจำนวน'}
+            hint={kind === 'RECEIVE' ? 'เพิ่มวัสดุที่รับเข้าและจำนวน ต้นทุนใช้ราคาทุนจากทะเบียนวัสดุ' : 'เลือกวัสดุที่มีในสต็อกและจำนวน'}
             action={
               <button type="button" onClick={() => setLines((prev) => [...prev, emptyLine()])} className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 hover:bg-slate-50">
                 <Plus className="h-4 w-4" /> เพิ่มรายการ
@@ -570,10 +553,10 @@ export function StockDocDialog({
             </datalist>
             <div className="overflow-x-auto">
               {kind === 'RECEIVE' ? (
-                <table className="w-full min-w-[1250px] text-xs">
+                <table className="w-full min-w-[760px] text-xs">
                   <thead className="bg-slate-50 text-slate-500">
                     <tr>
-                      {['รูป', 'SKU', 'รายการ', 'จำนวน', 'หน่วย', 'ราคาต่อหน่วย', 'ส่วนลด', 'VAT', 'ต้นทุนเพิ่ม', 'ต้นทุนจริงต่อหน่วย', 'มูลค่าก่อน VAT', 'รวมสุทธิ', 'หมายเหตุ', 'จัดการ'].map((h) => (
+                      {['รูป', 'SKU', 'รายการ', 'จำนวน', 'หน่วย', 'หมายเหตุ', 'จัดการ'].map((h) => (
                         <th key={h} className="px-2 py-2.5 text-left font-semibold">
                           {h}
                         </th>
@@ -583,7 +566,6 @@ export function StockDocDialog({
                   <tbody className="divide-y divide-slate-100">
                     {lines.map((l, i) => {
                       const it = l.stockItemId ? itemById.get(l.stockItemId) : undefined;
-                      const v = values[i]!;
                       return (
                         <tr key={i} className="align-top">
                           <td className="px-2 py-2">
@@ -605,19 +587,6 @@ export function StockDocDialog({
                           <td className="w-20 px-1 py-2">
                             <input value={l.unit} onChange={(e) => setLine(i, { unit: e.target.value })} readOnly={Boolean(l.stockItemId)} placeholder="กรอกหน่วย" required aria-label={`หน่วยรายการที่ ${i + 1}`} className={cell} />
                           </td>
-                          <td className="w-24 px-1 py-2">
-                            <input type="number" step="0.01" min={0} value={l.unitPrice} onChange={(e) => setLine(i, { unitPrice: e.target.value })} aria-label={`ราคาต่อหน่วยรายการที่ ${i + 1}`} className={`${cell} text-right`} />
-                          </td>
-                          <td className="w-20 px-1 py-2">
-                            <input type="number" step="0.01" min={0} value={l.discount} onChange={(e) => setLine(i, { discount: e.target.value })} placeholder="0" aria-label={`ส่วนลดรายการที่ ${i + 1}`} className={`${cell} text-right`} />
-                          </td>
-                          <td className="px-2 py-2.5 text-right">{formatMoneyDisplay(v.vat.toFixed(2))}</td>
-                          <td className="w-20 px-1 py-2">
-                            <input type="number" step="0.01" min={0} value={l.extraCost} onChange={(e) => setLine(i, { extraCost: e.target.value })} placeholder="0" aria-label={`ต้นทุนเพิ่มรายการที่ ${i + 1}`} className={`${cell} text-right`} />
-                          </td>
-                          <td className="px-2 py-2.5 text-right">{formatMoneyDisplay(v.unitCost.toFixed(2))}</td>
-                          <td className="px-2 py-2.5 text-right">{formatMoneyDisplay(v.beforeVat.toFixed(2))}</td>
-                          <td className="px-2 py-2.5 text-right font-semibold">{formatMoneyDisplay(v.net.toFixed(2))}</td>
                           <td className="w-32 px-1 py-2">
                             <input value={l.note} onChange={(e) => setLine(i, { note: e.target.value })} aria-label={`หมายเหตุรายการที่ ${i + 1}`} className={cell} />
                           </td>
@@ -632,18 +601,6 @@ export function StockDocDialog({
                       );
                     })}
                   </tbody>
-                  <tfoot className="bg-slate-50 font-semibold">
-                    <tr>
-                      <td colSpan={7} className="px-2 py-2.5 text-right">
-                        รวม
-                      </td>
-                      <td className="px-2 py-2.5 text-right">{formatMoneyDisplay(totals.vat.toFixed(2))}</td>
-                      <td colSpan={2} />
-                      <td className="px-2 py-2.5 text-right">{formatMoneyDisplay(totals.beforeVat.toFixed(2))}</td>
-                      <td className="px-2 py-2.5 text-right text-brand">{formatMoneyDisplay(totals.net.toFixed(2))}</td>
-                      <td colSpan={2} />
-                    </tr>
-                  </tfoot>
                 </table>
               ) : (
                 <table className="w-full min-w-[760px] text-xs">
