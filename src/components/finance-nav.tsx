@@ -77,6 +77,7 @@ export const FINANCE_GROUPS: FinanceGroup[] = [
       { href: '/sales/expense', label: 'รายจ่าย', menu: 'FIN_EXPENSE' },
       { href: '/accounting/bill-scan', label: 'สแกนบิล', menu: 'FIN_BILL_SCAN' },
       { href: '/advances', label: 'เงินทดรองจ่าย', menu: 'FIN_ADVANCES' },
+      { href: '/petty-cash', label: 'เงินสดย่อย', menu: 'FIN_PETTY_CASH' },
       { href: '/receipt-substitutes', label: 'ใบรับรองแทนใบเสร็จ', menu: 'FIN_RECEIPT_SUBSTITUTES' },
     ],
   },

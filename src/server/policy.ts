@@ -38,6 +38,7 @@ export type Action =
   | 'advance.request'
   | 'advance.approve'
   | 'advance.pay'
+  | 'pettyCash.manage'
   | 'prv.create'
   | 'prv.verify'
   | 'prv.approve'
@@ -176,6 +177,10 @@ export function can(u: SessionUser, action: Action, ctx: PolicyContext = {}): bo
     }
     case 'advance.pay': {
       return hasRole(u, ['FINANCE', 'OWNER']);
+    }
+    case 'pettyCash.manage': {
+      // Finance sets up, tops up and closes the floats; it sees every fund
+      return hasRole(u, ['FINANCE', 'OWNER', 'ADMIN']);
     }
     case 'gl.view': {
       return hasRole(u, ['FINANCE', 'GENERAL_MANAGER', 'OWNER', 'ADMIN']);
