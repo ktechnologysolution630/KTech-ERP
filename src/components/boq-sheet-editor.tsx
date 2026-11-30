@@ -151,7 +151,7 @@ export function BoqSheetEditor({
     setUnitNotice(`เปลี่ยนหน่วยของ "${name}" ในทะเบียนสินค้าเป็น "${unit}" แล้ว`);
   };
 
-  // Convert weight-counted rows (เหล็ก กก.) to the unit they are bought in; money stays the same
+  // Convert rows to the unit they are bought in (เหล็ก กก. → เส้น, อิฐ ตร.ม. → ก้อน, ปูน → ถุง); money stays the same
   const [converting, setConverting] = useState(false);
   const applyConvert = (converted: Map<string, BoqRow>) => {
     setRows((prev) => prev.map((r) => converted.get(r.id) ?? r));
@@ -521,11 +521,11 @@ export function BoqSheetEditor({
             onClick={() => setConverting(true)}
             disabled={!editable}
             className="disabled:opacity-50 flex flex-col items-center justify-center px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 hover:border-slate-300 text-slate-700 transition"
-            title="แปลงแถวที่นับเป็น กก. เป็นเส้น/แผ่น: คำนวณจำนวนและราคาต่อหน่วยใหม่ ยอดเงินเท่าเดิม"
+            title="แปลงหน่วยแถวเหล็ก (กก. → เส้น) อิฐ (ตร.ม. → ก้อน) ปูน (→ ถุง): คำนวณจำนวนและราคาต่อหน่วยใหม่ ยอดเงินเท่าเดิม"
           >
             <Scale className="w-4 h-4 text-amber-600" />
             <span className="text-[11px] font-semibold mt-0.5">แปลงหน่วย</span>
-            <span className="text-[9px] text-slate-400">กก. → เส้น</span>
+            <span className="text-[9px] text-slate-400">→ เส้น/ก้อน/ถุง</span>
           </button>
 
           <div className="h-8 w-px bg-slate-200 mx-1" />

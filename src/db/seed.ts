@@ -5,7 +5,7 @@ import { units, userRoles, users } from './schema';
 import { hashPassword } from '@/server/auth/password';
 import { getSettings } from '@/server/services/settings';
 
-const DEFAULT_UNITS = ['ถุง', 'คิว', 'เส้น', 'ชิ้น', 'ตร.ม.', 'ม.', 'กก.', 'ตัน', 'ชุด', 'งาน'];
+const DEFAULT_UNITS = ['ถุง', 'คิว', 'เส้น', 'ชิ้น', 'ก้อน', 'ตร.ม.', 'ม.', 'กก.', 'ตัน', 'ชุด', 'งาน'];
 
 export async function runSeed(db: Db): Promise<void> {
   await getSettings(db);

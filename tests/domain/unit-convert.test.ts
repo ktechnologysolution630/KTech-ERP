@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { convertRow, estimateSteelWeight } from '@/domain/unit-convert';
+import { computeBoqLine } from '@/domain/boq';
+import { convertRow, convertRowExact, estimateBricksPerM2, estimateCementBags, estimateSteelWeight } from '@/domain/unit-convert';
 import { itemNameKey } from '@/domain/unit-match';
 
 describe('unit conversion', () => {
@@ -22,5 +23,51 @@ describe('unit conversion', () => {
 
   it('ignores list markers when matching item names', () => {
     expect(itemNameKey('- เหล็กกล่อง 100x50x2.3 มม.')).toBe(itemNameKey('เหล็กกล่อง 100x50x2.3 มม.'));
+  });
+
+  const amounts = (r: { qty: number | ''; matRate: number | ''; labRate: number | '' }) => {
+    const a = computeBoqLine({ isCategory: false, qty: r.qty, materialRate: r.matRate, laborRate: r.labRate });
+    return [a.material.toFixed(2), a.labor.toFixed(2)];
+  };
+
+  it('estimates bricks per ตร.ม. and cement bags', () => {
+    expect(estimateBricksPerM2('ผนังก่ออิฐมวลเบา หนา 7.5 ซม. ฉาบปูนเรียบ')?.newPerOld).toBe(8.33);
+    expect(estimateBricksPerM2('ผนังก่ออิฐมอญครึ่งแผ่น')?.newPerOld).toBe(138);
+    expect(estimateBricksPerM2('ก่อคอนกรีตบล็อก 7x19x39 ซม.')?.newPerOld).toBe(12.5);
+    expect(estimateBricksPerM2('งานทาสีภายใน')).toBeNull();
+    expect(estimateCementBags('ปูนซีเมนต์ปอร์ตแลนด์', 'กก.', true, false)?.newPerOld).toBe(0.02);
+    expect(estimateCementBags('งานฉาบปูนเรียบ', 'ตร.ม.', false, false)).toMatchObject({ unit: 'ถุง', newPerOld: null });
+  });
+
+  it('converts bricks ตร.ม. → ก้อน and cement กก. → ถุง without moving a satang', () => {
+    const cases = [
+      { qty: 245.5, unit: 'ตร.ม.', matRate: 285.5, labRate: 120, factor: 8.33 },
+      { qty: 1234.75, unit: 'ตร.ม.', matRate: 410.25, labRate: 175.5, factor: 138 },
+      { qty: 87.3, unit: 'ตร.ม.', matRate: 199, labRate: '' as const, factor: 12.5 },
+      { qty: 3150, unit: 'กก.', matRate: 3.37, labRate: '' as const, factor: 0.02 },
+    ];
+    for (const { factor, ...row } of cases) {
+      const out = convertRowExact(row, 'ก้อน', factor);
+      expect(out).not.toBeNull();
+      expect(amounts(out!)).toEqual(amounts(row));
+      expect(Math.abs(Number(out!.qty) - Number(row.qty) * factor)).toBeLessThanOrEqual(1);
+      expect(out!.unit).toBe('ก้อน');
+    }
+  });
+
+  it('never changes money on random rows', () => {
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (let i = 0; i < 300; i++) {
+      const row = {
+        qty: Math.round(rnd() * 300000) / 100,
+        unit: 'ตร.ม.',
+        matRate: Math.round(rnd() * 90000) / 100,
+        labRate: rnd() < 0.5 ? ('' as const) : Math.round(rnd() * 30000) / 100,
+      };
+      const factor = [8.33, 12.5, 138, 0.02][i % 4];
+      const out = convertRowExact(row, 'ก้อน', factor);
+      if (out) expect(amounts(out)).toEqual(amounts(row));
+    }
   });
 });
