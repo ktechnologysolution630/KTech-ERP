@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { getDb } from '@/db/client';
 import { requireUser } from '@/server/auth/current-user';
 import { can } from '@/server/policy';
-import { getPrvs } from '@/server/services/prv';
+import { getPrvs, listClaimableInstallments } from '@/server/services/prv';
 import { PrvDeleteButton } from './prv-delete-button';
 import { Receipt, Plus, FileText, CheckCircle2, Clock } from 'lucide-react';
 import { GsapReveal } from '@/components/gsap-animator';
@@ -11,7 +11,7 @@ import { PRV_CATEGORY_LABELS } from '@/domain/prv';
 export default async function PrvListPage() {
   const actor = await requireUser();
   const db = await getDb();
-  const prvsList = await getPrvs(db, actor);
+  const [prvsList, dueInstallments] = await Promise.all([getPrvs(db, actor), listClaimableInstallments(db, actor)]);
   const canDelete = can(actor, 'prv.delete');
 
   const pendingApprovalCount = prvsList.filter(
@@ -57,6 +57,53 @@ export default async function PrvListPage() {
           เปิดใบขอเบิกเงินใหม่ (PRV)
         </Link>
       </div>
+
+      {/* Installments set on approved POs, waiting for the site to claim them */}
+      {dueInstallments.length > 0 && (
+        <div className="rounded-xl bg-white border border-amber-200 overflow-hidden shadow-xs">
+          <div className="flex items-center justify-between gap-2 bg-amber-50 px-4 py-2.5 border-b border-amber-200">
+            <h2 className="text-sm font-bold text-amber-900">งวดรอเบิก ({dueInstallments.length})</h2>
+            <span className="text-[11px] text-amber-800">งวดจากตารางจ่ายเงินใน PO ที่อนุมัติแล้ว ถึงกำหนดแล้วกดขอเบิก</span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[640px] text-xs">
+              <thead className="bg-slate-50 text-slate-500">
+                <tr>
+                  <th className="px-3.5 py-2.5 text-left font-medium">โครงการ</th>
+                  <th className="px-3.5 py-2.5 text-left font-medium">PO</th>
+                  <th className="px-3.5 py-2.5 text-left font-medium">ผู้รับเหมา / ผู้ขาย</th>
+                  <th className="px-3.5 py-2.5 text-left font-medium">งวด</th>
+                  <th className="px-3.5 py-2.5 text-right font-medium">จำนวนเงิน</th>
+                  <th className="px-3.5 py-2.5" />
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {dueInstallments.map((i) => (
+                  <tr key={i.installmentId}>
+                    <td className="px-3.5 py-2.5 text-slate-600">{i.projectName}</td>
+                    <td className="px-3.5 py-2.5 font-mono text-slate-700">{i.poNumber}</td>
+                    <td className="px-3.5 py-2.5 font-medium text-slate-900">{i.vendorName}</td>
+                    <td className="px-3.5 py-2.5 text-slate-700">
+                      งวดที่ {i.seq}: {i.name}
+                    </td>
+                    <td className="px-3.5 py-2.5 text-right font-semibold text-slate-900">
+                      ฿{Number(i.amount).toLocaleString('th-TH', { minimumFractionDigits: 2 })}
+                    </td>
+                    <td className="px-3.5 py-2.5 text-right">
+                      <Link
+                        href={`/prv/new?poId=${i.poId}&installment=${i.seq}`}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold text-[11px]"
+                      >
+                        ขอเบิกงวดนี้
+                      </Link>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {/* KPI Stats */}
       <GsapReveal className="grid grid-cols-1 sm:grid-cols-3 gap-4">
