@@ -15,7 +15,7 @@ export default async function PrvListPage() {
   const canDelete = can(actor, 'prv.delete');
 
   const pendingApprovalCount = prvsList.filter(
-    (p) => p.status === 'SUBMITTED' || p.status === 'PM_VERIFIED',
+    (p) => p.status === 'SUBMITTED' || p.status === 'PM_VERIFIED' || p.status === 'PURCHASING_REVIEWED',
   ).length;
   const approvedCount = prvsList.filter((p) => p.status === 'APPROVED' || p.status === 'PV_CREATED').length;
   const totalAmount = prvsList.reduce((sum, p) => sum + Number(p.netAmount), 0);
@@ -25,7 +25,8 @@ export default async function PrvListPage() {
   const statusLabels: Record<string, { label: string; color: string }> = {
     DRAFT: { label: 'ร่างเอกสาร', color: 'bg-slate-100 text-slate-700' },
     SUBMITTED: { label: 'ส่งขอเบิก (รอ PM ตรวจ)', color: 'bg-blue-100 text-blue-800' },
-    PM_VERIFIED: { label: 'PM ตรวจแล้ว (รอเจ้าของอนุมัติ)', color: 'bg-amber-100 text-amber-800' },
+    PM_VERIFIED: { label: 'PM ตรวจแล้ว', color: 'bg-amber-100 text-amber-800' },
+    PURCHASING_REVIEWED: { label: 'จัดซื้อตรวจแล้ว (รอเจ้าของอนุมัติ)', color: 'bg-indigo-100 text-indigo-800' },
     APPROVED: { label: 'อนุมัติแล้ว (ส่งการเงิน)', color: 'bg-emerald-100 text-emerald-800' },
     PV_CREATED: { label: 'ออก PV แล้ว', color: 'bg-purple-100 text-purple-800' },
     REJECTED: { label: 'ไม่อนุมัติ', color: 'bg-rose-100 text-rose-800' },

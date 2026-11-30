@@ -14,6 +14,7 @@ import {
   transitionPrv,
   type CreatePrvInput,
 } from '@/server/services/prv';
+import { decideApproval, listPendingApprovals } from '@/server/services/approvals';
 import { seedBasics, type SeededBasics } from '../helpers/fixtures';
 import { createTestDb } from '../helpers/test-db';
 import type { Db } from '@/db/client';
@@ -69,6 +70,14 @@ describe('paying a PO through a PRV (PO → PRV → PV)', () => {
     expect(prv).toMatchObject({ poId, totalAmount: '40000.00', vatAmount: '2800.00' });
     await transitionPrv(db, f.users.foreman, prv.id, 'submit');
     await transitionPrv(db, f.users.pm, prv.id, 'verify');
+    // A claim on a PO goes to purchasing after the PM; the owner cannot skip that check
+    expect((await getPrvById(db, f.users.owner, prv.id))?.allowed).toMatchObject({ review: true, approve: false });
+    await expect(transitionPrv(db, f.users.owner, prv.id, 'approve')).rejects.toMatchObject({ code: 'INVALID_STATE' });
+    await expect(transitionPrv(db, f.users.foreman, prv.id, 'review')).rejects.toMatchObject({ code: 'SELF_APPROVAL' });
+    const waiting = await listPendingApprovals(db, f.users.buyer);
+    expect(waiting.find((a) => a.id === prv.id)?.type).toBe('PRV_REVIEW');
+    await decideApproval(db, f.users.buyer, { type: 'PRV_REVIEW', id: prv.id, approve: true });
+    expect((await getPrvById(db, f.users.owner, prv.id))?.status).toBe('PURCHASING_REVIEWED');
     await transitionPrv(db, f.users.owner, prv.id, 'approve');
 
     const [debt] = await db.select().from(payables).where(eq(payables.prvId, prv.id));
@@ -119,6 +128,7 @@ describe('paying a PO through a PRV (PO → PRV → PV)', () => {
     expect((await listClaimableInstallments(db, f.users.foreman)).map((i) => i.seq)).toEqual([2]);
     await transitionPrv(db, f.users.foreman, prv.id, 'submit');
     await transitionPrv(db, f.users.pm, prv.id, 'verify');
+    await transitionPrv(db, f.users.buyer, prv.id, 'review');
     await transitionPrv(db, f.users.owner, prv.id, 'approve');
     const [debt] = await db.select().from(payables).where(eq(payables.prvId, prv.id));
     expect(debt).toMatchObject({ sourceType: 'INSTALLMENT', gross: '32100.00' });
@@ -140,6 +150,7 @@ describe('paying a PO through a PRV (PO → PRV → PV)', () => {
     const prv = await createPrv(db, f.users.foreman, fromPrefill(prefill, { category: 'EXPENSE', whtRate: 0 }));
     await transitionPrv(db, f.users.foreman, prv.id, 'submit');
     await transitionPrv(db, f.users.pm, prv.id, 'verify');
+    await transitionPrv(db, f.users.buyer, prv.id, 'review');
     await transitionPrv(db, f.users.owner, prv.id, 'approve');
     const [debt] = await db.select().from(payables).where(eq(payables.prvId, prv.id));
     expect(debt).toMatchObject({ sourceType: 'PREPAID_REQUEST', gross: '107000.00', poId });

@@ -41,6 +41,8 @@ export type Action =
   | 'pettyCash.manage'
   | 'prv.create'
   | 'prv.verify'
+  /** Purchasing checks a claim on a PO against the PO, after the PM and before the owner */
+  | 'prv.review'
   | 'prv.approve'
   | 'stock.items'
   | 'stock.move'
@@ -156,6 +158,9 @@ export function can(u: SessionUser, action: Action, ctx: PolicyContext = {}): bo
     case 'prv.verify': {
       if (hasRole(u, ['OWNER', 'GENERAL_MANAGER'])) return true;
       return hasRole(u, ['PM']) && isProjectMember(u, ctx.projectId);
+    }
+    case 'prv.review': {
+      return hasRole(u, ['PURCHASING', 'PURCHASING_HEAD', 'OWNER']);
     }
     case 'prv.approve': {
       return hasRole(u, ['OWNER']);

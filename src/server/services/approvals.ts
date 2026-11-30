@@ -36,7 +36,7 @@ import { approveCloseShort, rejectCloseShort } from './close-short';
 import { poPendingGross } from './inbox';
 import { approvePo, rejectPo, reviewPo } from './po';
 import { approvePr, prNeedsBoqReason, projectIdsWithPm, rejectPr } from './pr';
-import { transitionPrv } from './prv';
+import { prvNextStep, transitionPrv } from './prv';
 import { approvePv, rejectPv } from './pv';
 import { getSettings } from './settings';
 import { decideStockAdjust } from './stock';
@@ -95,7 +95,7 @@ export async function listPendingApprovals(db: Db, actor: SessionUser): Promise<
             .innerJoin(stockItems, eq(stockItems.id, stockAdjustRequests.stockItemId))
             .where(eq(stockAdjustRequests.status, 'PENDING'))
         : none,
-      db.select().from(prvs).where(or(eq(prvs.status, 'SUBMITTED'), eq(prvs.status, 'PM_VERIFIED'))),
+      db.select().from(prvs).where(inArray(prvs.status, ['SUBMITTED', 'PM_VERIFIED', 'PURCHASING_REVIEWED'])),
       can(actor, 'advance.approve')
         ? db
             .select({ c: pettyCashClaims, fundName: pettyCashFunds.name, projectId: pettyCashFunds.projectId })
@@ -223,9 +223,11 @@ export async function listPendingApprovals(db: Db, actor: SessionUser): Promise<
 
   for (const prv of prvRows) {
     if (prv.requestedBy === actor.id) continue;
-    const verifying = prv.status === 'SUBMITTED';
-    if (!can(actor, verifying ? 'prv.verify' : 'prv.approve', { projectId: prv.projectId })) continue;
-    result.push(item({ type: verifying ? 'PRV_VERIFY' : 'PRV_APPROVE', id: prv.id, number: prv.prvNumber, title: prv.payeeName, amount: money(prv.netAmount), href: `/prv/${prv.id}`, projectId: prv.projectId, createdAt: prv.createdAt, requesterId: prv.requestedBy }));
+    const step = prvNextStep(prv);
+    if (!step) continue;
+    const policy = step === 'verify' ? 'prv.verify' : step === 'review' ? 'prv.review' : 'prv.approve';
+    if (!can(actor, policy, { projectId: prv.projectId })) continue;
+    result.push(item({ type: step === 'verify' ? 'PRV_VERIFY' : step === 'review' ? 'PRV_REVIEW' : 'PRV_APPROVE', id: prv.id, number: prv.prvNumber, title: prv.payeeName, amount: money(prv.netAmount), href: `/prv/${prv.id}`, projectId: prv.projectId, createdAt: prv.createdAt, requesterId: prv.requestedBy }));
   }
 
   return result.sort((a, b) => b.date.localeCompare(a.date) || a.number.localeCompare(b.number));
@@ -286,6 +288,9 @@ export async function decideApproval(
       return;
     case 'PRV_VERIFY':
       await transitionPrv(db, actor, id, approve ? 'verify' : 'reject', note);
+      return;
+    case 'PRV_REVIEW':
+      await transitionPrv(db, actor, id, approve ? 'review' : 'reject', note);
       return;
     case 'PRV_APPROVE':
       await transitionPrv(db, actor, id, approve ? 'approve' : 'reject', note);
