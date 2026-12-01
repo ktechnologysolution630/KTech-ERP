@@ -1,3 +1,4 @@
+import { prvWaitingFor } from '@/domain/prv';
 import Link from 'next/link';
 import { getDb } from '@/db/client';
 import { requireUser } from '@/server/auth/current-user';
@@ -164,7 +165,9 @@ export default async function PrvListPage() {
                 </tr>
               ) : (
                 prvsList.map((p) => {
-                  const st = statusLabels[p.status] || { label: p.status, color: 'bg-slate-100' };
+                  const base = statusLabels[p.status] || { label: p.status, color: 'bg-slate-100' };
+                  // After the PM, a claim on a PO goes to purchasing before the owner
+                  const st = p.status === 'PM_VERIFIED' ? { ...base, label: `PM ตรวจแล้ว (${prvWaitingFor(p)})` } : base;
                   return (
                     <tr key={p.id} className="hover:bg-slate-50/80 transition">
                       <td className="px-3.5 py-2.5 font-mono font-semibold text-blue-700">
