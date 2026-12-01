@@ -5,7 +5,6 @@ import { messageOnRefusal, returnOnRefusal } from '@/lib/action-outcome';
 import { PAY_METHOD_LABEL } from '@/domain/payment-terms';
 import { getDb } from '@/db/client';
 import { computeDocTotals, D } from '@/domain/money';
-import { requiredPoApprover } from '@/domain/po-approval';
 import { formatThaiDate } from '@/domain/thai';
 import { requireUser } from '@/server/auth/current-user';
 import { can, isSiteScopedOnly } from '@/server/policy';
@@ -17,7 +16,6 @@ import { getPoSummary } from '@/server/services/invoice';
 import { listPrvsForPo } from '@/server/services/prv';
 import { isGoodsPo } from '@/server/services/po-pay-route';
 import { listPoReceipts } from '@/server/services/receipt';
-import { getSettings } from '@/server/services/settings';
 import { ActivityFeed } from '@/components/activity-feed';
 import { ApprovalBar } from '@/components/approval-bar';
 import { AttachmentsBox } from '@/components/attachments';
@@ -66,10 +64,9 @@ export default async function PoDetailPage({
   const { error: actionError } = await searchParams;
   const actor = await requireUser();
   const db = await getDb();
-  const [po, settings, activities, attachments, comments, receipts, closeShortReqs, summary] =
+  const [po, activities, attachments, comments, receipts, closeShortReqs, summary] =
     await Promise.all([
       getPoOrNotFound(db, actor, id),
-      getSettings(db),
       listActivity(db, 'PO', id),
       listAttachments(db, 'PO', id),
       listComments(db, 'PO', id),
@@ -94,7 +91,6 @@ export default async function PoDetailPage({
   const hasSomeReceipt = receipts.length > 0;
   const hasRemainingQty = po.lines.some((l) => l.remainingQty.gt(0));
 
-  const limitDec = D(settings.poApprovalLimit);
   const pendingPayload = po.pendingRevision as SerializedPoRevisionPayload | null;
   const targetGross = pendingPayload
     ? computeDocTotals({
@@ -108,19 +104,13 @@ export default async function PoDetailPage({
         })),
       }).gross
     : D(po.gross);
-
-  const approverRole = requiredPoApprover(targetGross, limitDec);
   // A PO sent by purchasing waits for the purchasing head before it goes to the owner
   const canReview = po.status === 'PENDING_REVIEW' && can(actor, 'po.review', { createdBy: po.createdBy });
   const isWaitingApproval =
     po.status === 'PENDING_APPROVAL' || Boolean(pendingPayload?.submittedForApproval);
   const canApprove =
     isWaitingApproval &&
-    can(actor, 'po.approve', {
-      gross: targetGross,
-      poApprovalLimit: limitDec,
-      createdBy: po.createdBy,
-    });
+    can(actor, 'po.approve', { createdBy: po.createdBy });
 
   return (
     <div className="space-y-6">
@@ -216,11 +206,7 @@ export default async function PoDetailPage({
       {isWaitingApproval && (
         <ApprovalBar
           canApprove={canApprove}
-          approverHint={
-            approverRole === 'PURCHASING_HEAD'
-              ? `ยอดต่ำกว่า ฿${formatMoneyDisplay(settings.poApprovalLimit)}: หัวหน้าจัดซื้อหรือเจ้าของอนุมัติได้ (ผู้เปิดอนุมัติเองไม่ได้)`
-              : `ยอดตั้งแต่ ฿${formatMoneyDisplay(settings.poApprovalLimit)} ขึ้นไป: ต้องให้เจ้าของอนุมัติเท่านั้น`
-          }
+          approverHint="หัวหน้าจัดซื้ออนุมัติได้ทุกยอด (ผู้เปิดอนุมัติเองไม่ได้) ถ้าทำให้หมวด BOQ เกินงบ ต้องให้เจ้าของอนุมัติใบ AP ก่อน"
           onApprove={async () => {
             'use server';
             return messageOnRefusal(() => approvePoAction(id));

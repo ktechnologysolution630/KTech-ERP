@@ -86,6 +86,8 @@ export function BoqOverrunPanel({ poId, check }: { poId: string; check: PoBoqChe
   const [reason, setReason] = useState('');
 
   const over = check.overAmount > 0 || check.categoryOverAmount > 0;
+  // Only a category (หมวด) over budget needs the owner's AP; a BOQ line over budget is shown for information
+  const categoryOver = check.categoryOverAmount > 0;
   if (!over && check.requests.length === 0) return null;
   const title = [
     check.overAmount > 0 && `ซื้อเกิน BOQ ${baht(check.overAmount)} บาท`,
@@ -113,9 +115,11 @@ export function BoqOverrunPanel({ poId, check }: { poId: string; check: PoBoqChe
           <p className="text-slate-600">
             {!over
               ? 'ยอดปัจจุบันอยู่ในงบวัสดุของ BOQ และงบของหมวด'
-              : check.covered
-                ? 'มีใบ AP ที่เจ้าของอนุมัติแล้วครอบคลุมยอดนี้ อนุมัติใบสั่งซื้อได้'
-                : 'ต้องได้รับอนุมัติใบ AP จากเจ้าของก่อน จึงจะอนุมัติใบสั่งซื้อนี้ได้'}
+              : !categoryOver
+                ? 'หมวดยังอยู่ในงบ ไม่ต้องขอเจ้าของ หัวหน้าจัดซื้ออนุมัติใบสั่งซื้อได้เลย'
+                : check.covered
+                  ? 'มีใบ AP ที่เจ้าของอนุมัติแล้วครอบคลุมยอดเกินงบหมวด อนุมัติใบสั่งซื้อได้'
+                  : 'หมวด BOQ เกินงบ ต้องได้รับอนุมัติใบ AP จากเจ้าของก่อน จึงจะอนุมัติใบสั่งซื้อนี้ได้'}
           </p>
         </div>
       </div>
@@ -167,7 +171,7 @@ export function BoqOverrunPanel({ poId, check }: { poId: string; check: PoBoqChe
             required
             value={reason}
             onChange={(e) => setReason(e.target.value)}
-            placeholder="เหตุผลที่ต้องซื้อเกิน BOQ / เกินงบหมวด เช่น ราคาวัสดุปรับขึ้น / ปริมาณหน้างานเพิ่ม"
+            placeholder="เหตุผลที่หมวดต้องเกินงบ เช่น ราคาวัสดุปรับขึ้น / ปริมาณหน้างานเพิ่ม"
             className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2"
           />
           <button

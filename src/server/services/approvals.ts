@@ -28,7 +28,9 @@ import { DomainError } from '@/domain/errors';
 import { D } from '@/domain/money';
 import { apAmount } from '@/domain/boq-overrun';
 import { bangkokDateString } from '@/domain/thai';
+import { PO_APPROVER_ROLES, poApprovalWaitsOn } from '@/domain/po-approval';
 import { can } from '@/server/policy';
+import { usersWithRole } from './notifications';
 import { decideAdvance, decideReceiptSubstitute } from './advances';
 import { decidePettyCashClaim } from './petty-cash';
 import { decideBoqOverrun } from './boq-overrun';
@@ -38,7 +40,6 @@ import { approvePo, rejectPo, reviewPo } from './po';
 import { approvePr, prNeedsBoqReason, projectIdsWithPm, rejectPr } from './pr';
 import { canActOnOwnClaim, prvNextStep, transitionPrv } from './prv';
 import { approvePv, rejectPv } from './pv';
-import { getSettings } from './settings';
 import { decideStockAdjust } from './stock';
 import { decideVo } from './variation-orders';
 
@@ -58,9 +59,9 @@ export async function listPendingApprovals(db: Db, actor: SessionUser): Promise<
   // waiting; names follow in a second round, for the documents found. A remote database answers each
   // round trip with a delay, so this runs as two waits rather than one per workflow.
   const none = Promise.resolve([] as never[]);
-  const [settings, prRows, poRows, pvRows, pvProjects, closeShortRows, overrunRows, voRows, advanceRows, substituteRows, adjustRows, prvRows, pettyRows] =
+  const [poApprovers, prRows, poRows, pvRows, pvProjects, closeShortRows, overrunRows, voRows, advanceRows, substituteRows, adjustRows, prvRows, pettyRows] =
     await Promise.all([
-      getSettings(db),
+      usersWithRole(db, [...PO_APPROVER_ROLES]),
       db.select().from(prs).where(inArray(prs.status, ['SUBMITTED', 'OWNER_REVIEW'])),
       // A new PO waiting for the purchasing head or for approval, or an approved one with a revision waiting
       db
@@ -104,7 +105,6 @@ export async function listPendingApprovals(db: Db, actor: SessionUser): Promise<
             .where(eq(pettyCashClaims.status, 'PENDING'))
         : none,
     ]);
-  const poLimit = D(settings.poApprovalLimit);
 
   // Names for the documents found, and which of their projects have a PM
   const projectIds = new Set<string>();
@@ -174,7 +174,7 @@ export async function listPendingApprovals(db: Db, actor: SessionUser): Promise<
       ? can(actor, 'po.review', { createdBy: po.createdBy })
       : (() => {
           const gross = poPendingGross(po);
-          return Boolean(gross) && can(actor, 'po.approve', { gross: gross!, poApprovalLimit: poLimit, createdBy: po.createdBy });
+          return Boolean(gross) && poApprovalWaitsOn(actor, po.createdBy, poApprovers, can(actor, 'po.approve', { createdBy: po.createdBy }));
         })();
     if (!waitsOnMe) continue;
     const gross = poPendingGross(po) ?? D(po.gross);

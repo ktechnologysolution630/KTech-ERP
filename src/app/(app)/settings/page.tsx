@@ -3,7 +3,6 @@ import { getDb } from '@/db/client';
 import { requireUser } from '@/server/auth/current-user';
 import { can } from '@/server/policy';
 import { getSettings } from '@/server/services/settings';
-import { MoneyInput } from '@/components/money-input';
 import { saveSettingsAction } from '@/app/(app)/master/actions';
 
 export default async function SettingsPage() {
@@ -85,16 +84,6 @@ export default async function SettingsPage() {
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
             />
           </div>
-        </div>
-
-        <div>
-          <label className="block text-xs font-medium text-slate-700 mb-1">
-            วงเงิน PO ที่หัวหน้าจัดซื้ออนุมัติได้ (บาท, ยอดรวม VAT ต่ำกว่ายอดนี้)
-          </label>
-          <MoneyInput name="poApprovalLimit" defaultValue={s.poApprovalLimit} />
-          <p className="text-xs text-slate-500 mt-1">
-            หากยอดรวม VAT ของ PO ต่ำกว่าวงเงินนี้ หัวหน้าจัดซื้อหรือเจ้าของอนุมัติได้ หากเท่ากับหรือเกินกว่านี้ต้องให้เจ้าของอนุมัติเท่านั้น
-          </p>
         </div>
 
         <div className="flex justify-end">

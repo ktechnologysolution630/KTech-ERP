@@ -3,7 +3,6 @@ import { createTestDb } from '../helpers/test-db';
 import { seedBasics } from '../helpers/fixtures';
 import type { Role, SessionUser } from '@/db/schema';
 import { can, assertCan, isSiteScopedOnly } from '@/server/policy';
-import { D } from '@/domain/money';
 import { DomainError } from '@/domain/errors';
 
 const PROJECT = '00000000-0000-0000-0000-000000000001';
@@ -58,11 +57,9 @@ describe('general manager', () => {
     }
   });
 
-  test('approves a PO under the limit only, and never their own', () => {
-    const limit = { gross: D('49999.99'), poApprovalLimit: D(50000), createdBy: 'someone' };
-    expect(can(manager, 'po.approve', limit)).toBe(true);
-    expect(can(manager, 'po.approve', { ...limit, gross: D(50000) })).toBe(false);
-    expect(can(manager, 'po.approve', { ...limit, createdBy: manager.id })).toBe(false);
+  test('approves a PO at any amount, but never their own', () => {
+    expect(can(manager, 'po.approve', { createdBy: 'someone' })).toBe(true);
+    expect(can(manager, 'po.approve', { createdBy: manager.id })).toBe(false);
   });
 
   test('leaves payment, commercial decisions, deleting and users to others', () => {
@@ -86,39 +83,14 @@ describe('policy', () => {
     ).toThrow(DomainError);
   });
 
-  test('po approval routes by limit', async () => {
+  test('purchasing head approves a PO at any amount, not their own', async () => {
     const db = await createTestDb();
     const s = await seedBasics(db);
     const f = s.users;
-    const lim = D(50000);
-    expect(
-      can(f.buyerHead, 'po.approve', {
-        gross: D('49999.99'),
-        poApprovalLimit: lim,
-        createdBy: f.buyer.id,
-      }),
-    ).toBe(true);
-    expect(
-      can(f.buyerHead, 'po.approve', {
-        gross: D(50000),
-        poApprovalLimit: lim,
-        createdBy: f.buyer.id,
-      }),
-    ).toBe(false);
-    expect(
-      can(f.owner, 'po.approve', {
-        gross: D(900000),
-        poApprovalLimit: lim,
-        createdBy: f.owner.id,
-      }),
-    ).toBe(true);
-    expect(
-      can(f.buyerHead, 'po.approve', {
-        gross: D(10),
-        poApprovalLimit: lim,
-        createdBy: f.buyerHead.id,
-      }),
-    ).toBe(false);
+    expect(can(f.buyerHead, 'po.approve', { createdBy: f.buyer.id })).toBe(true);
+    expect(can(f.owner, 'po.approve', { createdBy: f.owner.id })).toBe(true);
+    expect(can(f.buyerHead, 'po.approve', { createdBy: f.buyerHead.id })).toBe(false);
+    expect(can(f.buyer, 'po.approve', { createdBy: f.owner.id })).toBe(false);
   });
 
   test('only owner approves pv', async () => {

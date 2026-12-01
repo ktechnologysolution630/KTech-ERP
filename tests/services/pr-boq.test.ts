@@ -367,8 +367,8 @@ describe('item quantity alerts', () => {
   });
 });
 
-describe('PO approval by the owner alone', () => {
-  test('with the approval limit at 0, the head of purchasing cannot approve a 10,000 baht PO and the owner can', async () => {
+describe('PO approval without the owner', () => {
+  test('the head of purchasing approves a PO at any amount; the old amount limit no longer applies', async () => {
     const { db, f } = await setup();
     await updateSettings(db, f.users.owner, { poApprovalLimit: 0 });
     const po = await createPo(db, f.users.buyer, {
@@ -383,8 +383,7 @@ describe('PO approval by the owner alone', () => {
     });
     await submitPo(db, f.users.buyer, po.id);
     await reviewPo(db, f.users.buyerHead, po.id);
-    await expect(approvePo(db, f.users.buyerHead, po.id)).rejects.toMatchObject({ status: 403 });
-    await approvePo(db, f.users.owner, po.id);
+    await approvePo(db, f.users.buyerHead, po.id);
     expect((await getPo(db, f.users.owner, po.id)).status).toBe('APPROVED');
   });
 });

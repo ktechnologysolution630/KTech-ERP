@@ -143,12 +143,12 @@ export async function computePoBoqOverruns(
   return { ...overrun, categories, categoryOverAmount: categoryOverAmount(categories) };
 }
 
-/** True when an approved AP covers both the line overrun and the category overrun. */
-function apCovers(
-  ap: { overAmount: Decimal.Value; categoryOverAmount: Decimal.Value },
-  need: { overAmount: Decimal; categoryOverAmount: Decimal },
-): boolean {
-  return D(ap.overAmount).gte(need.overAmount) && D(ap.categoryOverAmount).gte(need.categoryOverAmount);
+/**
+ * True when an approved AP covers the category overrun. Only a BOQ category (หมวด) over budget needs
+ * the owner: a line bought beyond its BOQ line while its category stays within budget does not.
+ */
+function apCovers(ap: { categoryOverAmount: Decimal.Value }, need: { categoryOverAmount: Decimal }): boolean {
+  return D(ap.categoryOverAmount).gte(need.categoryOverAmount);
 }
 
 /** Thai summary of what a PO goes over, for messages. */
@@ -162,8 +162,9 @@ function overrunText(need: { overAmount: Decimal; categoryOverAmount: Decimal; c
 }
 
 /**
- * Approval gate used by `approvePo`: a PO that buys beyond a BOQ line or takes a BOQ category (หมวด)
- * over its budget needs an approved AP (owner) for the same revision covering at least both amounts.
+ * Approval gate used by `approvePo`: a PO that takes a BOQ category (หมวด) over its budget needs an
+ * approved AP (owner) for the same revision covering at least the category overrun. Buying beyond a
+ * single BOQ line while the category stays within budget is shown but needs no AP.
  */
 export async function assertOverrunApproved(
   tx: Db,
@@ -171,7 +172,7 @@ export async function assertOverrunApproved(
   lines: PoLineForBoq[],
 ): Promise<void> {
   const need = await computePoBoqOverruns(tx, po.id, lines);
-  if (need.overAmount.lte(0) && need.categoryOverAmount.lte(0)) return;
+  if (need.categoryOverAmount.lte(0)) return;
   const approved = await tx
     .select({ overAmount: boqOverrunRequests.overAmount, categoryOverAmount: boqOverrunRequests.categoryOverAmount })
     .from(boqOverrunRequests)
@@ -294,7 +295,8 @@ export async function getPoBoqCheck(db: Db, actor: SessionUser, poId: string): P
   const po = await loadPo(db, poId);
   if (po.projectId) assertCan(actor, 'project.view', { projectId: po.projectId });
   const need = await computePoBoqOverruns(db, po.id, await linesUnderReview(db, po));
-  const over = need.overAmount.gt(0) || need.categoryOverAmount.gt(0);
+  // Only a category over budget needs the owner's AP
+  const over = need.categoryOverAmount.gt(0);
   const requests = await requestDtos(db, eq(boqOverrunRequests.poId, po.id));
   const covered = requests.some((r) => r.status === 'APPROVED' && r.poRevision === po.currentRevision && apCovers(r, need));
   const hasPending = requests.some((r) => r.status === 'PENDING' && r.poRevision === po.currentRevision);
@@ -406,8 +408,8 @@ export async function requestBoqOverrun(
       throw new DomainError('INVALID_STATE', 'ใบสั่งซื้อนี้ปิดแล้ว', 409);
     }
     const overrun = await computePoBoqOverruns(tx, po.id, await linesUnderReview(tx, po));
-    if (overrun.overAmount.lte(0) && overrun.categoryOverAmount.lte(0)) {
-      throw new DomainError('NO_OVERRUN', 'ใบสั่งซื้อนี้ไม่ได้ซื้อเกิน BOQ หรือเกินงบหมวด');
+    if (overrun.categoryOverAmount.lte(0)) {
+      throw new DomainError('NO_OVERRUN', 'ใบสั่งซื้อนี้ไม่ได้ทำให้หมวด BOQ เกินงบ จึงไม่ต้องขอ AP');
     }
 
     const [pending] = await tx
@@ -449,7 +451,7 @@ export async function requestBoqOverrun(
     });
     const owners = await usersWithRole(tx, ['OWNER']);
     await notify(tx, owners, {
-      title: `${number} ขออนุมัติ${overrun.overAmount.gt(0) ? 'ซื้อเกิน BOQ' : 'ซื้อเกินงบหมวด'} (PO ${po.number})`,
+      title: `${number} ขออนุมัติซื้อเกินงบหมวด BOQ (PO ${po.number})`,
       href: `/po/${po.id}`,
       category: 'BOQ',
       level: 'OVER',

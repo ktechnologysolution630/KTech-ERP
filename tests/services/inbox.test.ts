@@ -6,7 +6,7 @@ import { createTestDb } from '../helpers/test-db';
 import { seedBasics } from '../helpers/fixtures';
 
 describe('inbox service', () => {
-  test('buyer head sees only under-limit POs to approve, owner sees all', async () => {
+  test('buyer head sees every PO to approve at any amount, the owner none', async () => {
     const db = await createTestDb();
     const f = await seedBasics(db);
 
@@ -54,12 +54,11 @@ describe('inbox service', () => {
 
     const headInbox = await getInbox(db, f.users.buyerHead);
     const headPoGroup = headInbox.find((g) => g.key === 'PO_TO_APPROVE');
-    expect(headPoGroup?.count).toBe(1);
-    expect(headPoGroup?.items[0]!.id).toBe(smallPo.id);
+    expect(headPoGroup?.items.map((i) => i.id).sort()).toEqual([smallPo.id, bigPo.id].sort());
 
     const ownerInbox = await getInbox(db, f.users.owner);
-    const ownerPoGroup = ownerInbox.find((g) => g.key === 'PO_TO_APPROVE');
-    expect(ownerPoGroup?.count).toBe(2);
+    // Within the BOQ category budgets the owner is not asked
+    expect(ownerInbox.find((g) => g.key === 'PO_TO_APPROVE')).toBeUndefined();
   });
 
   test('foreman inbox shows POs to receive only for own project', async () => {

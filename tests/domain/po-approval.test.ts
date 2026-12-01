@@ -1,10 +1,19 @@
 import { describe, expect, test } from 'vitest';
-import { D } from '@/domain/money';
-import { requiredPoApprover } from '@/domain/po-approval';
+import { poApprovalWaitsOn, poFallsToOwner } from '@/domain/po-approval';
 
 describe('po approval routing', () => {
-  test('routing', () => {
-    expect(requiredPoApprover(D('49999.99'), D(50000))).toBe('PURCHASING_HEAD');
-    expect(requiredPoApprover(D(50000), D(50000))).toBe('OWNER');
+  test('the owner only steps in when no other head or GM can approve', () => {
+    expect(poFallsToOwner('buyer', ['head'])).toBe(false);
+    expect(poFallsToOwner('head', ['head'])).toBe(true);
+    expect(poFallsToOwner('buyer', [])).toBe(true);
+  });
+
+  test('queues a PO for the head, and for the owner only as the fallback', () => {
+    const head = { roles: ['PURCHASING_HEAD'] };
+    const owner = { roles: ['OWNER'] };
+    expect(poApprovalWaitsOn(head, 'buyer', ['head'], true)).toBe(true);
+    expect(poApprovalWaitsOn(owner, 'buyer', ['head'], true)).toBe(false);
+    expect(poApprovalWaitsOn(owner, 'head', ['head'], true)).toBe(true);
+    expect(poApprovalWaitsOn(head, 'head', ['head'], false)).toBe(false);
   });
 });

@@ -1,6 +1,5 @@
 import { type Role, type SessionUser } from '@/db/schema';
 import { DomainError } from '@/domain/errors';
-import { type Decimal } from '@/domain/money';
 
 export type Action =
   | 'pr.create'
@@ -67,8 +66,6 @@ export type Action =
 export interface PolicyContext {
   projectId?: string | null;
   createdBy?: string;
-  gross?: Decimal;
-  poApprovalLimit?: Decimal;
   /** The project has an active PM; the owner only stands in for the PM where it has none */
   projectHasPm?: boolean;
 }
@@ -133,11 +130,11 @@ export function can(u: SessionUser, action: Action, ctx: PolicyContext = {}): bo
       return !(ctx.createdBy && ctx.createdBy === u.id);
     }
     case 'po.approve': {
+      // Any amount: the purchasing head (or GM) approves a PO they did not open themselves. The owner
+      // only has to step in on a PO that takes a BOQ category over budget, through its AP.
       if (hasRole(u, ['OWNER'])) return true;
       if (!hasRole(u, ['PURCHASING_HEAD', 'GENERAL_MANAGER'])) return false;
-      if (ctx.createdBy && ctx.createdBy === u.id) return false;
-      if (!ctx.gross || !ctx.poApprovalLimit) return false;
-      return ctx.gross.lt(ctx.poApprovalLimit);
+      return !(ctx.createdBy && ctx.createdBy === u.id);
     }
     case 'receipt.create': {
       if (ctx.projectId === null) {
