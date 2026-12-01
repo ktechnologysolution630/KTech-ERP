@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { getDb } from '@/db/client';
 import { requireUser } from '@/server/auth/current-user';
 import { can } from '@/server/policy';
-import { getPrvs, listClaimableInstallments } from '@/server/services/prv';
+import { getPrvs, listClaimableInstallments, listClaimableReceivedPos } from '@/server/services/prv';
 import { PrvDeleteButton } from './prv-delete-button';
 import { Receipt, Plus, FileText, CheckCircle2, Clock } from 'lucide-react';
 import { GsapReveal } from '@/components/gsap-animator';
@@ -12,7 +12,12 @@ import { PRV_CATEGORY_LABELS } from '@/domain/prv';
 export default async function PrvListPage() {
   const actor = await requireUser();
   const db = await getDb();
-  const [prvsList, dueInstallments] = await Promise.all([getPrvs(db, actor), listClaimableInstallments(db, actor)]);
+  const [prvsList, dueInstallments, receivedPos] = await Promise.all([
+    getPrvs(db, actor),
+    listClaimableInstallments(db, actor),
+    listClaimableReceivedPos(db, actor),
+  ]);
+  const dueCount = dueInstallments.length + receivedPos.length;
   const canDelete = can(actor, 'prv.delete');
 
   const pendingApprovalCount = prvsList.filter(
@@ -61,11 +66,11 @@ export default async function PrvListPage() {
       </div>
 
       {/* Installments set on approved POs, waiting for the site to claim them */}
-      {dueInstallments.length > 0 && (
+      {dueCount > 0 && (
         <div className="rounded-xl bg-white border border-amber-200 overflow-hidden shadow-xs">
           <div className="flex items-center justify-between gap-2 bg-amber-50 px-4 py-2.5 border-b border-amber-200">
-            <h2 className="text-sm font-bold text-amber-900">งวดรอเบิก ({dueInstallments.length})</h2>
-            <span className="text-[11px] text-amber-800">งวดจากตารางจ่ายเงินใน PO ที่อนุมัติแล้ว ถึงกำหนดแล้วกดขอเบิก</span>
+            <h2 className="text-sm font-bold text-amber-900">งวด / PO รอเบิก ({dueCount})</h2>
+            <span className="text-[11px] text-amber-800">งวดจาก PO ที่อนุมัติแล้ว และ PO จ้างงานที่รับงานแล้ว กดขอเบิกได้เลย</span>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[640px] text-xs">
@@ -97,6 +102,25 @@ export default async function PrvListPage() {
                         className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold text-[11px]"
                       >
                         ขอเบิกงวดนี้
+                      </Link>
+                    </td>
+                  </tr>
+                ))}
+                {receivedPos.map((p) => (
+                  <tr key={p.poId}>
+                    <td className="px-3.5 py-2.5 text-slate-600">{p.projectName}</td>
+                    <td className="px-3.5 py-2.5 font-mono text-slate-700">{p.poNumber}</td>
+                    <td className="px-3.5 py-2.5 font-medium text-slate-900">{p.vendorName}</td>
+                    <td className="px-3.5 py-2.5 text-slate-700">รับงานแล้ว ยอดคงเหลือตาม PO</td>
+                    <td className="px-3.5 py-2.5 text-right font-semibold text-slate-900">
+                      ฿{Number(p.remaining).toLocaleString('th-TH', { minimumFractionDigits: 2 })}
+                    </td>
+                    <td className="px-3.5 py-2.5 text-right">
+                      <Link
+                        href={`/prv/new?poId=${p.poId}`}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold text-[11px]"
+                      >
+                        ขอเบิก (PRV)
                       </Link>
                     </td>
                   </tr>

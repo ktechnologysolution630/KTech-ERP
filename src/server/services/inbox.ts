@@ -1,13 +1,17 @@
-import { and, asc, desc, eq, inArray, isNotNull, or } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import { type Db } from '@/db/client';
 import {
   closeShortRequests,
+  invoices,
   payables,
   pos,
   prLines,
   projects,
   prs,
+  prvs,
   pvs,
+  receipts,
+  salesDocs,
   vendors,
   type SessionUser,
 } from '@/db/schema';
@@ -16,6 +20,8 @@ import { formatThaiDate } from '@/domain/thai';
 import { can } from '@/server/policy';
 import { type SerializedPoRevisionPayload } from './po';
 import { orderedQtyByPrLine, projectIdsWithPm } from './pr';
+import { listGoodsPosToPay } from './po-pay-route';
+import { canActOnOwnClaim, listClaimableInstallments, listClaimableReceivedPos, prvNextStep } from './prv';
 import { listReceivablePos } from './receipt';
 import { getSettings } from './settings';
 
@@ -26,9 +32,16 @@ export type InboxKey =
   | 'PO_TO_APPROVE'
   | 'PO_TO_ORDER'
   | 'PO_TO_RECEIVE'
+  | 'PO_TO_CLAIM'
+  | 'PRV_TO_ACT'
+  | 'GOODS_PO_TO_PAY'
+  | 'PO_TO_BILL'
   | 'PAYABLES_OPEN'
   | 'PV_TO_APPROVE'
   | 'PV_TO_PAY'
+  | 'WHT_TO_ISSUE'
+  | 'SO_TO_INVOICE'
+  | 'TI_TO_COLLECT'
   | 'MY_REJECTED'
   | 'CLOSE_SHORT_TO_APPROVE';
 
@@ -242,6 +255,108 @@ export async function getInbox(db: Db, actor: SessionUser): Promise<InboxGroup[]
     });
   }
 
+  // 5b. PO_TO_CLAIM: installments that are due and hired work already received wait for the site's ขอเบิก (PRV)
+  const [dueInstallments, receivedToClaim] = await Promise.all([listClaimableInstallments(db, actor), listClaimableReceivedPos(db, actor)]);
+  const claimItems: InboxItem[] = [
+    ...dueInstallments.map((i) => ({
+      id: i.installmentId,
+      number: i.poNumber,
+      title: `${i.vendorName} · งวดที่ ${i.seq}: ${i.name}${i.projectName ? ` (${i.projectName})` : ''}`,
+      href: `/prv/new?poId=${i.poId}&installment=${i.seq}`,
+      amount: i.amount,
+      date: '',
+    })),
+    ...receivedToClaim.map((p) => ({
+      id: p.poId,
+      number: p.poNumber,
+      title: `${p.vendorName} · รับงานแล้ว${p.projectName ? ` (${p.projectName})` : ''}`,
+      href: `/prv/new?poId=${p.poId}`,
+      amount: p.remaining,
+      date: '',
+    })),
+  ];
+  if (claimItems.length > 0) {
+    groups.push({ key: 'PO_TO_CLAIM', label: 'งวด / PO รอขอเบิกเงิน (PRV)', count: claimItems.length, items: claimItems });
+  }
+
+  // 5c. PRV_TO_ACT: claims waiting on this user's check (PM, purchasing) or approval (owner)
+  const openPrvs = await db
+    .select()
+    .from(prvs)
+    .where(inArray(prvs.status, ['SUBMITTED', 'PM_VERIFIED', 'PURCHASING_REVIEWED']))
+    .orderBy(desc(prvs.createdAt));
+  const STEP_TEXT = { verify: 'รอ PM ตรวจ', review: 'รอจัดซื้อตรวจกับ PO', approve: 'รอเจ้าของอนุมัติ' } as const;
+  const prvItems: InboxItem[] = [];
+  for (const prv of openPrvs) {
+    const step = prvNextStep(prv);
+    if (!step) continue;
+    if (prv.requestedBy === actor.id && !canActOnOwnClaim(actor, prv, step)) continue;
+    const policy = step === 'verify' ? 'prv.verify' : step === 'review' ? 'prv.review' : 'prv.approve';
+    if (!can(actor, policy, { projectId: prv.projectId })) continue;
+    prvItems.push({
+      id: prv.id,
+      number: prv.prvNumber,
+      title: `${prv.payeeName} · ${STEP_TEXT[step]}`,
+      href: `/prv/${prv.id}`,
+      amount: prv.netAmount,
+      date: formatThaiDate(prv.createdAt),
+    });
+  }
+  if (prvItems.length > 0) {
+    groups.push({ key: 'PRV_TO_ACT', label: 'ใบขอเบิก (PRV) รอฉันตรวจ / อนุมัติ', count: prvItems.length, items: prvItems });
+  }
+
+  // 5d. GOODS_PO_TO_PAY: goods POs go straight to finance on the PV menu
+  const goodsToPay = await listGoodsPosToPay(db, actor);
+  if (goodsToPay.length > 0) {
+    groups.push({
+      key: 'GOODS_PO_TO_PAY',
+      label: 'ค่าของตาม PO รอทำจ่าย (PV)',
+      count: goodsToPay.length,
+      items: goodsToPay.map((g) => ({
+        id: g.installmentId ?? g.poId,
+        number: g.poNumber,
+        title: `${g.vendorName} · ${g.label}`,
+        href: '/pv',
+        amount: g.amount,
+        date: '',
+      })),
+    });
+  }
+
+  // 5e. PO_TO_BILL: credit POs outside a project, received, with no vendor bill yet
+  if (can(actor, 'invoice.manage')) {
+    const toBill = await db
+      .select({ id: pos.id, number: pos.number, vendorId: pos.vendorId, gross: pos.gross, createdAt: pos.createdAt })
+      .from(pos)
+      .where(
+        and(
+          isNull(pos.projectId),
+          eq(pos.paymentType, 'CREDIT'),
+          inArray(pos.status, ['APPROVED', 'ORDERED', 'COMPLETED']),
+          sql`exists (select 1 from ${receipts} where ${receipts.poId} = ${pos.id} and ${receipts.status} = 'CONFIRMED')`,
+          sql`not exists (select 1 from ${invoices} where ${invoices.poId} = ${pos.id} and ${invoices.status} = 'ACTIVE')`,
+          sql`not exists (select 1 from ${payables} where ${payables.poId} = ${pos.id} and ${payables.status} <> 'CANCELLED')`,
+        ),
+      )
+      .orderBy(desc(pos.createdAt));
+    if (toBill.length > 0) {
+      groups.push({
+        key: 'PO_TO_BILL',
+        label: 'รับของแล้ว รอตั้งหนี้จากบิลผู้ขาย',
+        count: toBill.length,
+        items: toBill.map((po) => ({
+          id: po.id,
+          number: po.number,
+          title: vendorMap.get(po.vendorId)?.name ?? '',
+          href: `/invoices/new?poId=${po.id}`,
+          amount: po.gross,
+          date: formatThaiDate(po.createdAt),
+        })),
+      });
+    }
+  }
+
   // 6. PAYABLES_OPEN
   if (can(actor, 'pv.manage')) {
     const openPayables = await db
@@ -259,7 +374,7 @@ export async function getInbox(db: Db, actor: SessionUser): Promise<InboxGroup[]
           id: p.id,
           number: p.sourceType,
           title: `${vendorMap.get(p.vendorId)?.name ?? ''} · ${p.note}`,
-          href: `/pv/new?vendorId=${p.vendorId}`,
+          href: `/pv/new?vendorId=${p.vendorId}&payableId=${p.id}`,
           amount: p.gross,
           date: p.dueDate,
         })),
@@ -307,6 +422,88 @@ export async function getInbox(db: Db, actor: SessionUser): Promise<InboxGroup[]
           href: `/pv/${pv.id}`,
           amount: pv.net,
           date: formatThaiDate(pv.createdAt),
+        })),
+      });
+    }
+  }
+
+  // 8b. WHT_TO_ISSUE: paid PVs with tax withheld but no 50 ทวิ (normally issued by itself on payment)
+  if (can(actor, 'pv.manage')) {
+    const missingCert = await db
+      .select()
+      .from(pvs)
+      .where(and(eq(pvs.status, 'PAID'), gt(pvs.wht, '0'), isNull(pvs.whtCertId)))
+      .orderBy(desc(pvs.paidAt));
+    if (missingCert.length > 0) {
+      groups.push({
+        key: 'WHT_TO_ISSUE',
+        label: 'PV จ่ายแล้ว รอออก 50 ทวิ',
+        count: missingCert.length,
+        items: missingCert.map((pv) => ({
+          id: pv.id,
+          number: pv.number,
+          title: vendorMap.get(pv.vendorId)?.name ?? '',
+          href: '/exports',
+          amount: pv.wht,
+          date: pv.paidAt ?? '',
+        })),
+      });
+    }
+  }
+
+  // 8c. SO_TO_INVOICE & TI_TO_COLLECT: the sales side, QT → SO → TI → RC
+  if (can(actor, 'ar.manage')) {
+    const [openSos, openTis] = await Promise.all([
+      db
+        .select()
+        .from(salesDocs)
+        .where(
+          and(
+            eq(salesDocs.kind, 'SO'),
+            eq(salesDocs.status, 'ISSUED'),
+            sql`not exists (select 1 from ${salesDocs} t where t.source_id = "sales_docs"."id" and t.kind in ('TI', 'STI') and t.status = 'ISSUED')`,
+          ),
+        )
+        .orderBy(desc(salesDocs.docDate)),
+      db
+        .select({
+          doc: salesDocs,
+          received: sql<string>`coalesce((select sum(r.total) from ${salesDocs} r where r.source_id = "sales_docs"."id" and r.kind = 'RC' and r.status = 'ISSUED'), 0)`,
+        })
+        .from(salesDocs)
+        .where(and(eq(salesDocs.kind, 'TI'), eq(salesDocs.status, 'ISSUED'), ne(salesDocs.total, '0')))
+        .orderBy(asc(salesDocs.docDate)),
+    ]);
+    if (openSos.length > 0) {
+      groups.push({
+        key: 'SO_TO_INVOICE',
+        label: 'ใบสั่งขาย (SO) รอออกใบกำกับภาษี',
+        count: openSos.length,
+        items: openSos.map((d) => ({
+          id: d.id,
+          number: d.number,
+          title: d.customerName,
+          href: `/sales/sales-orders/${d.id}`,
+          amount: d.total,
+          date: d.docDate,
+        })),
+      });
+    }
+    const unpaid = openTis
+      .map((r) => ({ ...r.doc, left: D(r.doc.total).minus(D(r.received ?? 0)) }))
+      .filter((d) => d.left.gt(0));
+    if (unpaid.length > 0) {
+      groups.push({
+        key: 'TI_TO_COLLECT',
+        label: 'ใบกำกับภาษีรอรับเงิน (ออกใบเสร็จ)',
+        count: unpaid.length,
+        items: unpaid.map((d) => ({
+          id: d.id,
+          number: d.number,
+          title: d.customerName,
+          href: `/sales/tax-invoices/${d.id}`,
+          amount: d.left.toFixed(2),
+          date: d.dueDate ?? d.docDate,
         })),
       });
     }

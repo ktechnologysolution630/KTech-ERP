@@ -8,6 +8,7 @@ import {
   pvLines,
   pvs,
   poInstallments,
+  receipts,
   poLines,
   pos,
   projectMembers,
@@ -248,6 +249,43 @@ export async function listClaimableInstallments(db: Db, actor: SessionUser) {
   // Goods POs are paid by finance on the PV menu, not claimed
   const goods = await goodsPoIds(db, [...new Set(rows.map((r) => r.poId))]);
   return rows.filter((r) => r.projectId && !goods.has(r.poId) && can(actor, 'prv.create', { projectId: r.projectId }));
+}
+
+/**
+ * Hired-work POs paid in one go (not by installments) whose work the site has already received, with money
+ * left to claim: the next step is the site's ขอเบิก (PRV), so they wait on the PRV page and in the inbox.
+ */
+export async function listClaimableReceivedPos(db: Db, actor: SessionUser) {
+  const rows = await db
+    .select({
+      poId: pos.id,
+      poNumber: pos.number,
+      gross: pos.gross,
+      projectId: pos.projectId,
+      projectName: projects.name,
+      vendorName: vendors.name,
+    })
+    .from(pos)
+    .innerJoin(projects, eq(projects.id, pos.projectId))
+    .innerJoin(vendors, eq(vendors.id, pos.vendorId))
+    .where(
+      and(
+        inArray(pos.status, [...PAYABLE_PO_STATUSES]),
+        ne(pos.paymentType, 'INSTALLMENT'),
+        sql`exists (select 1 from ${receipts} where ${receipts.poId} = ${pos.id} and ${receipts.status} = 'CONFIRMED')`,
+      ),
+    )
+    .orderBy(pos.number);
+  const allowed = rows.filter((r) => r.projectId && can(actor, 'prv.create', { projectId: r.projectId }));
+  if (allowed.length === 0) return [];
+  const goods = await goodsPoIds(db, allowed.map((r) => r.poId));
+  const result = [];
+  for (const r of allowed) {
+    if (goods.has(r.poId)) continue;
+    const remaining = round2(D(r.gross).minus(await poClaimedSoFar(db, r.poId)));
+    if (remaining.gt(PO_CLAIM_TOLERANCE)) result.push({ ...r, remaining: remaining.toFixed(2) });
+  }
+  return result;
 }
 
 /** Claims raised from one PO, newest first, for the PO page */

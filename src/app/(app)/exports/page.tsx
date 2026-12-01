@@ -7,6 +7,16 @@ import { listWhtCertsWithRefs } from '@/server/services/exports';
 import { DocStatusBadge } from '@/components/doc-status-badge';
 import { formatMoneyDisplay } from '@/domain/money';
 import { AutoSubmitForm } from '@/components/auto-submit-form';
+import { can } from '@/server/policy';
+import { listPendingWhtCerts } from '@/server/services/wht-cert';
+import { IssueWhtButton } from './issue-wht-button';
+
+const PV_STATUS_TEXT: Record<string, string> = {
+  DRAFT: 'PV ร่าง รอส่งอนุมัติ',
+  PENDING_APPROVAL: 'PV รอเจ้าของอนุมัติ',
+  APPROVED: 'PV อนุมัติแล้ว รอการเงินกดจ่ายแล้ว',
+  PAID: 'จ่ายแล้ว แต่ยังไม่มี 50 ทวิ',
+};
 
 export default async function ExportsPage({
   searchParams,
@@ -22,7 +32,8 @@ export default async function ExportsPage({
   const year = Number(sp.year ?? nowBkk.getUTCFullYear());
   const month = Number(sp.month ?? nowBkk.getUTCMonth() + 1);
 
-  const { certs, allVendors, allPvs } = await listWhtCertsWithRefs(db);
+  const [{ certs, allVendors, allPvs }, pendingCerts] = await Promise.all([listWhtCertsWithRefs(db), listPendingWhtCerts(db, actor)]);
+  const canIssue = can(actor, 'pv.manage');
   const vendorMap = new Map(allVendors.map((v) => [v.id, v]));
   const pvMap = new Map(allPvs.map((p) => [p.id, p]));
 
@@ -103,6 +114,53 @@ export default async function ExportsPage({
         </div>
       </div>
 
+      {pendingCerts.length > 0 && (
+        <div className="rounded-xl border border-amber-200 bg-white overflow-x-auto">
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-amber-50 px-4 py-2.5 border-b border-amber-200">
+            <h2 className="text-sm font-bold text-amber-900">รอออก 50 ทวิ ({pendingCerts.length})</h2>
+            <span className="text-[11px] text-amber-800">ใบสำคัญจ่ายที่มีหัก ณ ที่จ่าย ระบบออก 50 ทวิ ให้เองเมื่อการเงินกด &quot;จ่ายแล้ว&quot;</span>
+          </div>
+          <table className="w-full text-sm">
+            <thead className="bg-slate-50 text-slate-600 text-xs">
+              <tr>
+                <th className="px-4 py-3 text-left">PV</th>
+                <th className="px-4 py-3 text-left">แบบ</th>
+                <th className="px-4 py-3 text-left">ผู้ถูกหัก</th>
+                <th className="px-4 py-3 text-right">ภาษีที่หัก</th>
+                <th className="px-4 py-3 text-left">ขั้นตอนตอนนี้</th>
+                <th className="px-4 py-3 text-right" />
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {pendingCerts.map((p) => (
+                <tr key={p.pvId} className="hover:bg-slate-50">
+                  <td className="px-4 py-3 text-xs">
+                    <Link href={`/pv/${p.pvId}`} className="font-medium text-blue-600 hover:underline">
+                      {p.pvNumber}
+                    </Link>
+                  </td>
+                  <td className="px-4 py-3 text-xs">{p.vendorType === 'INDIVIDUAL' ? 'ภ.ง.ด.3' : 'ภ.ง.ด.53'}</td>
+                  <td className="px-4 py-3">{p.vendorName}</td>
+                  <td className="px-4 py-3 text-right font-semibold text-amber-800">฿{formatMoneyDisplay(p.wht)}</td>
+                  <td className={`px-4 py-3 text-xs ${p.missing ? 'text-red-600 font-medium' : 'text-slate-600'}`}>
+                    {PV_STATUS_TEXT[p.status] ?? p.status}
+                  </td>
+                  <td className="px-4 py-3 text-right">
+                    {p.missing && canIssue ? (
+                      <IssueWhtButton pvId={p.pvId} />
+                    ) : p.status === 'APPROVED' ? (
+                      <Link href={`/pv/${p.pvId}`} className="text-xs font-medium text-blue-600 hover:underline">
+                        ไปกดจ่ายแล้ว
+                      </Link>
+                    ) : null}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
       <div className="rounded-xl border border-slate-200 bg-white overflow-x-auto">
         <div className="p-4 border-b border-slate-100">
           <h2 className="text-sm font-semibold text-slate-900">
@@ -127,7 +185,7 @@ export default async function ExportsPage({
             {certs.length === 0 ? (
               <tr>
                 <td colSpan={9} className="px-4 py-8 text-center text-slate-400 text-xs">
-                  ยังไม่มีหนังสือรับรองหัก ณ ที่จ่าย
+                  ยังไม่มีหนังสือรับรองหัก ณ ที่จ่าย (ออกให้เองเมื่อกดจ่าย PV ที่มีหัก ณ ที่จ่าย)
                 </td>
               </tr>
             ) : (
