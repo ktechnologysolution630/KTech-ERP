@@ -10,7 +10,7 @@ import { can } from '@/server/policy';
 import { listActivity } from '@/server/services/activity';
 import { listAttachments, listComments } from '@/server/services/attachments';
 import { VAT_MODE_LABEL } from '@/components/doc-paper';
-import { getPr, latestBoqReason, projectIdsWithPm } from '@/server/services/pr';
+import { approverCommentSinceSubmit, getPr, latestBoqReason, projectIdsWithPm } from '@/server/services/pr';
 import { LINE_KIND_LABEL, PR_TYPE_META } from '@/domain/pr-type';
 import { formatQty } from '@/domain/pr-outstanding';
 import { ActivityFeed } from '@/components/activity-feed';
@@ -74,13 +74,16 @@ export default async function PrDetailPage({
   // Outside the BOQ or over it: the PM says why when approving
   const needsBoqReason = boqCheck.needsOwner && pr.status === 'SUBMITTED';
   const boqReason = latestBoqReason(activities);
+  // The PM gives the reason in the comment box; approve stays locked until they have
+  const myBoqComment = needsBoqReason && canApprove ? await approverCommentSinceSubmit(db, pr.id, actor.id) : null;
+  const boqReasonMissing = needsBoqReason && canApprove && !myBoqComment;
   const showBoqCheck =
     boqCheck.needsOwner &&
     (sendable || pr.status === 'SUBMITTED' || pr.status === 'OWNER_REVIEW' || ((pr.status === 'APPROVED' || pr.status === 'CLOSED') && !!pr.pmApprovedBy));
   const boqHeading = sendable
-    ? 'ใบนี้มีรายการนอก BOQ หรือเกิน BOQ: ส่งขออนุมัติได้เลย PM ต้องใส่เหตุผลตอนอนุมัติ'
+    ? 'ใบนี้มีรายการนอก BOQ หรือเกิน BOQ: ส่งขออนุมัติได้เลย PM ต้องพิมพ์เหตุผลในช่องความคิดเห็นก่อนอนุมัติ'
     : pr.status === 'SUBMITTED'
-      ? 'ใบนี้ขอนอก/เกิน BOQ: PM ใส่เหตุผลแล้วอนุมัติ จากนั้นส่งต่อให้เจ้าของอนุมัติอีกขั้น'
+      ? 'ใบนี้ขอนอก/เกิน BOQ: PM ต้องพิมพ์เหตุผลในช่องความคิดเห็นก่อนอนุมัติ จากนั้นส่งต่อให้เจ้าของอนุมัติอีกขั้น'
       : pr.status === 'OWNER_REVIEW'
       ? 'PM อนุมัติแล้ว รอเจ้าของอนุมัติ เพราะขอเกิน BOQ'
       : 'เจ้าของอนุมัติให้ซื้อเกิน BOQ แล้ว';
@@ -197,10 +200,12 @@ export default async function PrDetailPage({
               ? 'ต้องอนุมัติโดย PM ของโครงการนี้ก่อน ถ้าขอเกิน BOQ จึงส่งต่อให้เจ้าของบริษัท'
               : 'โครงการนี้ไม่มี PM เจ้าของบริษัทอนุมัติแทน'
           }
-          requireOverrideReason={needsBoqReason}
-          overrideRequired={needsBoqReason}
-          overrideLabel="เหตุผลที่ขอนอก BOQ / เกิน BOQ (PM ต้องใส่ก่อนอนุมัติ)"
-          overridePlaceholder="เช่น แบบแก้ไขเพิ่มเติม, หน้างานจริงใช้มากกว่า BOQ"
+          approveLockedHint={
+            boqReasonMissing
+              ? 'ใบนี้มีรายการเกิน BOQ หรือไม่มีใน BOQ: พิมพ์เหตุผลในช่อง "ความคิดเห็น" ด้านล่างแล้วกดส่งก่อน จึงจะกดอนุมัติได้'
+              : undefined
+          }
+          approveNote={needsBoqReason && myBoqComment ? `เหตุผลที่จะบันทึก: ${myBoqComment}` : undefined}
           onApprove={async (reason) => {
             'use server';
             return messageOnRefusal(() => approvePrAction(id, reason));
@@ -380,7 +385,10 @@ export default async function PrDetailPage({
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <AttachmentsBox entityType="PR" entityId={pr.id} items={attachments} />
         <CommentBox
+          id="comments"
           comments={comments}
+          requiredHint={boqReasonMissing ? 'ใส่เหตุผลที่ขอเกิน BOQ / นอก BOQ ที่นี่ (ต้องใส่ก่อนอนุมัติ)' : undefined}
+          placeholder={boqReasonMissing ? 'เช่น แบบแก้ไขเพิ่มเติม, หน้างานจริงใช้มากกว่า BOQ' : undefined}
           onAddComment={async (body) => {
             'use server';
             return messageOnRefusal(() => addPrCommentAction(id, body));

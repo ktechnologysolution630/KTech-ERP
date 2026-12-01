@@ -1,7 +1,8 @@
-import { and, asc, desc, eq, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { type Db } from '@/db/client';
 import {
+  activityLogs,
   boqLines,
   comments,
   prLines,
@@ -406,6 +407,33 @@ export async function prNeedsBoqReason(db: Db, prId: string, projectId: string):
   return (await checkPrBoq(db, prId, lines, projectId)).needsOwner;
 }
 
+/**
+ * What the approver typed in the PR's comment box since it was last sent for approval, latest last
+ * (several comments are joined); null when nothing. This is where the PM gives the BOQ reason.
+ */
+export async function approverCommentSinceSubmit(db: Db, prId: string, userId: string): Promise<string | null> {
+  const [submitted] = await db
+    .select({ at: activityLogs.createdAt })
+    .from(activityLogs)
+    .where(and(eq(activityLogs.entityType, 'PR'), eq(activityLogs.entityId, prId), eq(activityLogs.action, 'submit')))
+    .orderBy(desc(activityLogs.createdAt))
+    .limit(1);
+  const rows = await db
+    .select({ body: comments.body })
+    .from(comments)
+    .where(
+      and(
+        eq(comments.entityType, 'PR'),
+        eq(comments.entityId, prId),
+        eq(comments.userId, userId),
+        submitted ? gt(comments.createdAt, submitted.at) : undefined,
+      ),
+    )
+    .orderBy(asc(comments.createdAt));
+  const text = rows.map((r) => r.body.trim()).filter(Boolean).join('\n');
+  return text ? text.slice(0, 2000) : null;
+}
+
 export async function submitPr(
   db: Db,
   actor: SessionUser,
@@ -496,12 +524,17 @@ export async function approvePr(
 
     const check = await checkPrBoq(tx, pr.id, lines, pr.projectId);
     // Outside the BOQ or over it: the PM (or the owner in the PM's place) says why before approving
-    const boqReason = (opts.boqReason ?? '').trim().slice(0, 2000);
+    // Typed with the approval (K Tec Approve), or in the PR's comment box since it was sent
+    const typed = (opts.boqReason ?? '').trim().slice(0, 2000);
+    const boqReason = typed || (check.needsOwner ? ((await approverCommentSinceSubmit(tx, pr.id, actor.id)) ?? '') : '');
     if (check.needsOwner && !boqReason) {
-      throw new DomainError(BOQ_REASON_REQUIRED, 'ใบนี้มีรายการนอก BOQ หรือเกิน BOQ กรุณาใส่เหตุผลก่อนอนุมัติ');
+      throw new DomainError(
+        BOQ_REASON_REQUIRED,
+        'ใบนี้มีรายการนอก BOQ หรือเกิน BOQ กรุณาพิมพ์เหตุผลในช่องความคิดเห็นแล้วกดส่งก่อนอนุมัติ',
+      );
     }
     const reasonLog = check.needsOwner ? { data: { boqReason } } : {};
-    if (check.needsOwner) {
+    if (check.needsOwner && typed) {
       await tx.insert(comments).values({
         entityType: 'PR',
         entityId: id,

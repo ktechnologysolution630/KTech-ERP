@@ -11,6 +11,8 @@ export function ApprovalBar({
   overrideRequired = false,
   overrideLabel = 'เหตุผลอนุมัติกรณีเกินยอด PO (ถ้ามี)',
   overridePlaceholder = 'ระบุเหตุผลกรณีจ่ายเกินยอด PO...',
+  approveLockedHint,
+  approveNote,
 }: {
   canApprove: boolean;
   approverHint?: string;
@@ -22,6 +24,10 @@ export function ApprovalBar({
   overrideRequired?: boolean;
   overrideLabel?: string;
   overridePlaceholder?: string;
+  /** Approve stays off and this says what to do first (e.g. a reason in the comment box) */
+  approveLockedHint?: string;
+  /** Shown under the hint, e.g. the reason that approving will record */
+  approveNote?: string;
 }) {
   const [showReject, setShowReject] = useState(false);
   const [reason, setReason] = useState('');
@@ -47,8 +53,8 @@ export function ApprovalBar({
         <div className="flex items-center gap-2">
           <button
             type="button"
-            disabled={pending || (overrideRequired && !overrideReason.trim())}
-            title={overrideRequired && !overrideReason.trim() ? 'ใส่เหตุผลก่อนจึงจะกดอนุมัติได้' : undefined}
+            disabled={pending || !!approveLockedHint || (overrideRequired && !overrideReason.trim())}
+            title={approveLockedHint ?? (overrideRequired && !overrideReason.trim() ? 'ใส่เหตุผลก่อนจึงจะกดอนุมัติได้' : undefined)}
             onClick={() => {
               setError(null);
               startTransition(async () => {
@@ -75,6 +81,13 @@ export function ApprovalBar({
           </button>
         </div>
       </div>
+
+      {approveLockedHint && (
+        <a href="#comments" className="block rounded-lg border border-orange-300 bg-orange-50 px-3 py-2 text-xs font-medium text-orange-800">
+          {approveLockedHint}
+        </a>
+      )}
+      {approveNote && <p className="text-xs text-slate-700 whitespace-pre-wrap">{approveNote}</p>}
 
       {requireOverrideReason && (
         <div>
