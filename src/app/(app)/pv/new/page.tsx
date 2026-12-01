@@ -97,7 +97,7 @@ export default async function NewPvPage({
                 dueDate: p.dueDate,
                 beforeVat: p.beforeVat,
                 gross: p.gross,
-                whtRate: p.defaultWhtRate,
+                whtRate: p.prvWhtRate ?? Number(p.defaultWhtRate),
                 // Opened from an approved PRV: tick only that claim's debt
                 checked: !sp.payableId || p.id === sp.payableId,
               }))}

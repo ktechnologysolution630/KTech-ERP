@@ -31,6 +31,7 @@ import { removeStoredFile } from './attachments';
 import { notify, usersWithRole } from './notifications';
 import { deletedNumbersData, nextDocNumber } from './numbering';
 import { lockPo } from './po';
+import { goodsPoIds, isGoodsPo } from './po-pay-route';
 
 export type { PrvCategory, PrvStatus };
 
@@ -73,6 +74,9 @@ function parse<T>(schema: z.ZodType<T, z.ZodTypeDef, unknown>, input: unknown): 
   if (!r.success) throw new DomainError('INVALID_PRV', r.error.issues[0].message);
   return r.data;
 }
+
+/** A PO from a ขอซื้อสินค้า PR skips the PRV: finance pays it on the PV menu */
+export const GOODS_PO_ON_PV = 'PO นี้มาจากใบขอซื้อสินค้า (ค่าของ) การเงินทำจ่ายที่เมนูใบสำคัญจ่าย (PV) ได้เลย ไม่ต้องเปิดใบขอเบิก (PRV)';
 
 /** PO states a claim may be raised against: approved and not cancelled */
 const PAYABLE_PO_STATUSES = ['APPROVED', 'ORDERED', 'COMPLETED'] as const;
@@ -241,7 +245,9 @@ export async function listClaimableInstallments(db: Db, actor: SessionUser) {
       ),
     )
     .orderBy(pos.number, poInstallments.seq);
-  return rows.filter((r) => r.projectId && can(actor, 'prv.create', { projectId: r.projectId }));
+  // Goods POs are paid by finance on the PV menu, not claimed
+  const goods = await goodsPoIds(db, [...new Set(rows.map((r) => r.poId))]);
+  return rows.filter((r) => r.projectId && !goods.has(r.poId) && can(actor, 'prv.create', { projectId: r.projectId }));
 }
 
 /** Claims raised from one PO, newest first, for the PO page */
@@ -275,7 +281,10 @@ export async function createPrv(db: Db, actor: SessionUser, input: CreatePrvInpu
     if (!project) throw new DomainError('NOT_FOUND', 'ไม่พบโครงการ', 404);
     const [vendor] = await tx.select({ id: vendors.id, name: vendors.name }).from(vendors).where(eq(vendors.id, data.vendorId)).limit(1);
     if (!vendor) throw new DomainError('NOT_FOUND', 'ไม่พบผู้รับเงินที่เลือก', 404);
-    if (data.poId) await checkPoClaim(tx, { ...data, poId: data.poId }, totals.total.plus(totals.vat));
+    if (data.poId) {
+      if (await isGoodsPo(tx, data.poId)) throw new DomainError('PO_PAID_ON_PV', GOODS_PO_ON_PV, 409);
+      await checkPoClaim(tx, { ...data, poId: data.poId }, totals.total.plus(totals.vat));
+    }
 
     const prvNumber = await nextDocNumber(tx, 'PRV');
     const [prv] = await tx
