@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import { SignJWT, jwtVerify } from 'jose';
 import { cookies } from 'next/headers';
 import { type Db } from '@/db/client';
-import { projectMembers, userRoles, users, type SessionUser } from '@/db/schema';
+import { projectMembers, projects, userRoles, users, type SessionUser } from '@/db/schema';
 import { verifyPassword } from './password';
 
 export type { SessionUser };
@@ -44,7 +44,7 @@ export async function loadSessionUserById(db: Db, userId: string): Promise<Sessi
   const [user] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
   if (!user || !user.active) return null;
 
-  const [rolesRows, memberRows] = await Promise.all([
+  const [rolesRows, memberRows, pmRows] = await Promise.all([
     db
       .select({ role: userRoles.role })
       .from(userRoles)
@@ -53,6 +53,8 @@ export async function loadSessionUserById(db: Db, userId: string): Promise<Sessi
       .select({ projectId: projectMembers.projectId })
       .from(projectMembers)
       .where(eq(projectMembers.userId, user.id)),
+    // The PM named on a project works on it even when nobody added them to its team
+    db.select({ projectId: projects.id }).from(projects).where(eq(projects.pmUserId, user.id)),
   ]);
 
   return {
@@ -60,7 +62,7 @@ export async function loadSessionUserById(db: Db, userId: string): Promise<Sessi
     name: user.name,
     email: user.email,
     roles: rolesRows.map((r) => r.role),
-    projectIds: memberRows.map((m) => m.projectId),
+    projectIds: [...new Set([...memberRows, ...pmRows].map((m) => m.projectId))],
     hiddenMenus: user.hiddenMenus,
   };
 }
