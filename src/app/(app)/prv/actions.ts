@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { getDb } from '@/db/client';
 import { DomainError } from '@/domain/errors';
 import { requireDecider, requireWriter } from '@/server/auth/current-user';
-import { createPrv, deletePrv, transitionPrv, updatePrv, type CreatePrvInput, type PrvTransition } from '@/server/services/prv';
+import { createPrv, deletePrv, listTaskClaimProgress, type TaskClaimProgress, transitionPrv, updatePrv, type CreatePrvInput, type PrvTransition } from '@/server/services/prv';
 
 export type PrvActionResult = { ok: true; id?: string } | { ok: false; error: string };
 
@@ -34,6 +34,13 @@ export async function updatePrvAction(id: string, input: CreatePrvInput): Promis
     if (err instanceof DomainError) return { ok: false, error: err.message };
     throw err;
   }
+}
+
+/** Board tasks of a project with their progress, for the claim form to take its % from */
+export async function listTaskClaimProgressAction(projectId: string, excludePrvId?: string): Promise<TaskClaimProgress[]> {
+  const actor = await requireWriter();
+  const db = await getDb();
+  return listTaskClaimProgress(db, actor, projectId, excludePrvId);
 }
 
 export async function deletePrvAction(id: string): Promise<PrvActionResult> {

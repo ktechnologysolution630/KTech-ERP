@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useTransition } from 'react';
+import React, { useEffect, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, Plus, Receipt, Trash2 } from 'lucide-react';
@@ -15,7 +15,8 @@ import {
   type PrvPayMethod,
 } from '@/domain/prv';
 import { bangkokDateString } from '@/domain/thai';
-import { createPrvAction, updatePrvAction } from '../actions';
+import { createPrvAction, listTaskClaimProgressAction, updatePrvAction } from '../actions';
+import type { TaskClaimProgress } from '@/server/services/prv';
 import { DateInput } from '@/components/date-input';
 import { SearchSelect } from '@/components/search-select';
 
@@ -27,7 +28,12 @@ interface LineItem {
   unit: string;
   unitPrice: number;
   progressPercent: number;
+  /** Project-board task the % was taken from */
+  taskId: string | null;
 }
+
+/** What is left to claim on a board task: its progress less what other claims already asked for */
+const taskRemaining = (t: TaskClaimProgress) => Math.max(0, Math.min(100, t.progress - t.claimedPercent));
 
 /** A saved claim opened for editing: what the form starts from */
 export interface PrvFormExisting {
@@ -80,7 +86,7 @@ export interface PrvFormPrefill extends PrvFormPo {
   items: LineItem[];
 }
 
-const newLine = (poNumber = ''): LineItem => ({ description: '', documentNo: '', poNumber, quantity: 1, unit: 'งวด', unitPrice: 0, progressPercent: 100 });
+const newLine = (poNumber = ''): LineItem => ({ description: '', documentNo: '', poNumber, quantity: 1, unit: 'งวด', unitPrice: 0, progressPercent: 100, taskId: null });
 
 const field = 'w-full rounded-lg border border-slate-300 px-3 py-2 bg-white text-slate-900 focus:border-blue-600 focus:outline-none';
 const cellInput = 'w-full border-b border-slate-200 py-1 focus:border-blue-600 focus:outline-none bg-transparent';
@@ -123,6 +129,31 @@ export function PrvFormClient({
   const [items, setItems] = useState<LineItem[]>(
     existing?.items.length ? existing.items : prefill?.items.length ? prefill.items : [newLine(po?.poNumber)],
   );
+  // Board tasks of the chosen project: a line can take its % from one
+  const [tasks, setTasks] = useState<TaskClaimProgress[]>([]);
+  useEffect(() => {
+    let live = true;
+    if (!projectId) return;
+    listTaskClaimProgressAction(projectId, existing?.id)
+      .then((list) => {
+        if (!live) return;
+        setTasks(list);
+        // A task from another project cannot stay on a line
+        setItems((prev) => (prev.some((it) => it.taskId && !list.some((t) => t.id === it.taskId)) ? prev.map((it) => (it.taskId && !list.some((t) => t.id === it.taskId) ? { ...it, taskId: null } : it)) : prev));
+      })
+      .catch(() => live && setTasks([]));
+    return () => {
+      live = false;
+    };
+  }, [projectId, existing?.id]);
+  const pickTask = (idx: number, taskId: string) => {
+    const t = tasks.find((x) => x.id === taskId);
+    setItems((prev) =>
+      prev.map((it, i) =>
+        i !== idx ? it : t ? { ...it, taskId: t.id, progressPercent: taskRemaining(t), description: it.description || t.title } : { ...it, taskId: null },
+      ),
+    );
+  };
   const backHref = existing ? `/prv/${existing.id}` : prefill ? `/po/${prefill.poId}` : '/prv';
 
   const updateItem = <K extends keyof LineItem>(idx: number, key: K, value: LineItem[K]) =>
@@ -297,6 +328,33 @@ export function PrvFormClient({
                         <td className="px-3 py-2 text-slate-400 font-mono">{idx + 1}</td>
                         <td className="px-3 py-2">
                           <input required value={it.description} onChange={(e) => updateItem(idx, 'description', e.target.value)} placeholder="เช่น งานฐานรากและคานคอดิน" className={cellInput} />
+                          {tasks.length > 0 && (
+                            <div className="mt-1.5 space-y-0.5">
+                              <select
+                                value={it.taskId ?? ''}
+                                onChange={(e) => pickTask(idx, e.target.value)}
+                                aria-label={`ดึง % จากบอร์ดงาน แถว ${idx + 1}`}
+                                className="w-full rounded border border-slate-200 bg-slate-50 px-1.5 py-1 text-[11px] text-slate-700 focus:border-blue-600 focus:outline-none"
+                              >
+                                <option value="">ดึง % จากบอร์ดงาน (ไม่เลือก = กรอกเอง)</option>
+                                {tasks.map((t) => (
+                                  <option key={t.id} value={t.id}>
+                                    {t.title} · คืบหน้า {t.progress}%
+                                  </option>
+                                ))}
+                              </select>
+                              {(() => {
+                                const t = it.taskId ? tasks.find((x) => x.id === it.taskId) : undefined;
+                                if (!t) return null;
+                                const over = it.progressPercent > taskRemaining(t);
+                                return (
+                                  <p className={`text-[11px] ${over ? 'text-rose-600 font-medium' : 'text-slate-500'}`}>
+                                    บอร์ด {t.progress}% · เบิกไปแล้ว {t.claimedPercent}% · เบิกได้อีก {taskRemaining(t)}%{over ? ' (งวดนี้เกินผลงานในบอร์ด)' : ''}
+                                  </p>
+                                );
+                              })()}
+                            </div>
+                          )}
                         </td>
                         <td className="px-3 py-2">
                           <input maxLength={100} value={it.documentNo} onChange={(e) => updateItem(idx, 'documentNo', e.target.value)} aria-label={`เลขที่เอกสาร แถว ${idx + 1}`} className={cellInput} />

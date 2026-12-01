@@ -15,6 +15,7 @@ import {
   projects,
   prvItems,
   prvs,
+  projectTasks,
   userRoles,
   users,
   vendors,
@@ -63,6 +64,8 @@ const createSchema = z.object({
         unit: z.string().trim().max(30).default('งาน'),
         unitPrice: z.number().finite().min(0, 'ราคาต้องไม่ติดลบ').max(10_000_000_000),
         progressPercent: percent('ผลงาน (%) ').default(100),
+        /** Project-board task the % was taken from */
+        taskId: z.string().uuid().nullable().default(null),
       }),
     )
     .min(1, 'ต้องมีรายการขอเบิกอย่างน้อย 1 รายการ')
@@ -176,16 +179,16 @@ export async function getPrvPoPrefill(db: Db, actor: SessionUser, poId: string, 
   const nothingClaimed = claimed.lte(0);
   const inst = installmentSeq ? installments.find((i) => i.seq === installmentSeq && i.status === 'PENDING') : undefined;
 
-  type Item = { description: string; documentNo: string; poNumber: string; quantity: number; unit: string; unitPrice: number; progressPercent: number };
+  type Item = { description: string; documentNo: string; poNumber: string; quantity: number; unit: string; unitPrice: number; progressPercent: number; taskId: string | null };
   let items: Item[];
   if (inst) {
     // The installment amount includes VAT; the claim line is its share before VAT
     const beforeVat = gross.gt(0) ? round2(D(inst.amount).times(po.beforeVat).div(gross)) : D(inst.amount);
-    items = [{ description: `งวดที่ ${inst.seq}: ${inst.name}`, documentNo: '', poNumber: po.number, quantity: 1, unit: 'งวด', unitPrice: Number(beforeVat), progressPercent: 100 }];
+    items = [{ description: `งวดที่ ${inst.seq}: ${inst.name}`, documentNo: '', poNumber: po.number, quantity: 1, unit: 'งวด', unitPrice: Number(beforeVat), progressPercent: 100, taskId: null }];
   } else if (po.paymentType === 'PREPAID' || !nothingClaimed) {
     // A deposit, or a later claim on a PO partly claimed already: one line for what is left
     const beforeVat = gross.gt(0) ? round2(remaining.times(po.beforeVat).div(gross)) : remaining;
-    items = [{ description: `${po.paymentType === 'PREPAID' ? 'จ่ายล่วงหน้าตาม' : 'เบิกตาม'} ${po.number}`, documentNo: '', poNumber: po.number, quantity: 1, unit: 'งวด', unitPrice: Number(beforeVat), progressPercent: 100 }];
+    items = [{ description: `${po.paymentType === 'PREPAID' ? 'จ่ายล่วงหน้าตาม' : 'เบิกตาม'} ${po.number}`, documentNo: '', poNumber: po.number, quantity: 1, unit: 'งวด', unitPrice: Number(beforeVat), progressPercent: 100, taskId: null }];
   } else {
     items = lines.map((l) => {
       const amount = D(l.allocatedBeforeVat);
@@ -201,6 +204,7 @@ export async function getPrvPoPrefill(db: Db, actor: SessionUser, poId: string, 
         unit: exact ? l.unitName : 'งาน',
         unitPrice: Number(exact ? unitPrice : amount),
         progressPercent: 100,
+        taskId: null,
       };
     });
   }
@@ -320,6 +324,74 @@ export async function listPrvsForPo(db: Db, poId: string) {
     .orderBy(desc(prvs.createdAt));
 }
 
+/** A line's board task must belong to the claim's project */
+async function checkTasksInProject(tx: Db, projectId: string, items: Array<{ taskId: string | null }>) {
+  const ids = [...new Set(items.map((i) => i.taskId).filter((x): x is string => !!x))];
+  if (!ids.length) return;
+  const found = await tx
+    .select({ id: projectTasks.id })
+    .from(projectTasks)
+    .where(and(inArray(projectTasks.id, ids), eq(projectTasks.projectId, projectId)));
+  if (found.length !== ids.length) throw new DomainError('INVALID_PRV', 'งานที่เลือกจากบอร์ดต้องอยู่ในโครงการเดียวกับใบขอเบิก');
+}
+
+/** A board task as a claim sees it: its progress and how much of it earlier claims already asked for */
+export interface TaskClaimProgress {
+  id: string;
+  title: string;
+  progress: number;
+  /** Sum of the % of other claims' lines on this task, sent-back claims left out */
+  claimedPercent: number;
+}
+
+/**
+ * The project-board tasks a claim can take its % from. The board's progress is what the site reported;
+ * what is left to claim is that less what other claims (not sent back) already asked for.
+ */
+export async function listTaskClaimProgress(db: Db, actor: SessionUser, projectId: string, excludePrvId?: string): Promise<TaskClaimProgress[]> {
+  if (!z.string().uuid().safeParse(projectId).success) return [];
+  if (!can(actor, 'prv.create', { projectId }) && !can(actor, 'project.view', { projectId })) return [];
+  const tasks = await db
+    .select({ id: projectTasks.id, title: projectTasks.title, parentId: projectTasks.parentId, progress: projectTasks.progress, sort: projectTasks.sort })
+    .from(projectTasks)
+    .where(eq(projectTasks.projectId, projectId))
+    .orderBy(projectTasks.sort);
+  if (!tasks.length) return [];
+  return withClaimed(db, tasks, excludePrvId);
+}
+
+async function withClaimed(
+  db: Db,
+  tasks: Array<{ id: string; title: string; parentId: string | null; progress: number }>,
+  excludePrvId?: string,
+): Promise<TaskClaimProgress[]> {
+  const claimed = await db
+    .select({ taskId: prvItems.taskId, pct: sql<string>`coalesce(sum(${prvItems.progressPercent}), 0)` })
+    .from(prvItems)
+    .innerJoin(prvs, eq(prvs.id, prvItems.prvId))
+    .where(
+      and(
+        inArray(
+          prvItems.taskId,
+          tasks.map((t) => t.id),
+        ),
+        ne(prvs.status, 'REJECTED'),
+        excludePrvId ? ne(prvs.id, excludePrvId) : undefined,
+      ),
+    )
+    .groupBy(prvItems.taskId);
+  const byId = new Map(tasks.map((t) => [t.id, t]));
+  return tasks.map((t) => {
+    const parent = t.parentId ? byId.get(t.parentId) : undefined;
+    return {
+      id: t.id,
+      title: parent ? `${parent.title} › ${t.title}` : t.title,
+      progress: t.progress,
+      claimedPercent: Number(claimed.find((c) => c.taskId === t.id)?.pct ?? 0),
+    };
+  });
+}
+
 export async function createPrv(db: Db, actor: SessionUser, input: CreatePrvInput) {
   const data = parse(createSchema, input);
   assertCan(actor, 'prv.create', { projectId: data.projectId });
@@ -336,6 +408,7 @@ export async function createPrv(db: Db, actor: SessionUser, input: CreatePrvInpu
       await checkPoClaim(tx, { ...data, poId: data.poId }, totals.total.plus(totals.vat));
     }
 
+    await checkTasksInProject(tx, data.projectId, data.items);
     const prvNumber = await nextDocNumber(tx, 'PRV');
     const [prv] = await tx
       .insert(prvs)
@@ -373,6 +446,7 @@ export async function createPrv(db: Db, actor: SessionUser, input: CreatePrvInpu
         unitPrice: it.unitPrice.toFixed(2),
         amount: totals.lineAmounts[i].toFixed(2),
         progressPercent: it.progressPercent.toFixed(2),
+        taskId: it.taskId,
       })),
     );
     await logActivity(tx, { entityType: 'PRV', entityId: prv.id, action: 'CREATE', userId: actor.id });
@@ -407,6 +481,7 @@ export async function updatePrv(db: Db, actor: SessionUser, id: string, input: C
     // A claim opened from a PO stays on that PO
     const poId = prv.poId ?? data.poId;
     if (poId) await checkPoClaim(tx, { ...data, poId }, totals.total.plus(totals.vat), prv.id);
+    await checkTasksInProject(tx, data.projectId, data.items);
 
     const [updated] = await tx
       .update(prvs)
@@ -444,6 +519,7 @@ export async function updatePrv(db: Db, actor: SessionUser, id: string, input: C
         unitPrice: it.unitPrice.toFixed(2),
         amount: totals.lineAmounts[i].toFixed(2),
         progressPercent: it.progressPercent.toFixed(2),
+        taskId: it.taskId,
       })),
     );
     await logActivity(tx, {
@@ -709,11 +785,24 @@ export async function getPrvById(db: Db, actor: SessionUser, id: string) {
       .orderBy(sql`${pvs.createdAt} desc nulls last`)
       .limit(1),
   ]);
+  const taskIds = [...new Set(items.map((i) => i.taskId).filter((x): x is string => !!x))];
+  const boardTasks = taskIds.length
+    ? await withClaimed(
+        db,
+        await db
+          .select({ id: projectTasks.id, title: projectTasks.title, parentId: projectTasks.parentId, progress: projectTasks.progress })
+          .from(projectTasks)
+          .where(inArray(projectTasks.id, taskIds)),
+        prv.id,
+      )
+    : [];
   const nameOf = (uid: string | null) => (uid ? (people.find((p) => p.id === uid)?.name ?? '-') : null);
   const isRequester = prv.requestedBy === actor.id;
   return {
     ...prv,
     items,
+    /** Board tasks the lines took their % from; claimedPercent counts other claims only */
+    boardTasks,
     project,
     vendor,
     po,

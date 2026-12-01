@@ -11,6 +11,7 @@ import { type PrvBankAccount, type PrvPayMethod } from '@/domain/prv';
 import { users } from './core';
 import { projects, vendors } from './master';
 import { pos } from './po';
+import { projectTasks } from './tasks';
 
 export type PrvCategory =
   | 'CONTRACTOR_PROGRESS'
@@ -79,5 +80,7 @@ export const prvItems = pgTable('prv_items', {
   unitPrice: numeric('unit_price', { precision: 14, scale: 2 }).notNull(),
   amount: numeric('amount', { precision: 14, scale: 2 }).notNull(),
   progressPercent: numeric('progress_percent', { precision: 5, scale: 2 }).default('100').notNull(),
+  /** The project-board task the % was taken from; the PM checks the claim against its progress */
+  taskId: uuid('task_id').references(() => projectTasks.id, { onDelete: 'set null' }),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });

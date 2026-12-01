@@ -116,6 +116,18 @@ export default async function PrvDetailPage({ params }: { params: Promise<{ id: 
                       จำนวน {Number(it.quantity).toLocaleString()} {it.unit}
                     </div>
                   )}
+                  {(() => {
+                    const t = it.taskId ? prv.boardTasks.find((x) => x.id === it.taskId) : undefined;
+                    if (!t) return null;
+                    // This claim plus the others on the task, against what the site reported on the board
+                    const total = t.claimedPercent + Number(it.progressPercent);
+                    const over = total > t.progress;
+                    return (
+                      <div className={`text-[11px] font-normal print:hidden ${over ? 'text-rose-600' : 'text-slate-500'}`}>
+                        บอร์ดงาน: {t.title} · คืบหน้า {t.progress}% · เบิกรวมใบนี้ {total}%{over ? ' (เกินผลงานในบอร์ด)' : ''}
+                      </div>
+                    );
+                  })()}
                 </td>
                 <td className="px-3.5 py-2 text-slate-700">{it.documentNo || '-'}</td>
                 <td className="px-3.5 py-2 font-mono text-slate-700">{it.poNumber || '-'}</td>

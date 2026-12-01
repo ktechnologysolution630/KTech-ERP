@@ -73,6 +73,7 @@ export default async function EditPrvPage({ params }: { params: Promise<{ id: st
           unit: it.unit,
           unitPrice: Number(it.unitPrice),
           progressPercent: Number(it.progressPercent),
+          taskId: it.taskId,
         })),
       }}
       po={
