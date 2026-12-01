@@ -7,6 +7,7 @@ import { type PayMethod } from '@/db/schema';
 import { DomainError } from '@/domain/errors';
 import { requireDecider, requireWriter } from '@/server/auth/current-user';
 import { addComment } from '@/server/services/attachments';
+import { requestGoodsPoPayment } from '@/server/services/po-pay-route';
 import '@/server/services/wht-cert';
 import {
   approvePv,
@@ -129,4 +130,15 @@ export async function addPvCommentAction(id: string, body: string) {
   const db = await getDb();
   await addComment(db, actor, { entityType: 'PV', entityId: id, body });
   revalidatePath(`/pv/${id}`);
+}
+
+/** Finance takes up a goods PO (or one of its installments) on the PV menu, then ticks it on a new PV */
+export async function payGoodsPoAction(poId: string, installmentId: string | null) {
+  const actor = await requireWriter();
+  const db = await getDb();
+  const { payableId, vendorId } = await requestGoodsPoPayment(db, actor, poId, installmentId);
+  revalidatePath('/pv');
+  revalidatePath('/payables');
+  revalidatePath(`/po/${poId}`);
+  redirect(`/pv/new?vendorId=${encodeURIComponent(vendorId)}&payableId=${encodeURIComponent(payableId)}`);
 }

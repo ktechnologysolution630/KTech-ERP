@@ -5,6 +5,7 @@ import {
   payables,
   poInstallments,
   pos,
+  prvs,
   vendors,
   type SessionUser,
 } from '@/db/schema';
@@ -228,12 +229,15 @@ export async function listOpenPayables(
       poNumber: pos.number,
       invoiceNo: invoices.invoiceNo,
       installmentName: poInstallments.name,
+      prvNumber: prvs.prvNumber,
+      prvWhtRate: prvs.whtRate,
     })
     .from(payables)
     .innerJoin(vendors, eq(vendors.id, payables.vendorId))
     .leftJoin(pos, eq(pos.id, payables.poId))
     .leftJoin(invoices, eq(invoices.id, payables.invoiceId))
     .leftJoin(poInstallments, eq(poInstallments.id, payables.installmentId))
+    .leftJoin(prvs, eq(prvs.id, payables.prvId))
     .where(and(...conditions))
     .orderBy(asc(payables.dueDate), asc(payables.createdAt));
 
@@ -244,5 +248,8 @@ export async function listOpenPayables(
     poNumber: r.poNumber ?? null,
     invoiceNo: r.invoiceNo ?? null,
     installmentName: r.installmentName ?? null,
+    prvNumber: r.prvNumber ?? null,
+    /** The rate the approved PRV asked for; the PV starts from it */
+    prvWhtRate: r.prvWhtRate === null ? null : Number(r.prvWhtRate),
   }));
 }

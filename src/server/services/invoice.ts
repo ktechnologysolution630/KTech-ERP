@@ -170,7 +170,29 @@ export async function createInvoice(
       })
       .returning();
 
+    // A goods PO finance already paid from the PV menu (ahead of the bill): the bill only adds what is
+    // still owed past that payment, so the same goods are never paid twice
+    let owed = gross;
     if (po.paymentType === 'CREDIT') {
+      const debts = await tx
+        .select({ sourceType: payables.sourceType, gross: payables.gross })
+        .from(payables)
+        .where(and(eq(payables.poId, po.id), ne(payables.status, 'CANCELLED'), inArray(payables.sourceType, ['PREPAID_REQUEST', 'CREDIT_INVOICE'])));
+      const paidAhead = sum(debts.filter((d) => d.sourceType === 'PREPAID_REQUEST').map((d) => D(d.gross)));
+      if (paidAhead.gt(0)) {
+        const creditSoFar = sum(debts.filter((d) => d.sourceType === 'CREDIT_INVOICE').map((d) => D(d.gross)));
+        const [billedBefore] = await tx
+          .select({ gross: sql<string>`coalesce(sum(${invoices.gross}), 0)` })
+          .from(invoices)
+          .where(and(eq(invoices.poId, po.id), eq(invoices.status, 'ACTIVE'), ne(invoices.id, created!.id)));
+        const due = round2(D(billedBefore?.gross ?? 0).plus(gross).minus(paidAhead).minus(creditSoFar));
+        owed = due.lt(0) ? D(0) : due.gt(gross) ? gross : due;
+      }
+    }
+    const owedVat = owed.eq(gross) ? vat : round2(vat.times(owed).div(gross));
+    const owedBeforeVat = round2(owed.minus(owedVat));
+
+    if (po.paymentType === 'CREDIT' && owed.gt(0)) {
       const [payable] = await tx
         .insert(payables)
         .values({
@@ -179,9 +201,9 @@ export async function createInvoice(
           projectId: po.projectId,
           vendorId: po.vendorId,
           invoiceId: created!.id,
-          beforeVat: beforeVat.toFixed(2),
-          vat: vat.toFixed(2),
-          gross: gross.toFixed(2),
+          beforeVat: owedBeforeVat.toFixed(2),
+          vat: owedVat.toFixed(2),
+          gross: owed.toFixed(2),
           dueDate: dueDate ?? input.invoiceDate,
           status: 'OPEN',
           requestedBy: actor.id,
@@ -192,7 +214,7 @@ export async function createInvoice(
       await tx.insert(invoicePayableMatches).values({
         invoiceId: created!.id,
         payableId: payable!.id,
-        gross: gross.toFixed(2),
+        gross: owed.toFixed(2),
       });
     }
 

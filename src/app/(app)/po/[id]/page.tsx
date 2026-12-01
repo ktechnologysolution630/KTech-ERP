@@ -15,6 +15,7 @@ import { type SerializedPoRevisionPayload } from '@/server/services/po';
 import { getCloseShortRequestsForPo } from '@/server/services/close-short';
 import { getPoSummary } from '@/server/services/invoice';
 import { listPrvsForPo } from '@/server/services/prv';
+import { isGoodsPo } from '@/server/services/po-pay-route';
 import { listPoReceipts } from '@/server/services/receipt';
 import { getSettings } from '@/server/services/settings';
 import { ActivityFeed } from '@/components/activity-feed';
@@ -79,7 +80,9 @@ export default async function PoDetailPage({
   const prvsForPo = await listPrvsForPo(db, id);
   // Payments asked for from a project PO go through a ใบขอเบิก (PRV): PM checks, the owner approves, then accounting pays by PV
   const poPayable = po.status === 'APPROVED' || po.status === 'ORDERED' || po.status === 'COMPLETED';
-  const viaPrv = Boolean(po.projectId);
+  // A PO from a ขอซื้อสินค้า PR skips the PRV: finance pays it straight on the PV menu
+  const goodsPo = await isGoodsPo(db, id);
+  const viaPrv = Boolean(po.projectId) && !goodsPo;
   const canOpenPrv = viaPrv && poPayable && can(actor, 'prv.create', { projectId: po.projectId! });
   const boqCheck = po.projectId ? await getPoBoqCheck(db, actor, id) : null;
   const signers = await poSigners(db, po);
@@ -378,6 +381,7 @@ export default async function PoDetailPage({
                     )}
                     {inst.status === 'PENDING' &&
                       !viaPrv &&
+                      !goodsPo &&
                       (po.status === 'APPROVED' || po.status === 'ORDERED') &&
                       can(actor, 'payable.request') && (
                         <form
@@ -534,6 +538,19 @@ export default async function PoDetailPage({
             </form>
           )}
 
+        {goodsPo && poPayable && !can(actor, 'pv.manage') && (
+          <span className="self-center text-xs text-slate-500">PO ค่าของ การเงินทำจ่ายที่เมนู PV ไม่ต้องเปิดใบขอเบิก (PRV)</span>
+        )}
+
+        {goodsPo && poPayable && can(actor, 'pv.manage') && (
+          <Link
+            href="/pv"
+            className="rounded-lg bg-amber-600 hover:bg-amber-700 text-white px-4 py-2 text-xs font-medium"
+          >
+            ทำจ่ายที่เมนู PV
+          </Link>
+        )}
+
         {canOpenPrv && (
           <Link
             href={`/prv/new?poId=${po.id}`}
@@ -545,6 +562,7 @@ export default async function PoDetailPage({
 
         {po.paymentType === 'PREPAID' &&
           !viaPrv &&
+                      !goodsPo &&
           (po.status === 'APPROVED' || po.status === 'ORDERED') &&
           can(actor, 'payable.request') && (
             <form

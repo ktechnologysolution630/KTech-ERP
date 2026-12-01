@@ -8,11 +8,24 @@ import { formatMoneyDisplay } from '@/domain/money';
 import { can } from '@/server/policy';
 import { BulkDeleteBar, BulkDeleteProvider, SelectAllBox, SelectBox } from '@/components/bulk-delete';
 import { deletePvsAction } from '@/app/(app)/accounting/delete-actions';
+import { returnOnRefusal } from '@/lib/action-outcome';
+import { ActionErrorBanner } from '@/components/action-error-banner';
+import { listGoodsPosToPay } from '@/server/services/po-pay-route';
+import { listOpenPayables } from '@/server/services/payable';
+import { payGoodsPoAction } from './actions';
 
-export default async function PvListPage() {
+export default async function PvListPage({ searchParams }: { searchParams: Promise<{ error?: string | string[] }> }) {
+  const sp = await searchParams;
   const actor = await requireUser();
   const db = await getDb();
-  const items = await listPvs(db, actor);
+  const canPay = can(actor, 'pv.manage');
+  const [items, goodsPos, openPayables] = await Promise.all([
+    listPvs(db, actor),
+    listGoodsPosToPay(db, actor),
+    canPay ? listOpenPayables(db, actor, {}) : Promise.resolve([]),
+  ]);
+  // Approved PRVs (ขอจ้างช่าง / ขอจ้างแจ้งค่าแรง ค่าของ) whose debt is waiting for a PV
+  const prvPayables = openPayables.filter((p) => p.prvId);
   // Owner and admin: a voucher not yet approved, or a cancelled one, can be removed for good
   const canDelete = can(actor, 'accounting.delete');
 
@@ -37,6 +50,98 @@ export default async function PvListPage() {
           </Link>
         </div>
       </div>
+
+      <ActionErrorBanner message={sp.error} clearHref="/pv" />
+
+      {canPay && (goodsPos.length > 0 || prvPayables.length > 0) && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-4 space-y-4">
+          <h2 className="text-sm font-semibold text-slate-900">รายการรอทำจ่าย</h2>
+          {goodsPos.length > 0 && (
+            <div className="space-y-2">
+              <h3 className="text-xs font-semibold text-slate-700">PO ค่าของ / อุปกรณ์ (จากใบขอซื้อสินค้า)</h3>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[640px] text-xs">
+                  <thead className="text-slate-500">
+                    <tr>
+                      <th className="px-3 py-2 text-left">PO</th>
+                      <th className="px-3 py-2 text-left">ผู้ขาย</th>
+                      <th className="px-3 py-2 text-left">โครงการ</th>
+                      <th className="px-3 py-2 text-left">รายการ</th>
+                      <th className="px-3 py-2 text-right">ยอดรวม VAT</th>
+                      <th className="px-3 py-2" />
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-amber-100">
+                    {goodsPos.map((g) => (
+                      <tr key={`${g.poId}-${g.installmentId ?? 'po'}`}>
+                        <td className="px-3 py-2 font-medium">
+                          <Link href={`/po/${g.poId}`} className="text-blue-600 hover:underline">{g.poNumber}</Link>
+                        </td>
+                        <td className="px-3 py-2">{g.vendorName}</td>
+                        <td className="px-3 py-2">{g.projectName ?? '-'}</td>
+                        <td className="px-3 py-2">{g.label}</td>
+                        <td className="px-3 py-2 text-right font-semibold">฿{formatMoneyDisplay(g.amount)}</td>
+                        <td className="px-3 py-2 text-right">
+                          <form
+                            action={async () => {
+                              'use server';
+                              await returnOnRefusal('/pv', () => payGoodsPoAction(g.poId, g.installmentId));
+                            }}
+                          >
+                            <button type="submit" className="rounded bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 text-[11px] font-medium">
+                              ทำจ่าย (PV)
+                            </button>
+                          </form>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+          {prvPayables.length > 0 && (
+            <div className="space-y-2">
+              <h3 className="text-xs font-semibold text-slate-700">ใบขอเบิก (PRV) อนุมัติแล้ว: ค่าจ้างช่าง / ค่าแรง</h3>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[640px] text-xs">
+                  <thead className="text-slate-500">
+                    <tr>
+                      <th className="px-3 py-2 text-left">PRV</th>
+                      <th className="px-3 py-2 text-left">ผู้รับเงิน</th>
+                      <th className="px-3 py-2 text-left">PO</th>
+                      <th className="px-3 py-2 text-right">หัก ณ ที่จ่ายที่ขอ</th>
+                      <th className="px-3 py-2 text-right">ยอดรวม VAT</th>
+                      <th className="px-3 py-2" />
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-amber-100">
+                    {prvPayables.map((p) => (
+                      <tr key={p.id}>
+                        <td className="px-3 py-2 font-medium">
+                          <Link href={`/prv/${p.prvId}`} className="text-blue-600 hover:underline">{p.prvNumber ?? p.note}</Link>
+                        </td>
+                        <td className="px-3 py-2">{p.vendorName}</td>
+                        <td className="px-3 py-2">{p.poNumber ?? '-'}</td>
+                        <td className="px-3 py-2 text-right">{p.prvWhtRate ?? 0}%</td>
+                        <td className="px-3 py-2 text-right font-semibold">฿{formatMoneyDisplay(p.gross)}</td>
+                        <td className="px-3 py-2 text-right">
+                          <Link
+                            href={`/pv/new?vendorId=${encodeURIComponent(p.vendorId)}&payableId=${encodeURIComponent(p.id)}`}
+                            className="rounded bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 text-[11px] font-medium"
+                          >
+                            ทำจ่าย (PV)
+                          </Link>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="rounded-xl border border-slate-200 bg-white overflow-x-auto">
         <table className="w-full text-sm">
