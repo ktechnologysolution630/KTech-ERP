@@ -36,7 +36,7 @@ import { approveCloseShort, rejectCloseShort } from './close-short';
 import { poPendingGross } from './inbox';
 import { approvePo, rejectPo, reviewPo } from './po';
 import { approvePr, prNeedsBoqReason, projectIdsWithPm, rejectPr } from './pr';
-import { pmChecksOwnClaim, prvNextStep, transitionPrv } from './prv';
+import { canActOnOwnClaim, prvNextStep, transitionPrv } from './prv';
 import { approvePv, rejectPv } from './pv';
 import { getSettings } from './settings';
 import { decideStockAdjust } from './stock';
@@ -223,7 +223,7 @@ export async function listPendingApprovals(db: Db, actor: SessionUser): Promise<
 
   for (const prv of prvRows) {
     const step = prvNextStep(prv);
-    if (prv.requestedBy === actor.id && !pmChecksOwnClaim(actor, prv, step)) continue;
+    if (prv.requestedBy === actor.id && !canActOnOwnClaim(actor, prv, step)) continue;
     if (!step) continue;
     const policy = step === 'verify' ? 'prv.verify' : step === 'review' ? 'prv.review' : 'prv.approve';
     if (!can(actor, policy, { projectId: prv.projectId })) continue;

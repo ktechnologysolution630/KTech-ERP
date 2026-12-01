@@ -208,6 +208,16 @@ describe('Stock & PRV Services', () => {
     expect(await transitionPrv(db, f.users.owner, prv.id, 'approve')).toBe('APPROVED');
   });
 
+  it('PRV opened by the owner: the owner may take every step on it and sees it in K Tec Approve', async () => {
+    const { listPendingApprovals } = await import('@/server/services/approvals');
+    const prv = await createPrv(db, f.users.owner, claim());
+    await transitionPrv(db, f.users.owner, prv.id, 'submit');
+    expect((await listPendingApprovals(db, f.users.owner)).find((a) => a.id === prv.id)?.type).toBe('PRV_VERIFY');
+    await transitionPrv(db, f.users.owner, prv.id, 'verify');
+    expect((await getPrvById(db, f.users.owner, prv.id))?.allowed).toMatchObject({ approve: true });
+    expect(await transitionPrv(db, f.users.owner, prv.id, 'approve')).toBe('APPROVED');
+  });
+
   it('the PM named on a project counts as on its team even when not added as a member', async () => {
     const { loadSessionUserById } = await import('@/server/auth/session');
     const { projects } = await import('@/db/schema');
