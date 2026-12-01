@@ -196,6 +196,25 @@ describe('Stock & PRV Services', () => {
     expect(payable.note).toContain(prv.prvNumber);
   });
 
+  it('PRV opened by the project PM: shows in their K Tec Approve and they can check it, the owner still approves', async () => {
+    const { listPendingApprovals } = await import('@/server/services/approvals');
+    const prv = await createPrv(db, f.users.pm, claim());
+    await transitionPrv(db, f.users.pm, prv.id, 'submit');
+    expect((await listPendingApprovals(db, f.users.pm)).find((a) => a.id === prv.id)?.type).toBe('PRV_VERIFY');
+    expect((await getPrvById(db, f.users.pm, prv.id))?.allowed).toMatchObject({ verify: true });
+    await transitionPrv(db, f.users.pm, prv.id, 'verify');
+    // The PM still cannot approve payment; the owner does
+    await expect(transitionPrv(db, f.users.pm, prv.id, 'approve')).rejects.toMatchObject({ code: 'SELF_APPROVAL' });
+    expect(await transitionPrv(db, f.users.owner, prv.id, 'approve')).toBe('APPROVED');
+  });
+
+  it('the PM named on a project counts as on its team even when not added as a member', async () => {
+    const { loadSessionUserById } = await import('@/server/auth/session');
+    const { projects } = await import('@/db/schema');
+    await db.update(projects).set({ pmUserId: f.users.pm.id }).where(eq(projects.id, f.projectB));
+    expect((await loadSessionUserById(db, f.users.pm.id))?.projectIds.sort()).toEqual([f.projectA, f.projectB].sort());
+  });
+
   describe('deleting a PRV', () => {
     const approved = async () => {
       const prv = await createPrv(db, f.users.foreman, claim());
