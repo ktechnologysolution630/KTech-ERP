@@ -428,10 +428,13 @@ export function prvNextStep(prv: { status: PrvStatus; poId: string | null }): 'v
   return null;
 }
 /**
- * The project's PM may check a claim they opened themselves (the PM step only); otherwise the claim
- * would wait for a PM check nobody else on the project can give. Purchasing and the owner still follow.
+ * Who may act on a claim they opened themselves: the project's PM for the PM check (otherwise it would
+ * wait for a check nobody else on the project can give), and the owner for any step (user's call,
+ * 2026-12-01). Everyone else needs another person.
  */
-export function pmChecksOwnClaim(actor: SessionUser, prv: { projectId: string }, step: ReturnType<typeof prvNextStep>): boolean {
+export function canActOnOwnClaim(actor: SessionUser, prv: { projectId: string }, step: ReturnType<typeof prvNextStep>): boolean {
+  if (!step) return false;
+  if (actor.roles.includes('OWNER')) return true;
   return step === 'verify' && actor.roles.includes('PM') && can(actor, 'prv.verify', { projectId: prv.projectId });
 }
 const STEP_POLICY = { verify: 'prv.verify', review: 'prv.review', approve: 'prv.approve' } as const;
@@ -459,7 +462,7 @@ export async function transitionPrv(db: Db, actor: SessionUser, id: string, acti
     if (action === 'submit') {
       if (prv.requestedBy !== actor.id) assertCan(actor, 'prv.create', { projectId: prv.projectId });
     } else {
-      if (prv.requestedBy === actor.id && !pmChecksOwnClaim(actor, prv, step)) throw new DomainError('SELF_APPROVAL', 'ตรวจ/อนุมัติใบขอเบิกของตนเองไม่ได้', 403);
+      if (prv.requestedBy === actor.id && !canActOnOwnClaim(actor, prv, step)) throw new DomainError('SELF_APPROVAL', 'ตรวจ/อนุมัติใบขอเบิกของตนเองไม่ได้', 403);
       // Whoever may take the next step may also send it back
       assertCan(actor, STEP_POLICY[step!], { projectId: prv.projectId });
     }
@@ -672,9 +675,9 @@ export async function getPrvById(db: Db, actor: SessionUser, id: string) {
       submit: (prv.status === 'DRAFT' || prv.status === 'REJECTED') && (isRequester || can(actor, 'prv.create', { projectId: prv.projectId })),
       // The same people, at the same stage, as sending it
       edit: (prv.status === 'DRAFT' || prv.status === 'REJECTED') && (isRequester || can(actor, 'prv.create', { projectId: prv.projectId })),
-      verify: prvNextStep(prv) === 'verify' && (!isRequester || pmChecksOwnClaim(actor, prv, 'verify')) && can(actor, 'prv.verify', { projectId: prv.projectId }),
-      review: prvNextStep(prv) === 'review' && !isRequester && can(actor, 'prv.review', { projectId: prv.projectId }),
-      approve: prvNextStep(prv) === 'approve' && !isRequester && can(actor, 'prv.approve', { projectId: prv.projectId }),
+      verify: prvNextStep(prv) === 'verify' && (!isRequester || canActOnOwnClaim(actor, prv, 'verify')) && can(actor, 'prv.verify', { projectId: prv.projectId }),
+      review: prvNextStep(prv) === 'review' && (!isRequester || canActOnOwnClaim(actor, prv, 'review')) && can(actor, 'prv.review', { projectId: prv.projectId }),
+      approve: prvNextStep(prv) === 'approve' && (!isRequester || canActOnOwnClaim(actor, prv, 'approve')) && can(actor, 'prv.approve', { projectId: prv.projectId }),
       // Older claims have no linked debt recorded; they keep the button as before
       pay: prv.status === 'APPROVED' && (!payment || payment.payableStatus === 'OPEN') && can(actor, 'pv.manage'),
     },
