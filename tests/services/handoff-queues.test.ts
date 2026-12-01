@@ -98,6 +98,12 @@ describe('work waits at the next department', () => {
     expect(pmQueue?.items[0]!.title).toContain('รอ PM ตรวจ');
   });
 
+  test('a hired-work deposit (PREPAID) waits for the site to claim as soon as the PO is approved', async () => {
+    const poId = await approvedPo({ paymentType: 'PREPAID' });
+    expect(await listClaimableReceivedPos(db, f.users.foreman)).toMatchObject([{ poId, paymentType: 'PREPAID', remaining: '10000.00' }]);
+    expect((await group(db, f.users.foreman, 'PO_TO_CLAIM'))?.items[0]?.title).toContain('จ่ายล่วงหน้า');
+  });
+
   test('a received credit PO outside a project waits for finance to record the vendor bill', async () => {
     const poId = await approvedPo({ projectId: null });
     expect(await group(db, f.users.finance, 'PO_TO_BILL')).toBeUndefined();

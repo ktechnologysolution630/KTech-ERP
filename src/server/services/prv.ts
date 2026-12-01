@@ -252,8 +252,8 @@ export async function listClaimableInstallments(db: Db, actor: SessionUser) {
 }
 
 /**
- * Hired-work POs paid in one go (not by installments) whose work the site has already received, with money
- * left to claim: the next step is the site's ขอเบิก (PRV), so they wait on the PRV page and in the inbox.
+ * Hired-work POs paid in one go (not by installments), with money left to claim: a deposit (PREPAID) as soon
+ * as the PO is approved, otherwise once the site has received the work: the next step is the site's ขอเบิก (PRV), so they wait on the PRV page and in the inbox.
  */
 export async function listClaimableReceivedPos(db: Db, actor: SessionUser) {
   const rows = await db
@@ -261,6 +261,7 @@ export async function listClaimableReceivedPos(db: Db, actor: SessionUser) {
       poId: pos.id,
       poNumber: pos.number,
       gross: pos.gross,
+      paymentType: pos.paymentType,
       projectId: pos.projectId,
       projectName: projects.name,
       vendorName: vendors.name,
@@ -272,7 +273,11 @@ export async function listClaimableReceivedPos(db: Db, actor: SessionUser) {
       and(
         inArray(pos.status, [...PAYABLE_PO_STATUSES]),
         ne(pos.paymentType, 'INSTALLMENT'),
-        sql`exists (select 1 from ${receipts} where ${receipts.poId} = ${pos.id} and ${receipts.status} = 'CONFIRMED')`,
+        // A deposit (PREPAID) is claimed before the work starts; otherwise once the site has received it
+        or(
+          eq(pos.paymentType, 'PREPAID'),
+          sql`exists (select 1 from ${receipts} where ${receipts.poId} = ${pos.id} and ${receipts.status} = 'CONFIRMED')`,
+        ),
       ),
     )
     .orderBy(pos.number);
