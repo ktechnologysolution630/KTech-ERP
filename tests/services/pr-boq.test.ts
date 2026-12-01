@@ -8,7 +8,7 @@ import { D } from '@/domain/money';
 import { getProjectBoqSheet, saveProjectMainBoq } from '@/server/services/boq';
 import { approvePr, cancelPr, closePr, createPr, getPr, latestBoqReason, rejectPr, submitPr, type PrLineInput } from '@/server/services/pr';
 import { listActivity } from '@/server/services/activity';
-import { listComments } from '@/server/services/attachments';
+import { addComment, listComments } from '@/server/services/attachments';
 import { approvePo, createPo, getPo, submitPo, reviewPo } from '@/server/services/po';
 import { listBoqQtyOptions } from '@/server/services/pr-boq';
 import { listPendingApprovals } from '@/server/services/approvals';
@@ -225,6 +225,28 @@ describe('PR over the BOQ quantity', () => {
     await approvePr(db, f.users.pm, within.id);
     expect((await getPr(db, f.users.pm, within.id)).status).toBe('APPROVED');
     expect(await listComments(db, 'PR', within.id)).toEqual([]);
+  });
+
+  test('the PM may give the BOQ reason in the comment box; only their own comment since sending counts', async () => {
+    const { db, f, steel } = await setup();
+    const over = await submittedPr(db, f, [steelLine(steel.id, 120)]);
+    // Someone else's comment is not the PM's reason
+    await addComment(db, f.users.foreman, { entityType: 'PR', entityId: over.id, body: 'ช่วยอนุมัติด่วน' });
+    await expect(approvePr(db, f.users.pm, over.id)).rejects.toMatchObject({ code: 'BOQ_REASON_REQUIRED' });
+
+    await addComment(db, f.users.pm, { entityType: 'PR', entityId: over.id, body: 'หน้างานจริงใช้มากกว่าแบบ' });
+    await approvePr(db, f.users.pm, over.id);
+    expect((await getPr(db, f.users.pm, over.id)).status).toBe('OWNER_REVIEW');
+    expect(latestBoqReason(await listActivity(db, 'PR', over.id))).toBe('หน้างานจริงใช้มากกว่าแบบ');
+    // The comment is the reason; nothing is copied into a second comment
+    expect((await listComments(db, 'PR', over.id)).map((c) => c.body).sort()).toEqual(['ช่วยอนุมัติด่วน', 'หน้างานจริงใช้มากกว่าแบบ'].sort());
+
+    // A comment from before it was sent back and sent again does not count
+    const again = await submittedPr(db, f, [steelLine(steel.id, 120)]);
+    await addComment(db, f.users.pm, { entityType: 'PR', entityId: again.id, body: 'แก้จำนวนก่อน' });
+    await rejectPr(db, f.users.pm, again.id, 'แก้จำนวน');
+    await submitPr(db, f.users.foreman, again.id);
+    await expect(approvePr(db, f.users.pm, again.id)).rejects.toMatchObject({ code: 'BOQ_REASON_REQUIRED' });
   });
 
   test('once the project has a BOQ, a PR is sent only when every goods line names its BOQ line', async () => {

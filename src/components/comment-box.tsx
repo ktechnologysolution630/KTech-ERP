@@ -4,9 +4,16 @@ import { useState, useTransition } from 'react';
 import { formatThaiDate } from '@/domain/thai';
 
 export function CommentBox({
+  id,
   comments,
   onAddComment,
+  requiredHint,
+  placeholder = 'พิมพ์ข้อความ...',
 }: {
+  id?: string;
+  /** Something must be typed here before the next step (e.g. a reason before approving) */
+  requiredHint?: string;
+  placeholder?: string;
   comments: {
     id: string;
     body: string;
@@ -21,8 +28,9 @@ export function CommentBox({
   const [error, setError] = useState<string | null>(null);
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-4">
+    <div id={id} className={`scroll-mt-20 rounded-xl border bg-white p-4 ${requiredHint ? 'border-orange-400 ring-2 ring-orange-200' : 'border-slate-200'}`}>
       <h3 className="text-sm font-semibold text-slate-900 mb-3">ความคิดเห็น</h3>
+      {requiredHint && <p className="mb-2 text-xs font-medium text-orange-700">{requiredHint}</p>}
       <div className="space-y-2 mb-3">
         {comments.length === 0 ? (
           <p className="text-xs text-slate-500">ยังไม่มีความคิดเห็น</p>
@@ -62,8 +70,8 @@ export function CommentBox({
           type="text"
           value={body}
           onChange={(e) => setBody(e.target.value)}
-          placeholder="พิมพ์ข้อความ..."
-          className="flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs focus:border-blue-600 focus:outline-none"
+          placeholder={placeholder}
+          className={`flex-1 rounded-lg border ${requiredHint ? 'border-orange-400' : 'border-slate-300'} px-3 py-1.5 text-xs focus:border-blue-600 focus:outline-none`}
         />
         <button
           type="submit"
