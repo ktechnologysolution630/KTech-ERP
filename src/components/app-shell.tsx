@@ -95,7 +95,7 @@ export function AppShell({ user, unreadCount = 0, companyName, companyNameEn, lo
     pathname.startsWith('/pr') || pathname.startsWith('/po') || pathname.startsWith('/receive'),
   );
   const [openLabor, setOpenLabor] = useState<boolean>(
-    pathname.startsWith('/labor-payments') || pathname.startsWith('/prv') || pathname.startsWith('/payables'),
+    pathname.startsWith('/labor-payments') || pathname.startsWith('/labor-po') || pathname.startsWith('/prv') || pathname.startsWith('/payables'),
   );
   const [openFinance, setOpenFinance] = useState<boolean>(
     isFinancePath(pathname),
@@ -633,7 +633,7 @@ export function AppShell({ user, unreadCount = 0, companyName, companyNameEn, lo
                   type="button"
                   onClick={() => setOpenLabor(!openLabor)}
                   className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg font-medium transition ${
-                    pathname.startsWith('/labor-payments') || pathname.startsWith('/prv') || pathname.startsWith('/payables')
+                    pathname.startsWith('/labor-payments') || pathname.startsWith('/labor-po') || pathname.startsWith('/prv') || pathname.startsWith('/payables')
                       ? 'bg-slate-100 text-slate-900 font-semibold'
                       : 'text-slate-700 hover:bg-slate-100'
                   }`}
@@ -710,6 +710,21 @@ export function AppShell({ user, unreadCount = 0, companyName, companyNameEn, lo
                     >
                       <Users className="w-3.5 h-3.5 shrink-0" />
                       <span>ผู้รับเหมาและทีมงาน</span>
+                    </Link>
+                    )}
+
+                    {canSee('LABOR_PRV') && (
+                    <Link
+                      href="/labor-po"
+                      prefetch={false}
+                      className={`flex items-center gap-2 px-2 py-1.5 rounded-md text-[11.5px] transition ${
+                        pathname.startsWith('/labor-po')
+                          ? 'bg-blue-50 text-brand font-semibold'
+                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                      }`}
+                    >
+                      <Package className="w-3.5 h-3.5 shrink-0" />
+                      <span>รับ PO ค่าแรงช่าง</span>
                     </Link>
                     )}
 

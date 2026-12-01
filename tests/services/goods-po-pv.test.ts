@@ -10,7 +10,7 @@ import { createReceipt } from '@/server/services/receipt';
 import { getPo } from '@/server/services/po';
 import { createPrv, getPrvPoPrefill, listClaimableInstallments } from '@/server/services/prv';
 import { listOpenPayables } from '@/server/services/payable';
-import { isGoodsPo, listGoodsPosToPay, requestGoodsPoPayment } from '@/server/services/po-pay-route';
+import { isGoodsPo, listGoodsPosToPay, listHiredWorkPos, requestGoodsPoPayment } from '@/server/services/po-pay-route';
 import { seedBasics, type SeededBasics } from '../helpers/fixtures';
 import { createTestDb } from '../helpers/test-db';
 import type { Db } from '@/db/client';
@@ -111,5 +111,24 @@ describe('goods PRs are paid on the PV menu; hired work goes through a PRV', () 
     expect(await getPrvPoPrefill(db, f.users.foreman, poId)).not.toBeNull();
     // Open payables carry the PRV's withholding rate (none yet here)
     expect((await listOpenPayables(db, f.users.finance)).filter((p) => p.prvId)).toEqual([]);
+  });
+  it('a hired-work PO shows on the site menu รับ PO ค่าแรงช่าง: receive the work, then claim what is left', async () => {
+    const goods = await approvedPr({ projectId: f.projectA, prType: 'GOODS', lines: [{ itemId: f.itemCement, description: 'ปูนซีเมนต์', unitName: 'ถุง', qty: D(100) }] });
+    await approvedPoFrom(goods.lines[0]!.id);
+    const pr = await approvedPr({
+      projectId: f.projectA,
+      prType: 'LABOR',
+      needBy: '2026-11-20',
+      lines: [{ description: 'ค่าแรงก่ออิฐ', unitName: 'ตร.ม.', category: 'งานสถาปัตยกรรม', qty: D(100), estUnitPrice: D(150), lineKind: 'LABOR' }],
+    });
+    const poId = await approvedPoFrom(pr.lines[0]!.id);
+    // Goods POs stay off; other projects' site staff see nothing
+    expect(await listHiredWorkPos(db, f.users.otherForeman)).toEqual([]);
+    expect(await listHiredWorkPos(db, f.users.foreman)).toEqual([
+      expect.objectContaining({ poId, remaining: '16050.00', claimed: '0.00', workLeft: true, canReceive: true, pendingInstallments: [] }),
+    ]);
+    const poLineId = (await getPo(db, f.users.buyer, poId)).lines[0]!.id;
+    await createReceipt(db, f.users.foreman, { poId, receivedAt: '2026-11-02', lines: [{ poLineId, qty: D(100) }] });
+    expect((await listHiredWorkPos(db, f.users.foreman))[0]).toMatchObject({ workLeft: false, canReceive: false, remaining: '16050.00' });
   });
 });

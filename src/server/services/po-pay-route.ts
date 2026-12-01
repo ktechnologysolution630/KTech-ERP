@@ -1,12 +1,12 @@
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, ne } from 'drizzle-orm';
 import { type Db } from '@/db/client';
-import { payables, poInstallments, poLines, pos, prLines, prs, projects, vendors, type SessionUser } from '@/db/schema';
+import { payables, poInstallments, poLines, pos, prLines, prs, prvs, projects, vendors, type SessionUser } from '@/db/schema';
 import { DomainError } from '@/domain/errors';
-import { allocate, D, round2, type Decimal } from '@/domain/money';
+import { allocate, D, Decimal, round2 } from '@/domain/money';
 import { bangkokDateString } from '@/domain/thai';
 import { assertCan, can } from '@/server/policy';
 import { logActivity } from './activity';
-import { lockPo } from './po';
+import { lockPo, receivedQtyByPoLine } from './po';
 import { poClaimedSoFar } from './prv';
 
 /** PO states finance may pay from: approved and not cancelled */
@@ -146,3 +146,70 @@ export async function requestGoodsPoPayment(db: Db, actor: SessionUser, poId: st
     return { payableId: created!.id, vendorId: po.vendorId };
   });
 }
+
+/**
+ * Which of these POs hire work: a line came from a ขอจ้างช่าง or ขอจ้างแจ้งค่าแรง ค่าของ PR. They are
+ * received as work done and paid through a PRV, so the site follows them on their own menu.
+ */
+export async function hiredWorkPoIds(db: Db, poIds: string[]): Promise<Set<string>> {
+  if (poIds.length === 0) return new Set();
+  const rows = await db
+    .selectDistinct({ poId: poLines.poId })
+    .from(poLines)
+    .innerJoin(prLines, eq(prLines.id, poLines.prLineId))
+    .innerJoin(prs, eq(prs.id, prLines.prId))
+    .where(and(inArray(poLines.poId, poIds), inArray(prs.prType, ['LABOR', 'GOODS_AND_LABOR'])));
+  return new Set(rows.map((r) => r.poId));
+}
+
+/**
+ * Hired-work POs of the projects the person may claim for, with what the site does next: receive the work,
+ * claim an installment, or claim what is left. Fully claimed POs drop off.
+ */
+export async function listHiredWorkPos(db: Db, actor: SessionUser) {
+  const approved = await db
+    .select({ po: pos, vendorName: vendors.name, projectCode: projects.code, projectName: projects.name })
+    .from(pos)
+    .innerJoin(vendors, eq(vendors.id, pos.vendorId))
+    .innerJoin(projects, eq(projects.id, pos.projectId))
+    .where(inArray(pos.status, [...PAYABLE_PO_STATUSES]))
+    .orderBy(pos.number);
+  const mine = approved.filter((r) => r.po.projectId && can(actor, 'prv.create', { projectId: r.po.projectId }));
+  const hired = await hiredWorkPoIds(db, mine.map((r) => r.po.id));
+  const out = [];
+  for (const r of mine) {
+    if (!hired.has(r.po.id)) continue;
+    const [lines, installments, claimed] = await Promise.all([
+      db.select({ id: poLines.id, qty: poLines.qty }).from(poLines).where(eq(poLines.poId, r.po.id)),
+      db.select().from(poInstallments).where(eq(poInstallments.poId, r.po.id)).orderBy(poInstallments.seq),
+      poClaimedSoFar(db, r.po.id),
+    ]);
+    const received = await receivedQtyByPoLine(db, r.po.id);
+    const workLeft = lines.some((l) => D(l.qty).gt(received.get(l.id) ?? D(0)));
+    const remaining = round2(D(r.po.gross).minus(claimed));
+    const claimedSeqs = new Set(
+      (await db.select({ seq: prvs.installmentNo }).from(prvs).where(and(eq(prvs.poId, r.po.id), ne(prvs.status, 'REJECTED')))).map((p) => p.seq),
+    );
+    const pendingInstallments = installments
+      .filter((i) => i.status === 'PENDING' && !claimedSeqs.has(i.seq))
+      .map((i) => ({ seq: i.seq, name: i.name, amount: D(i.amount).toFixed(2) }));
+    if (remaining.lte(1) && !workLeft) continue;
+    out.push({
+      poId: r.po.id,
+      poNumber: r.po.number,
+      projectId: r.po.projectId!,
+      projectCode: r.projectCode,
+      projectName: r.projectName,
+      vendorName: r.vendorName,
+      paymentType: r.po.paymentType,
+      gross: D(r.po.gross).toFixed(2),
+      claimed: claimed.toFixed(2),
+      remaining: Decimal.max(remaining, D(0)).toFixed(2),
+      workLeft,
+      canReceive: workLeft && r.po.status !== 'COMPLETED' && can(actor, 'receipt.create', { projectId: r.po.projectId }),
+      pendingInstallments,
+    });
+  }
+  return out;
+}
+export type HiredWorkPo = Awaited<ReturnType<typeof listHiredWorkPos>>[number];
