@@ -159,10 +159,16 @@ export async function getPrvPoPrefill(db: Db, actor: SessionUser, poId: string, 
   const po = row.po;
   if (!can(actor, 'prv.create', { projectId: po.projectId! })) return null;
 
-  const [lines, installments, claimed] = await Promise.all([
+  const [lines, installments, claimed, earlier] = await Promise.all([
     db.select().from(poLines).where(eq(poLines.poId, po.id)).orderBy(poLines.sort, poLines.createdAt),
     db.select().from(poInstallments).where(eq(poInstallments.poId, po.id)).orderBy(poInstallments.seq),
     poClaimedSoFar(db, po.id),
+    // The claims that used up the PO so far, so the person can find and fix one instead of guessing
+    db
+      .select({ id: prvs.id, prvNumber: prvs.prvNumber, status: prvs.status, total: prvs.totalAmount, vat: prvs.vatAmount })
+      .from(prvs)
+      .where(eq(prvs.poId, po.id))
+      .orderBy(prvs.createdAt),
   ]);
   const gross = D(po.gross);
   const remaining = Decimal.max(round2(gross.minus(claimed)), D(0));
@@ -213,6 +219,7 @@ export async function getPrvPoPrefill(db: Db, actor: SessionUser, poId: string, 
     whtRate: row.whtRate,
     installmentNo: inst?.seq ?? null,
     items,
+    earlierClaims: earlier.map((e) => ({ id: e.id, prvNumber: e.prvNumber, status: e.status, gross: round2(D(e.total).plus(e.vat)).toFixed(2) })),
   };
 }
 export type PrvPoPrefill = NonNullable<Awaited<ReturnType<typeof getPrvPoPrefill>>>;

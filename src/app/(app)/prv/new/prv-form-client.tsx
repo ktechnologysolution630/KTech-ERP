@@ -49,6 +49,16 @@ export interface PrvFormExisting {
   poId: string | null;
 }
 
+const PRV_STATUS_TH: Record<string, string> = {
+  DRAFT: 'ร่าง',
+  SUBMITTED: 'รอ PM ตรวจ',
+  PM_VERIFIED: 'PM ตรวจแล้ว',
+  PURCHASING_REVIEWED: 'จัดซื้อตรวจแล้ว',
+  APPROVED: 'อนุมัติแล้ว',
+  PV_CREATED: 'ออก PV แล้ว',
+  REJECTED: 'ถูกตีกลับ',
+};
+
 /** The PO a claim is opened from: it fixes the project and payee and shows how much is left to claim */
 export interface PrvFormPo {
   poId: string;
@@ -56,6 +66,8 @@ export interface PrvFormPo {
   gross: string;
   claimed: string;
   remaining: string;
+  /** Claims already raised on the PO (any stage); shown so one using up the PO can be found */
+  earlierClaims?: { id: string; prvNumber: string; status: string; gross: string }[];
 }
 
 /** What a new claim from a PO starts with */
@@ -187,6 +199,21 @@ export function PrvFormClient({
                 <span>ยอด PO ฿{baht(Number(po.gross))}</span>
                 <span>ขอเบิกไปแล้ว ฿{baht(Number(po.claimed))}</span>
                 <span className="font-semibold">คงเหลือเบิกได้ ฿{baht(Number(po.remaining))} (รวม VAT)</span>
+                {!!po.earlierClaims?.length && (
+                  <span className="basis-full text-[11px] text-blue-800">
+                    ใบขอเบิกที่เปิดจาก PO นี้แล้ว:{' '}
+                    {po.earlierClaims.map((c, i) => (
+                      <span key={c.id}>
+                        {i > 0 && ' · '}
+                        <a href={`/prv/${c.id}`} target="_blank" rel="noreferrer" className="font-mono font-semibold underline">
+                          {c.prvNumber}
+                        </a>{' '}
+                        ({PRV_STATUS_TH[c.status] ?? c.status} ฿{baht(Number(c.gross))})
+                      </span>
+                    ))}
+                    {Number(po.remaining) <= 0 && ' ถ้าจะเปลี่ยนยอด ให้แก้หรือลบใบเดิมที่ยังเป็นร่างหรือถูกตีกลับ'}
+                  </span>
+                )}
               </div>
             )}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
