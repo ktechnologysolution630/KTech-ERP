@@ -17,13 +17,14 @@ import {
 } from '@/db/schema';
 import { computeDocTotals, D, type Decimal } from '@/domain/money';
 import { formatThaiDate } from '@/domain/thai';
+import { PO_APPROVER_ROLES, poApprovalWaitsOn } from '@/domain/po-approval';
 import { can } from '@/server/policy';
+import { usersWithRole } from './notifications';
 import { type SerializedPoRevisionPayload } from './po';
 import { orderedQtyByPrLine, projectIdsWithPm } from './pr';
 import { listGoodsPosToPay } from './po-pay-route';
 import { canActOnOwnClaim, listClaimableInstallments, listClaimableReceivedPos, prvNextStep } from './prv';
 import { listReceivablePos } from './receipt';
-import { getSettings } from './settings';
 
 export type InboxKey =
   | 'PR_TO_APPROVE'
@@ -82,8 +83,8 @@ export function poPendingGross(po: typeof pos.$inferSelect): Decimal | null {
 export async function getInbox(db: Db, actor: SessionUser): Promise<InboxGroup[]> {
   const groups: InboxGroup[] = [];
   // Names only, read side by side with what the first groups need
-  const [settings, allProjects, allVendors, pendingPrs, allPos] = await Promise.all([
-    getSettings(db),
+  const [poApprovers, allProjects, allVendors, pendingPrs, allPos] = await Promise.all([
+    usersWithRole(db, [...PO_APPROVER_ROLES]),
     db.select({ id: projects.id, name: projects.name }).from(projects),
     db.select({ id: vendors.id, name: vendors.name }).from(vendors),
     db
@@ -104,7 +105,6 @@ export async function getInbox(db: Db, actor: SessionUser): Promise<InboxGroup[]
       )
       .orderBy(desc(pos.createdAt)),
   ]);
-  const poLimit = D(settings.poApprovalLimit);
   const projMap = new Map(allProjects.map((p) => [p.id, p]));
   const vendorMap = new Map(allVendors.map((v) => [v.id, v]));
 
@@ -195,11 +195,7 @@ export async function getInbox(db: Db, actor: SessionUser): Promise<InboxGroup[]
     const gross = poPendingGross(po);
     if (!gross) return false;
 
-    return can(actor, 'po.approve', {
-      gross,
-      poApprovalLimit: poLimit,
-      createdBy: po.createdBy,
-    });
+    return poApprovalWaitsOn(actor, po.createdBy, poApprovers, can(actor, 'po.approve', { createdBy: po.createdBy }));
   });
 
   if (poToApprove.length > 0) {

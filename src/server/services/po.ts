@@ -31,7 +31,7 @@ import {
   type Decimal,
   type VatMode,
 } from '@/domain/money';
-import { requiredPoApprover } from '@/domain/po-approval';
+import { PO_APPROVER_ROLES, poFallsToOwner } from '@/domain/po-approval';
 import { normaliseSchedule, type CreditBasis, type PayMethod } from '@/domain/payment-terms';
 import { assertCan, isSiteScopedOnly } from '@/server/policy';
 import { logActivity } from './activity';
@@ -41,7 +41,6 @@ import { notify, usersWithRole } from './notifications';
 import { nextDocNumber } from './numbering';
 import { listPoPriceIncreases } from './price-history';
 import { orderedQtyByPrLine, registerOrderedQtyResolver } from './pr';
-import { getSettings } from './settings';
 
 export interface PoLineInput {
   id?: string;
@@ -697,12 +696,10 @@ export async function submitPo(db: Db, actor: SessionUser, id: string): Promise<
   assertCan(actor, 'po.manage');
   await db.transaction(async (tx) => {
     const po = await lockPo(tx, id);
-    const s = await getSettings(tx);
-    const limit = D(s.poApprovalLimit);
 
     if (po.pendingRevision) {
       const payload = po.pendingRevision as SerializedPoRevisionPayload;
-      const { totals } = await validateAndComputePo(
+      await validateAndComputePo(
         tx,
         {
           ...payload,
@@ -717,11 +714,7 @@ export async function submitPo(db: Db, actor: SessionUser, id: string): Promise<
         .set({ pendingRevision: payload, updatedAt: new Date() })
         .where(eq(pos.id, id));
 
-      const roleNeeded = requiredPoApprover(totals.gross, limit);
-      const approvers = await usersWithRole(
-        tx,
-        roleNeeded === 'PURCHASING_HEAD' ? ['PURCHASING_HEAD', 'GENERAL_MANAGER', 'OWNER'] : ['OWNER'],
-      );
+      const approvers = await poApproversFor(tx, po.createdBy);
       const dearer = await listPoPriceIncreases(tx, { id, vatMode: payload.vatMode, createdAt: po.createdAt, lines: payload.lines });
       await notify(tx, approvers, {
         title: `PO ${po.number} (แก้ไขครั้งที่ ${po.currentRevision}) รออนุมัติ${dearerNote(dearer.length)}`,
@@ -759,7 +752,7 @@ export async function submitPo(db: Db, actor: SessionUser, id: string): Promise<
       .where(eq(pos.id, id));
 
     if (sentByHead) {
-      await notifyPoApprovers(tx, po, limit);
+      await notifyPoApprovers(tx, po);
     } else {
       // The head is warned of dearer lines too, as the approver will be
       const dearer = await dearerLinesOf(tx, po);
@@ -786,12 +779,18 @@ export async function submitPo(db: Db, actor: SessionUser, id: string): Promise<
 }
 
 /** Tells whoever may approve the PO at its amount that it waits, flagging lines dearer than last time */
-async function notifyPoApprovers(tx: Db, po: typeof pos.$inferSelect, limit: Decimal) {
-  const roleNeeded = requiredPoApprover(D(po.gross), limit);
-  const approvers = await usersWithRole(
-    tx,
-    roleNeeded === 'PURCHASING_HEAD' ? ['PURCHASING_HEAD', 'GENERAL_MANAGER', 'OWNER'] : ['OWNER'],
-  );
+/**
+ * Who is told a PO waits for approval: the purchasing heads and GMs other than its creator. The owner
+ * only when none is left to approve it.
+ */
+async function poApproversFor(tx: Db, createdBy: string): Promise<string[]> {
+  const approvers = await usersWithRole(tx, [...PO_APPROVER_ROLES]);
+  if (!poFallsToOwner(createdBy, approvers)) return approvers.filter((uid) => uid !== createdBy);
+  return usersWithRole(tx, ['OWNER']);
+}
+
+async function notifyPoApprovers(tx: Db, po: typeof pos.$inferSelect) {
+  const approvers = await poApproversFor(tx, po.createdBy);
   // The approver is told up front when something costs more than the last time it was bought
   const dearer = await dearerLinesOf(tx, po);
   await notify(tx, approvers, {
@@ -825,14 +824,13 @@ export async function reviewPo(db: Db, actor: SessionUser, id: string): Promise<
       throw new DomainError('INVALID_STATE', 'ใบสั่งซื้อนี้ไม่ได้รอหัวหน้าจัดซื้อตรวจสอบ', 409);
     }
     assertCan(actor, 'po.review', { createdBy: po.createdBy });
-    const s = await getSettings(tx);
 
     await tx
       .update(pos)
       .set({ status: 'PENDING_APPROVAL', reviewedBy: actor.id, reviewedAt: new Date(), updatedAt: new Date() })
       .where(eq(pos.id, id));
     await logActivity(tx, { entityType: 'PO', entityId: id, action: 'review', userId: actor.id });
-    await notifyPoApprovers(tx, po, D(s.poApprovalLimit));
+    await notifyPoApprovers(tx, po);
   });
 }
 
@@ -844,8 +842,6 @@ async function boqLineIdsOfPo(tx: Db, poId: string): Promise<(string | null)[]> 
 export async function approvePo(db: Db, actor: SessionUser, id: string): Promise<void> {
   await db.transaction(async (tx) => {
     const po = await lockPo(tx, id);
-    const s = await getSettings(tx);
-    const limit = D(s.poApprovalLimit);
 
     if (po.pendingRevision) {
       const payload = po.pendingRevision as SerializedPoRevisionPayload;
@@ -859,11 +855,7 @@ export async function approvePo(db: Db, actor: SessionUser, id: string): Promise
         id,
       );
 
-      assertCan(actor, 'po.approve', {
-        gross: totals.gross,
-        poApprovalLimit: limit,
-        createdBy: po.createdBy,
-      });
+      assertCan(actor, 'po.approve', { createdBy: po.createdBy });
       await assertOverrunApproved(
         tx,
         po,
@@ -1010,11 +1002,7 @@ export async function approvePo(db: Db, actor: SessionUser, id: string): Promise
       throw new DomainError('INVALID_STATE', 'ใบสั่งซื้อไม่ได้อยู่ในสถานะรออนุมัติ', 409);
     }
 
-    assertCan(actor, 'po.approve', {
-      gross: D(po.gross),
-      poApprovalLimit: limit,
-      createdBy: po.createdBy,
-    });
+    assertCan(actor, 'po.approve', { createdBy: po.createdBy });
     await assertOverrunApproved(
       tx,
       po,
@@ -1064,12 +1052,10 @@ export async function rejectPo(
 
   await db.transaction(async (tx) => {
     const po = await lockPo(tx, id);
-    const s = await getSettings(tx);
-    const limit = D(s.poApprovalLimit);
 
     if (po.pendingRevision) {
       const payload = po.pendingRevision as SerializedPoRevisionPayload;
-      const { totals } = await validateAndComputePo(
+      await validateAndComputePo(
         tx,
         {
           ...payload,
@@ -1078,11 +1064,7 @@ export async function rejectPo(
         },
         id,
       );
-      assertCan(actor, 'po.approve', {
-        gross: totals.gross,
-        poApprovalLimit: limit,
-        createdBy: po.createdBy,
-      });
+      assertCan(actor, 'po.approve', { createdBy: po.createdBy });
 
       await tx
         .update(pos)
@@ -1112,11 +1094,7 @@ export async function rejectPo(
       // The purchasing head sends it back before it reaches the owner
       assertCan(actor, 'po.review', { createdBy: po.createdBy });
     } else {
-      assertCan(actor, 'po.approve', {
-        gross: D(po.gross),
-        poApprovalLimit: limit,
-        createdBy: po.createdBy,
-      });
+      assertCan(actor, 'po.approve', { createdBy: po.createdBy });
     }
 
     await tx

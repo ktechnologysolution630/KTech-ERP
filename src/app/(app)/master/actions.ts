@@ -181,7 +181,6 @@ export async function saveSettingsAction(formData: FormData) {
     companyAddress: String(formData.get('companyAddress') || ''),
     companyTaxId: String(formData.get('companyTaxId') || ''),
     companyBranch: String(formData.get('companyBranch') || '00000'),
-    poApprovalLimit: String(formData.get('poApprovalLimit') || '50000.00'),
   });
   revalidatePath('/settings');
 }

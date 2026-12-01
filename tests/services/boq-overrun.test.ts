@@ -111,7 +111,8 @@ describe('over-BOQ approval (AP)', () => {
 
     await expect(decideBoqOverrun(db, f.users.buyerHead, ap.id, true, '')).rejects.toMatchObject({ status: 403 });
     await decideBoqOverrun(db, f.users.owner, ap.id, true, '');
-    await approvePo(db, f.users.owner, po2.id);
+    // With the owner's AP, the purchasing head approves the PO itself
+    await approvePo(db, f.users.buyerHead, po2.id);
     expect((await getPo(db, f.users.owner, po2.id)).status).toBe('APPROVED');
   });
 
@@ -281,19 +282,16 @@ describe('owner approval when a PO goes over its BOQ category (หมวด) bud
     return { db, f, pileLine: saved.boq!.lines[1], steelLine: saved.boq!.lines[2] };
   }
 
-  async function approveWithAp(db: Awaited<ReturnType<typeof setup>>['db'], f: Awaited<ReturnType<typeof setup>>['f'], poId: string) {
-    const ap = await requestBoqOverrun(db, f.users.buyer, poId, 'จำเป็นตามหน้างาน');
-    await decideBoqOverrun(db, f.users.owner, ap.id, true, '');
-    await approvePo(db, f.users.owner, poId);
-  }
-
   test('each line within budget but the category over: the owner must approve an AP first', async () => {
     const { db, f, pileLine, steelLine } = await setupTwoLines();
-    // Category budget 200,000 + 50,000 = 250,000. Steel: 60,000 against 50,000 (line over, AP approved)
+    // Category budget 200,000 + 50,000 = 250,000. Steel: 60,000 against 50,000. The line is over but the
+    // category is not, so no AP: the purchasing head approves it without the owner
     const po1 = await createPo(db, f.users.buyer, poInput(f.projectA, f.vendorCo, steelLine.id!, 3));
     await submitPo(db, f.users.buyer, po1.id);
     await reviewPo(db, f.users.buyerHead, po1.id);
-    await approveWithAp(db, f, po1.id);
+    expect(await getPoBoqCheck(db, f.users.buyer, po1.id)).toMatchObject({ overAmount: 10_000, categoryOverAmount: 0, covered: true, canRequest: false });
+    await expect(requestBoqOverrun(db, f.users.buyer, po1.id, 'x')).rejects.toMatchObject({ code: 'NO_OVERRUN' });
+    await approvePo(db, f.users.buyerHead, po1.id);
 
     // Piles: 200,000 is exactly its line budget, but the category ends up at 260,000
     const po2 = await createPo(db, f.users.buyer, poInput(f.projectA, f.vendorCo, pileLine.id!, 10));
@@ -312,7 +310,8 @@ describe('owner approval when a PO goes over its BOQ category (หมวด) bud
     // Only the owner decides
     await expect(decideBoqOverrun(db, f.users.buyerHead, ap.id, true, '')).rejects.toMatchObject({ status: 403 });
     await decideBoqOverrun(db, f.users.owner, ap.id, true, '');
-    await approvePo(db, f.users.owner, po2.id);
+    // With the owner's AP, the purchasing head approves the PO itself
+    await approvePo(db, f.users.buyerHead, po2.id);
     expect((await getPo(db, f.users.owner, po2.id)).status).toBe('APPROVED');
   });
 

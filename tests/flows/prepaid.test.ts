@@ -10,7 +10,7 @@ import { createTestDb } from '../helpers/test-db';
 import { seedBasics } from '../helpers/fixtures';
 
 describe('e2e flow: prepaid PO', () => {
-  test('office prepaid PO >= limit -> owner approves -> requestPrepaid -> PV paid -> paidNotReceived:true -> receive all -> tax invoice matched -> COMPLETED', async () => {
+  test('office prepaid PO 53,500 -> purchasing head approves -> requestPrepaid -> PV paid -> paidNotReceived:true -> receive all -> tax invoice matched -> COMPLETED', async () => {
     const db = await createTestDb();
     const f = await seedBasics(db);
 
@@ -26,7 +26,7 @@ describe('e2e flow: prepaid PO', () => {
           description: 'คอมพิวเตอร์สำนักงาน',
           unitName: 'เครื่อง',
           qty: D(2),
-          unitPrice: D(26750), // gross 53,500 >= 50,000 limit
+          unitPrice: D(26750), // gross 53,500
           discount: D(0),
         },
       ],
@@ -34,11 +34,8 @@ describe('e2e flow: prepaid PO', () => {
     await submitPo(db, f.users.buyer, po.id);
     await reviewPo(db, f.users.buyerHead, po.id);
 
-    // buyerHead cannot approve >= 50,000
-    await expect(approvePo(db, f.users.buyerHead, po.id)).rejects.toMatchObject({
-      status: 403,
-    });
-    await approvePo(db, f.users.owner, po.id);
+    // No amount limit: the purchasing head approves an office PO of 53,500 without the owner
+    await approvePo(db, f.users.buyerHead, po.id);
 
     const payableId = await requestPrepaid(db, f.users.buyer, po.id);
     const pv = await createPv(db, f.users.finance, {
