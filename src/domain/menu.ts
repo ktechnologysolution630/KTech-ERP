@@ -185,6 +185,8 @@ const PATHS: [string, MenuKey[]][] = [
   ['/labor-payments', ['LABOR_PAY', 'LABOR_RECEIVE', 'LABOR_REPORT']],
   ['/labor-payments/contractors', ['LABOR_CONTRACTORS']],
   ['/prv', ['LABOR_PRV']],
+  // PO ค่าแรงช่าง goes with the PRV menu: whoever claims payment receives the work first
+  ['/labor-po', ['LABOR_PRV']],
   ['/payables', ['LABOR_PAYABLES']],
   ['/ar', AR_KEYS],
   ['/ar/customers', ['FIN_CUSTOMERS']],

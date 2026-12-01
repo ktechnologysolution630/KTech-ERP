@@ -2,6 +2,7 @@ import { getDb } from '@/db/client';
 import { requireUser } from '@/server/auth/current-user';
 import { listReceivablePos } from '@/server/services/receipt';
 import { listPos } from '@/server/services/po';
+import { hiredWorkPoIds } from '@/server/services/po-pay-route';
 import { ReceiveListClient, type ProjectReceiveGroup } from './receive-list-client';
 
 export default async function ReceiveListPage() {
@@ -9,10 +10,14 @@ export default async function ReceiveListPage() {
   const db = await getDb();
 
   // Load receivable POs and all POs to calculate Waiting, Partially, Received counts
-  const [receivablePos, allPos] = await Promise.all([
+  const [receivableAll, allPos] = await Promise.all([
     listReceivablePos(db, actor),
     listPos(db, actor, {}),
   ]);
+
+  // Hired work is received on its own menu (ค่าแรง / งวดงาน › รับ PO ค่าแรงช่าง); this page is for goods
+  const hired = await hiredWorkPoIds(db, receivableAll.map((p) => p.id));
+  const receivablePos = receivableAll.filter((p) => !hired.has(p.id));
 
   // Group receivable POs by project
   const projectMap = new Map<string, ProjectReceiveGroup>();

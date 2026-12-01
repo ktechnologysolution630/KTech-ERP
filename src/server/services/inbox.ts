@@ -269,7 +269,7 @@ export async function getInbox(db: Db, actor: SessionUser): Promise<InboxGroup[]
     ...receivedToClaim.map((p) => ({
       id: p.poId,
       number: p.poNumber,
-      title: `${p.vendorName} · รับงานแล้ว${p.projectName ? ` (${p.projectName})` : ''}`,
+      title: `${p.vendorName} · ${p.paymentType === 'PREPAID' ? 'จ่ายล่วงหน้า' : 'รับงานแล้ว'}${p.projectName ? ` (${p.projectName})` : ''}`,
       href: `/prv/new?poId=${p.poId}`,
       amount: p.remaining,
       date: '',

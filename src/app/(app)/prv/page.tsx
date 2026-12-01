@@ -111,7 +111,7 @@ export default async function PrvListPage() {
                     <td className="px-3.5 py-2.5 text-slate-600">{p.projectName}</td>
                     <td className="px-3.5 py-2.5 font-mono text-slate-700">{p.poNumber}</td>
                     <td className="px-3.5 py-2.5 font-medium text-slate-900">{p.vendorName}</td>
-                    <td className="px-3.5 py-2.5 text-slate-700">รับงานแล้ว ยอดคงเหลือตาม PO</td>
+                    <td className="px-3.5 py-2.5 text-slate-700">{p.paymentType === 'PREPAID' ? 'จ่ายล่วงหน้าตาม PO' : 'รับงานแล้ว ยอดคงเหลือตาม PO'}</td>
                     <td className="px-3.5 py-2.5 text-right font-semibold text-slate-900">
                       ฿{Number(p.remaining).toLocaleString('th-TH', { minimumFractionDigits: 2 })}
                     </td>
