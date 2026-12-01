@@ -61,3 +61,11 @@ export type PrvBankAccount = (typeof PRV_BANK_ACCOUNTS)[number];
 
 /** Categories that can be raised now; PO-related payments are handled by the PO flow. */
 export const PRV_NEW_CATEGORIES = ['CONTRACTOR_PROGRESS', 'EXPENSE', 'PETTY_CASH'] as const;
+
+/** Who a claim is waiting for now, in words; null once nobody needs to check it */
+export function prvWaitingFor(prv: { status: string; poId: string | null }): string | null {
+  if (prv.status === 'SUBMITTED') return 'รอ PM ตรวจ';
+  if (prv.status === 'PM_VERIFIED') return prv.poId ? 'รอจัดซื้อตรวจกับ PO' : 'รอเจ้าของอนุมัติ';
+  if (prv.status === 'PURCHASING_REVIEWED') return 'รอเจ้าของอนุมัติ';
+  return null;
+}

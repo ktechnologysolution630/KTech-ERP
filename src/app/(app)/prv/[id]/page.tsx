@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
 import { getDb } from '@/db/client';
 import { bahtText, D } from '@/domain/money';
-import { PRV_BANK_ACCOUNTS, PRV_CATEGORY_LABELS, PRV_PAY_METHOD_LABELS, PRV_PAY_METHODS } from '@/domain/prv';
+import { PRV_BANK_ACCOUNTS, PRV_CATEGORY_LABELS, PRV_PAY_METHOD_LABELS, PRV_PAY_METHODS, prvWaitingFor } from '@/domain/prv';
 import { requireUser } from '@/server/auth/current-user';
 import { prvSigners } from '@/server/services/doc-signers';
 import { getPrvById } from '@/server/services/prv';
@@ -19,6 +19,9 @@ export default async function PrvDetailPage({ params }: { params: Promise<{ id: 
   const db = await getDb();
   const [prv, settings, forms] = await Promise.all([getPrvById(db, actor, id), getSettings(db), getFormTemplates(db)]);
   if (!prv) notFound();
+  const waiting = prvWaitingFor(prv);
+  // The person who opened a claim cannot take its next check; say who will instead of showing nothing
+  const ownClaimWaiting = prv.requestedBy === actor.id && !prv.allowed.verify && !prv.allowed.review && !prv.allowed.approve;
   const [requesterSign, verifierSign, approverSign] = await prvSigners(db, prv);
   const text = forms.texts.PRV;
   const [requesterLabel, verifierLabel, approverLabel] = text.signatureLabels;
@@ -216,7 +219,7 @@ export default async function PrvDetailPage({ params }: { params: Promise<{ id: 
           <span className="text-slate-500 font-medium">{approverLabel}</span>
           {sign(approverSign)}
           <div className="h-10 flex items-center justify-center font-bold text-emerald-700">
-            {prv.approvedByName || '(รอเจ้าของอนุมัติ)'}
+            {prv.approvedByName || `(${prvWaitingFor(prv) ?? 'รอเจ้าของอนุมัติ'})`}
           </div>
           <div className="text-[10px] text-slate-400">
             {prv.approvedAt ? new Date(prv.approvedAt).toLocaleDateString('th-TH') : 'วันที่: -'}
@@ -241,6 +244,12 @@ export default async function PrvDetailPage({ params }: { params: Promise<{ id: 
 
         <PrvActions id={prv.id} vendorId={prv.vendorId} allowed={prv.allowed} payment={prv.payment} onPo={!!prv.poId} />
       </div>
+
+      {waiting && ownClaimWaiting && (
+        <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 print:hidden">
+          ใบนี้ {waiting} คุณเป็นผู้เปิดใบนี้ จึงกดขั้นนี้เองไม่ได้ ต้องให้{waiting.includes('จัดซื้อ') ? 'ฝ่ายจัดซื้อ' : 'เจ้าของ'}คนอื่นเป็นผู้กด ใบจะขึ้นใน K Tec Approve ของคนนั้น
+        </p>
+      )}
 
       {sheet}
       {/* Printing gives the certificate alone, without the app around it */}
