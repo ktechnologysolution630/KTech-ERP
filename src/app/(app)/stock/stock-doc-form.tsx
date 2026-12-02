@@ -16,6 +16,8 @@ export interface StockDocOptions {
   /** Saved documents for the history list */
   docs: StockDocRow[];
   boqTree: BoqPickCategory[];
+  /** Item register (ทะเบียนสินค้า): codes a receipt can use even before the item is in stock */
+  register: { code: string; name: string; unit: string; category: string }[];
   meName: string;
   today: string;
 }
@@ -98,6 +100,8 @@ interface Line {
   discount: string;
   extraCost: string;
   note: string;
+  /** Category for a new stock item taken from the item register */
+  category?: string;
 }
 const emptyLine = (): Line => ({ stockItemId: '', sku: '', name: '', unit: '', quantity: '1', unitPrice: '', discount: '', extraCost: '', note: '' });
 const n = (v: string) => {
@@ -126,6 +130,15 @@ export function StockDocDialog({
   const projectsOnly = data.locations.filter((l) => l.projectId !== null);
   const itemBySku = useMemo(() => new Map(data.items.map((i) => [i.sku.toLowerCase(), i])), [data.items]);
   const itemById = useMemo(() => new Map(data.items.map((i) => [i.id, i])), [data.items]);
+  const registerByCode = useMemo(() => new Map(options.register.map((r) => [r.code.toLowerCase(), r])), [options.register]);
+  /** SKU choices: items in stock, then register codes not in stock yet (they become stock items on save) */
+  const skuOptions = useMemo(
+    () => [
+      ...data.items.map((it) => ({ id: it.id, sku: it.sku, name: it.name, unit: it.unit })),
+      ...options.register.filter((r) => !itemBySku.has(r.code.toLowerCase())).map((r) => ({ id: `reg:${r.code}`, sku: r.code, name: r.name, unit: r.unit, tag: 'ทะเบียนสินค้า' })),
+    ],
+    [data.items, options.register, itemBySku],
+  );
 
   const [kind, setKind] = useState<StockDocKind>(initialKind);
   const [docDate, setDocDate] = useState(options.today);
@@ -164,8 +177,17 @@ export function StockDocDialog({
   /** Typing a known SKU picks that item; anything else is a new item (receipts only).
    *  Receipts no longer ask for prices: cost comes from the item register's cost price. */
   const typeSku = (i: number, sku: string) => {
-    const it = itemBySku.get(sku.trim().toLowerCase());
-    setLine(i, it ? { sku: it.sku, stockItemId: it.id, name: it.name, unit: it.unit, unitPrice: it.unitCost ? String(it.unitCost) : '' } : { sku, stockItemId: '', unitPrice: '' });
+    const key = sku.trim().toLowerCase();
+    const it = itemBySku.get(key);
+    const reg = it ? undefined : registerByCode.get(key);
+    setLine(
+      i,
+      it
+        ? { sku: it.sku, stockItemId: it.id, name: it.name, unit: it.unit, unitPrice: it.unitCost ? String(it.unitCost) : '', category: undefined }
+        : reg
+          ? { sku: reg.code, stockItemId: '', name: reg.name, unit: reg.unit, unitPrice: '', category: reg.category || undefined }
+          : { sku, stockItemId: '', unitPrice: '', category: undefined },
+    );
   };
   const pickItem = (i: number, id: string) => {
     const it = itemById.get(id);
@@ -218,7 +240,7 @@ export function StockDocDialog({
       notes,
       lines: lines.map((l) => ({
         stockItemId: l.stockItemId || undefined,
-        newItem: !l.stockItemId && kind === 'RECEIVE' ? { sku: l.sku, name: l.name, unit: l.unit } : undefined,
+        newItem: !l.stockItemId && kind === 'RECEIVE' ? { sku: l.sku, name: l.name, unit: l.unit, category: l.category } : undefined,
         quantity: Number(l.quantity),
         unitPrice: kind === 'RECEIVE' ? n(l.unitPrice) : undefined,
         discount: kind === 'RECEIVE' ? n(l.discount) : undefined,
@@ -569,8 +591,10 @@ export function StockDocDialog({
                             </div>
                           </td>
                           <td className="w-32 px-1 py-2">
-                            <SkuCombobox items={data.items} value={l.sku} onType={(text) => typeSku(i, text)} onPick={(it) => typeSku(i, it.sku)} required ariaLabel={`SKU รายการที่ ${i + 1}`} />
-                            {l.sku && !l.stockItemId && <span className="mt-0.5 block text-[10px] text-amber-700">วัสดุใหม่</span>}
+                            <SkuCombobox items={skuOptions} value={l.sku} onType={(text) => typeSku(i, text)} onPick={(it) => typeSku(i, it.sku)} required ariaLabel={`SKU รายการที่ ${i + 1}`} />
+                            {l.sku && !l.stockItemId && (
+                              <span className="mt-0.5 block text-[10px] text-amber-700">{registerByCode.has(l.sku.trim().toLowerCase()) ? 'จากทะเบียนสินค้า (ยังไม่มีในสต็อก)' : 'วัสดุใหม่'}</span>
+                            )}
                           </td>
                           <td className="w-48 px-1 py-2">
                             <input value={l.name} onChange={(e) => setLine(i, { name: e.target.value })} readOnly={Boolean(l.stockItemId)} placeholder="กรอกรายการวัสดุ" required aria-label={`รายการที่ ${i + 1}`} className={cell} />

@@ -9,6 +9,8 @@ export interface SkuOption {
   sku: string;
   name: string;
   unit: string;
+  /** Small label after the name, e.g. where the entry comes from */
+  tag?: string;
 }
 
 const MAX_SHOWN = 100;
@@ -49,7 +51,7 @@ export function SkuCombobox({
     : looksLikeCode(q)
       ? items.filter((it) => codeStartsWith(it.sku, q))
       : filterBySearch(items, q, (it) => `${it.sku} ${it.name}`);
-  const sorted = q ? [...all].sort((a, b) => a.sku.localeCompare(b.sku, 'en', { numeric: true })) : all;
+  const sorted = [...all].sort((a, b) => a.sku.localeCompare(b.sku, 'en', { numeric: true }));
   const matches = sorted.slice(0, MAX_SHOWN);
   const exact = items.some((it) => it.sku.toLowerCase() === q.toLowerCase());
 
@@ -120,6 +122,7 @@ export function SkuCombobox({
                   className={`cursor-pointer px-3 py-1.5 ${i === active ? 'bg-blue-50' : ''} ${it.sku === value ? 'font-semibold text-brand' : 'text-slate-700'}`}
                 >
                   <span className="font-mono text-[11px] text-slate-500">{it.sku}</span> {it.name} <span className="text-[11px] text-slate-400">({it.unit})</span>
+                  {it.tag && <span className="ml-1 rounded bg-slate-100 px-1 text-[10px] text-slate-500">{it.tag}</span>}
                 </li>
               ))}
             </>
