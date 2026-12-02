@@ -14,6 +14,7 @@ import {
   setPhotoCaptionAction,
   submitDailyReportAction,
 } from '@/app/(app)/projects/[id]/site-actions';
+import { shrinkPhoto } from '@/lib/shrink-photo';
 import { A4Page, Band, Logo, PrintRoot, ReportPhoto } from './report-sheet';
 import { replacePhotoFile, uploadFile, useSiteLoader } from './use-site-loader';
 import { DateInput } from '@/components/date-input';
@@ -27,7 +28,18 @@ const dateText = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString('th
 const DEFAULT_ROWS = 5;
 
 const MIN_PHOTO_SLOTS = 6;
+/** Photos one daily report can hold. */
+export const MAX_REPORT_PHOTOS = 30;
+/** Printed photos per A4 page (3 rows of 2) so every photo keeps the sheet header. */
+const PHOTOS_PER_PAGE = 6;
 const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
+
+/** Splits photos into printed pages of PHOTOS_PER_PAGE. */
+function photoPages<T>(photos: T[]): T[][] {
+  const pages: T[][] = [];
+  for (let i = 0; i < photos.length; i += PHOTOS_PER_PAGE) pages.push(photos.slice(i, i + PHOTOS_PER_PAGE));
+  return pages;
+}
 /** A cell input framed by the table lines, as on the printed form; phones have no table lines, so an underline marks the field */
 const plainInput = 'block w-full border-b border-slate-300 bg-transparent px-2 py-1.5 text-xs sm:border-b-0 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-brand disabled:cursor-not-allowed';
 
@@ -415,23 +427,38 @@ function ReportEditor({
   const setLine = <K extends 'work' | 'progress' | 'labour' | 'equipment'>(k: K, i: number, patch: Partial<Form[K][number]>) =>
     setForm((f) => (f ? { ...f, [k]: f[k].map((l, j) => (j === i ? { ...l, ...patch } : l)) } : f));
 
-  const addPhotos = (files: FileList | null) => {
-    if (!files) return;
-    const picked: PhotoDraft[] = [];
-    for (const file of [...files]) {
-      if (!file.type.startsWith('image/')) {
-        setError(`${file.name}: รูปภาพต้องเป็นไฟล์ JPG, PNG, WebP หรือ GIF`);
-        continue;
-      }
-      if (file.size > MAX_PHOTO_BYTES) {
-        setError(`${file.name}: ขนาดไฟล์ต้องไม่เกิน 10 MB`);
-        continue;
-      }
-      const url = URL.createObjectURL(file);
-      previews.current.push(url);
-      picked.push({ kind: 'new', key: `new-${photoKey.current++}`, file, url, caption: '' });
+  const [shrinking, setShrinking] = useState(false);
+  const addPhotos = async (files: FileList | null) => {
+    if (!files?.length) return;
+    const room = MAX_REPORT_PHOTOS - photos.length;
+    const all = [...files];
+    if (room <= 0) {
+      setError(`แนบรูปได้สูงสุด ${MAX_REPORT_PHOTOS} รูปต่อรายงาน`);
+      return;
     }
-    setPhotos((p) => [...p, ...picked]);
+    if (all.length > room) setError(`แนบรูปได้สูงสุด ${MAX_REPORT_PHOTOS} รูปต่อรายงาน เลือกมา ${all.length} รูป ใส่ได้อีก ${room} รูป จึงใช้ ${room} รูปแรก`);
+    setShrinking(true);
+    const picked: PhotoDraft[] = [];
+    try {
+      for (const raw of all.slice(0, room)) {
+        if (!raw.type.startsWith('image/')) {
+          setError(`${raw.name}: รูปภาพต้องเป็นไฟล์ JPG, PNG, WebP หรือ GIF`);
+          continue;
+        }
+        // Phone photos are scaled to 1600 px JPEG so 30 photos stay quick to send and print.
+        const file = await shrinkPhoto(raw);
+        if (file.size > MAX_PHOTO_BYTES) {
+          setError(`${raw.name}: ขนาดไฟล์ต้องไม่เกิน 10 MB`);
+          continue;
+        }
+        const url = URL.createObjectURL(file);
+        previews.current.push(url);
+        picked.push({ kind: 'new', key: `new-${photoKey.current++}`, file, url, caption: '' });
+      }
+    } finally {
+      setShrinking(false);
+    }
+    setPhotos((p) => [...p, ...picked].slice(0, MAX_REPORT_PHOTOS));
   };
   const photoId = (p: PhotoDraft) => (p.kind === 'saved' ? p.id : p.key);
   const setCaption = (p: PhotoDraft, caption: string) => setPhotos((all) => all.map((x) => (photoId(x) === photoId(p) ? { ...x, caption } : x)));
@@ -501,7 +528,7 @@ function ReportEditor({
 
 const duration = form ? projectDuration(project.startDate, project.endDate, form.reportDate) : null;
   const workHours = form ? totalWorkHours(form.labour) : 0;
-  const slotCount = Math.max(MIN_PHOTO_SLOTS, Math.ceil((photos.length + 1) / 2) * 2);
+  const slotCount = Math.min(MAX_REPORT_PHOTOS, Math.max(MIN_PHOTO_SLOTS, Math.ceil((photos.length + 1) / 2) * 2));
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-slate-900/60" role="dialog" aria-modal="true" aria-label="รายงานประจำวัน">
@@ -750,6 +777,28 @@ const duration = form ? projectDuration(project.startDate, project.endDate, form
               <SheetHeader number={number ?? 'ออกเลขเมื่อบันทึก'} logoUrl={logoUrl} />
               <section className="border border-[#173a7a]">
                 <div className="bg-[#173a7a] px-2 py-2.5 text-center font-bold text-white">{project.name}</div>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#173a7a] bg-slate-50 px-3 py-2">
+                  <span className="text-slate-600">
+                    รูปภาพ {photos.length}/{MAX_REPORT_PHOTOS} รูป{shrinking && ' · กำลังย่อรูป...'}
+                  </span>
+                  {photos.length < MAX_REPORT_PHOTOS && (
+                    <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[#173a7a] bg-white px-3 py-1.5 font-semibold text-[#173a7a] hover:bg-blue-50 focus-within:ring-2 focus-within:ring-brand">
+                      <ImagePlus className="h-4 w-4" /> เลือกหลายรูป
+                      <input
+                        type="file"
+                        multiple
+                        accept="image/jpeg,image/png,image/webp,image/gif"
+                        className="sr-only"
+                        aria-label="เลือกหลายรูปพร้อมกัน"
+                        disabled={shrinking}
+                        onChange={(e) => {
+                          void addPhotos(e.target.files);
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                  )}
+                </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2">
                   {Array.from({ length: slotCount }, (_, i) => {
                     const photo = photos[i];
@@ -774,8 +823,9 @@ const duration = form ? projectDuration(project.startDate, project.endDate, form
                               accept="image/jpeg,image/png,image/webp,image/gif"
                               className="sr-only"
                               aria-label={`เลือกรูปที่ ${i + 1}`}
+                              disabled={shrinking}
                               onChange={(e) => {
-                                addPhotos(e.target.files);
+                                void addPhotos(e.target.files);
                                 e.target.value = '';
                               }}
                             />
@@ -1023,14 +1073,16 @@ function DailySheet({
           </div>
         )}
       </A4Page>
-      {photos.length > 0 && (
-        <A4Page>
+      {photoPages(photos).map((page, pageIndex) => (
+        <A4Page key={pageIndex}>
           <SheetHeader number={data.number} logoUrl={logoUrl} />
           <section className="border border-[#173a7a]">
             <div className="bg-[#173a7a] px-2 py-2 text-center font-bold text-white">{project.name}</div>
             <div className="grid grid-cols-2">
-              {photos.map((p, i) => (
-                <figure key={p.id} className={`keep-together border-[#173a7a] p-2 ${i > 1 ? 'border-t' : ''} ${i % 2 === 1 ? 'border-l' : ''}`}>
+              {page.map((p, j) => {
+                const i = pageIndex * PHOTOS_PER_PAGE + j;
+                return (
+                <figure key={p.id} className={`keep-together border-[#173a7a] p-2 ${j > 1 ? 'border-t' : ''} ${j % 2 === 1 ? 'border-l' : ''}`}>
                   <div className="relative">
                     <ReportPhoto key={p.url} url={p.url} alt={p.caption || p.name} className="aspect-[4/3] w-full border border-slate-200 object-cover" />
                     {onReplacePhoto && (
@@ -1054,11 +1106,12 @@ function DailySheet({
                   </div>
                   <figcaption className="mt-1 min-h-[1.25rem] text-[10.5px] text-slate-700">{p.caption}</figcaption>
                 </figure>
-              ))}
+                );
+              })}
             </div>
           </section>
         </A4Page>
-      )}
+      ))}
     </>
   );
 }
@@ -1083,7 +1136,8 @@ function ReportView({
   const [actionError, setActionError] = useState<string | null>(null);
   const [replacingPhotoId, setReplacingPhotoId] = useState<string | null>(null);
 
-  const replacePhoto = async (photoId: string, file: File) => {
+  const replacePhoto = async (photoId: string, raw: File) => {
+    const file = await shrinkPhoto(raw);
     if (file.size > MAX_PHOTO_BYTES) {
       setActionError(`${file.name}: ขนาดไฟล์ต้องไม่เกิน 10 MB`);
       return;

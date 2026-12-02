@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { filterBySearch, matchesSearch, similarBySearch, similarity } from '@/lib/search-match';
+import { codeStartsWith, filterBySearch, looksLikeCode, matchesSearch, similarBySearch, similarity } from '@/lib/search-match';
 
 describe('search matching', () => {
   it('matches Thai names partially and word by word', () => {
@@ -31,5 +31,22 @@ describe('close matches', () => {
   it('forgives a wrong tone mark and spacing', () => {
     expect(similarity('ปูนซีเมนต์', 'ปูนซีเมนต')).toBeGreaterThan(0.8);
     expect(similarity('ท่อ PVC 4 หุน', 'ท่อpvc')).toBe(1);
+  });
+});
+
+describe('code typed from its start', () => {
+  it('keeps to the group typed: 10 finds 10-xxx only', () => {
+    expect(codeStartsWith('10-003-274', '10')).toBe(true);
+    expect(codeStartsWith('21-010-005', '10')).toBe(false);
+    expect(codeStartsWith('10-003-274', '10-003')).toBe(true);
+    expect(codeStartsWith('10-003-274', '10003')).toBe(true);
+    expect(codeStartsWith('10-003-274', '10-004')).toBe(false);
+    expect(codeStartsWith('MAT-6912-0004', 'mat-69')).toBe(true);
+  });
+  it('tells a code from a name', () => {
+    expect(looksLikeCode('10')).toBe(true);
+    expect(looksLikeCode('MAT-6912')).toBe(true);
+    expect(looksLikeCode('เหล็กกล่อง')).toBe(false);
+    expect(looksLikeCode('pvc')).toBe(false);
   });
 });
