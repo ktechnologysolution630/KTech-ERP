@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState, useTransition } from 'react';
-import { ArrowLeft, Cloud, CloudLightning, CloudRain, CloudSun, Droplets, FileText, ImagePlus, Plus, Printer, RefreshCw, Send, Sun, Thermometer, Trash2, Wind } from 'lucide-react';
+import { ArrowLeft, Cloud, CloudLightning, CloudRain, CloudSun, Droplets, ImagePlus, Pencil, Plus, Printer, RefreshCw, Send, Sun, Thermometer, Trash2, Wind } from 'lucide-react';
 import type { DailyWeather, DailyWorkOutcome } from '@/db/schema';
 import { projectDuration, totalWorkHours } from '@/domain/site-report';
 import type { DailyReportInput } from '@/server/services/project-site';
@@ -18,7 +18,7 @@ import { shrinkPhoto } from '@/lib/shrink-photo';
 import { A4Page, Band, Logo, PrintRoot, ReportPhoto } from './report-sheet';
 import { replacePhotoFile, uploadFile, useSiteLoader } from './use-site-loader';
 import { DateInput } from '@/components/date-input';
-import { BulkDeleteBar, BulkDeleteProvider, SelectAllBox, SelectBox, type DeleteAction } from '@/components/bulk-delete';
+import { BulkDeleteBar, BulkDeleteProvider, SelectAllBox, SelectBox, useBulkSelection, type DeleteAction } from '@/components/bulk-delete';
 import { deleteDailyReportsAction } from '@/app/(app)/delete-actions';
 
 const WEATHER: Record<DailyWeather, string> = { SUNNY: 'แดด', CLOUDY: 'เมฆครึ้ม', RAIN: 'ฝนตก', HEAVY_RAIN: 'ฝนตกหนัก', OTHER: 'อื่นๆ' };
@@ -57,6 +57,8 @@ export interface DailyProject {
 }
 export type DailyTaskOption = { id: string; wbs: string; title: string; progress: number };
 
+const SUBMIT_CONFIRM = 'ส่งรายงาน? ผลงานวันนี้จะบวกเพิ่มไปที่งานใน Gantt (ส่งแล้วยังกดแก้ไขได้ และ Gantt จะปรับตาม)';
+
 type View = { kind: 'list' } | { kind: 'view'; id: string };
 type Editing = { id: string | null } | null;
 
@@ -88,7 +90,7 @@ export function DailyReportsPanel({
       {view.kind === 'view' ? (
         <ReportView key={`${view.id}-${revision}`} project={project} reportId={view.id} tasks={tasks} logoUrl={logoUrl} onBack={() => setView({ kind: 'list' })} onEdit={() => setEditing({ id: view.id })} />
       ) : (
-        <ReportList key={revision} projectId={project.id} canDelete={canDelete} onOpen={(id) => setView({ kind: 'view', id })} />
+        <ReportList key={revision} projectId={project.id} canDelete={canDelete} onOpen={(id) => setView({ kind: 'view', id })} onEdit={(id) => setEditing({ id })} />
       )}
       {editing && (
         <ReportEditor
@@ -110,7 +112,32 @@ export function DailyReportsPanel({
   );
 }
 
-function ReportList({ projectId, canDelete, onOpen }: { projectId: string; canDelete: boolean; onOpen: (id: string) => void }) {
+/** แก้ไข beside ลบข้อมูล: opens the one ticked report in the form */
+function EditSelectedButton({ reports, onEdit }: { reports: { id: string; canEdit: boolean }[]; onEdit: (id: string) => void }) {
+  const ids = [...useBulkSelection().keys()];
+  const one = ids.length === 1 ? reports.find((r) => r.id === ids[0]) : undefined;
+  const why =
+    ids.length === 0
+      ? 'ติ๊กเลือกรายงานที่จะแก้ไข 1 ฉบับ'
+      : ids.length > 1
+        ? 'แก้ไขได้ทีละ 1 ฉบับ'
+        : !one?.canEdit
+          ? 'แก้ไขได้เฉพาะผู้เขียนรายงานหรือผู้ดูแลโครงการ'
+          : undefined;
+  return (
+    <button
+      type="button"
+      disabled={!!why}
+      onClick={() => one && onEdit(one.id)}
+      title={why}
+      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+    >
+      <Pencil className="h-4 w-4" /> แก้ไข
+    </button>
+  );
+}
+
+function ReportList({ projectId, canDelete, onOpen, onEdit }: { projectId: string; canDelete: boolean; onOpen: (id: string) => void; onEdit: (id: string) => void }) {
   const { data, error, reload } = useSiteLoader(() => loadDailyReportsAction(projectId), [projectId]);
   // The list is loaded here rather than drawn by the server, so a refresh alone would not drop what was deleted
   const deleteReports: DeleteAction = async (ids) => {
@@ -119,13 +146,16 @@ function ReportList({ projectId, canDelete, onOpen }: { projectId: string; canDe
     return r;
   };
   const label = (r: { number: string; reportDate: string }) => `${r.number} · ${dateText(r.reportDate)}`;
-  const cols = canDelete ? 7 : 6;
+  // Ticking a row also picks the report for แก้ไข, so the boxes show when any report may be edited
+  const selectable = canDelete || (data ?? []).some((r) => r.canEdit);
+  const cols = selectable ? 7 : 6;
 
   const list = (
     <div className="rounded-xl border border-slate-200 bg-white shadow-xs">
-      {canDelete && (
-        <div className="flex justify-end border-b border-slate-100 p-2">
-          <BulkDeleteBar />
+      {selectable && (
+        <div className="flex justify-end gap-2 border-b border-slate-100 p-2">
+          <EditSelectedButton reports={data ?? []} onEdit={onEdit} />
+          {canDelete && <BulkDeleteBar />}
         </div>
       )}
       {error && <p className="p-3 text-xs text-red-600">{error}</p>}
@@ -133,7 +163,7 @@ function ReportList({ projectId, canDelete, onOpen }: { projectId: string; canDe
         <table className="w-full min-w-[760px] text-xs">
           <thead className="bg-slate-50 text-slate-500">
             <tr>
-              {canDelete && (
+              {selectable && (
                 <th className="w-8 px-3 py-2">
                   <SelectAllBox items={(data ?? []).map((r) => ({ id: r.id, label: label(r) }))} />
                 </th>
@@ -162,7 +192,7 @@ function ReportList({ projectId, canDelete, onOpen }: { projectId: string; canDe
             ) : (
               data.map((r) => (
                 <tr key={r.id} onClick={() => onOpen(r.id)} className="hover:bg-slate-50 cursor-pointer">
-                  {canDelete && (
+                  {selectable && (
                     <td className="px-3 py-2">
                       <SelectBox id={r.id} label={label(r)} />
                     </td>
@@ -195,7 +225,7 @@ function ReportList({ projectId, canDelete, onOpen }: { projectId: string; canDe
     </div>
   );
 
-  if (!canDelete) return list;
+  if (!selectable) return list;
   return (
     <BulkDeleteProvider
       action={deleteReports}
@@ -377,6 +407,8 @@ function ReportEditor({
   const [number, setNumber] = useState<string | null>(null);
   const [author, setAuthor] = useState(preparedBy);
   const [hasVisitor, setHasVisitor] = useState(false);
+  // A sent report is corrected in place: one save, and the Gantt tasks follow its percentages
+  const [sent, setSent] = useState(false);
   const [photos, setPhotos] = useState<PhotoDraft[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -397,6 +429,7 @@ function ReportEditor({
         const sharedRows = Math.max(DEFAULT_ROWS, v.labour.length, v.equipment.length);
         setNumber(v.number);
         setAuthor(v.createdByName);
+        setSent(v.status === 'SUBMITTED');
         setHasVisitor(!!v.visitors);
         setPhotos(v.photos.filter((p) => p.contentType.startsWith('image/')).map((p) => ({ kind: 'saved', id: p.id, url: p.url, caption: p.caption, savedCaption: p.caption })));
         setForm({
@@ -493,7 +526,7 @@ function ReportEditor({
 
   const persist = (submit: boolean) => {
     if (!form) return;
-    if (submit && !confirm('ส่งรายงาน? ส่งแล้วแก้ไขไม่ได้ และผลงานวันนี้จะบวกเพิ่มไปที่งานใน Gantt')) return;
+    if (submit && !confirm(SUBMIT_CONFIRM)) return;
     setError(null);
     startTransition(async () => {
       const saved = await saveDailyReportAction(project.id, savedId, { ...form, visitors: hasVisitor ? form.visitors : '' });
@@ -505,13 +538,13 @@ function ReportEditor({
       setNumber(saved.value.number);
       const photoFailure = await syncPhotos(saved.value.id);
       if (photoFailure) {
-        setError(`บันทึกร่างแล้ว แต่ส่งรูปไม่สำเร็จ: ${photoFailure}`);
+        setError(`${sent ? 'บันทึกการแก้ไขแล้ว' : 'บันทึกร่างแล้ว'} แต่ส่งรูปไม่สำเร็จ: ${photoFailure}`);
         return;
       }
       if (submit) {
-        const sent = await submitDailyReportAction(project.id, saved.value.id);
-        if (!sent.ok) {
-          setError(`บันทึกร่างแล้ว แต่ส่งรายงานไม่สำเร็จ: ${sent.error}`);
+        const done = await submitDailyReportAction(project.id, saved.value.id);
+        if (!done.ok) {
+          setError(`บันทึกร่างแล้ว แต่ส่งรายงานไม่สำเร็จ: ${done.error}`);
           return;
         }
       }
@@ -858,12 +891,20 @@ const duration = form ? projectDuration(project.startDate, project.endDate, form
         <button type="button" disabled={isPending} onClick={onClose} className="rounded-lg border border-slate-200 bg-white px-4 py-2 font-medium hover:bg-slate-50">
           ยกเลิก
         </button>
-        <button type="button" disabled={isPending || !form} onClick={() => persist(false)} className="rounded-lg border border-slate-300 bg-white px-4 py-2 font-semibold hover:bg-slate-50 disabled:opacity-60">
-          {isPending ? 'กำลังบันทึก...' : 'บันทึก Draft'}
-        </button>
-        <button type="button" disabled={isPending || !form} onClick={() => persist(true)} className="rounded-lg bg-brand px-4 py-2 font-semibold text-white hover:bg-blue-700 disabled:opacity-60">
-          ส่งรายงาน
-        </button>
+        {sent ? (
+          <button type="button" disabled={isPending || !form} onClick={() => persist(false)} className="rounded-lg bg-brand px-4 py-2 font-semibold text-white hover:bg-blue-700 disabled:opacity-60">
+            {isPending ? 'กำลังบันทึก...' : 'บันทึกการแก้ไข'}
+          </button>
+        ) : (
+          <>
+            <button type="button" disabled={isPending || !form} onClick={() => persist(false)} className="rounded-lg border border-slate-300 bg-white px-4 py-2 font-semibold hover:bg-slate-50 disabled:opacity-60">
+              {isPending ? 'กำลังบันทึก...' : 'บันทึก Draft'}
+            </button>
+            <button type="button" disabled={isPending || !form} onClick={() => persist(true)} className="rounded-lg bg-brand px-4 py-2 font-semibold text-white hover:bg-blue-700 disabled:opacity-60">
+              ส่งรายงาน
+            </button>
+          </>
+        )}
       </div>
     </div>
   );
@@ -1164,15 +1205,16 @@ function ReportView({
             <Printer className="h-3.5 w-3.5" /> Export PDF
           </button>
           {data.canEdit && (
-            <>
-              <button type="button" onClick={onEdit} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5">
-                <FileText className="h-3.5 w-3.5" /> แก้ไข
-              </button>
+            <button type="button" onClick={onEdit} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5">
+              <Pencil className="h-3.5 w-3.5" /> แก้ไข
+            </button>
+          )}
+          {data.canSubmit && (
               <button
                 type="button"
                 disabled={isPending}
                 onClick={() =>
-                  confirm('ส่งรายงาน? ส่งแล้วแก้ไขไม่ได้ และผลงานวันนี้จะบวกเพิ่มไปที่งานใน Gantt') &&
+                  confirm(SUBMIT_CONFIRM) &&
                   startTransition(async () => {
                     const r = await submitDailyReportAction(project.id, reportId);
                     if (!r.ok) setActionError(r.error);
@@ -1183,7 +1225,6 @@ function ReportView({
               >
                 <Send className="h-3.5 w-3.5" /> ส่งรายงาน
               </button>
-            </>
           )}
         </div>
       </div>

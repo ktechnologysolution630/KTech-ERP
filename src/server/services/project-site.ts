@@ -360,6 +360,8 @@ export interface DailyReportListDto {
   summary: string;
   createdByName: string;
   photoCount: number;
+  /** The author or a project manager may edit it, even after it was sent */
+  canEdit: boolean;
 }
 
 function cleanReport(data: z.output<typeof dailySchema>) {
@@ -378,6 +380,53 @@ async function assertTasksInProject(db: Db, projectId: string, lines: { taskId?:
   if (ids.length === 0) return;
   const found = await db.select({ id: projectTasks.id }).from(projectTasks).where(and(eq(projectTasks.projectId, projectId), inArray(projectTasks.id, ids)));
   if (found.length !== ids.length) throw new DomainError('INVALID_INPUT', 'งานที่เลือกไม่อยู่ในโครงการนี้');
+}
+
+type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
+
+function mayEditReport(actor: SessionUser, r: { createdBy: string; projectId: string }) {
+  return r.createdBy === actor.id || can(actor, 'project.manage', { projectId: r.projectId });
+}
+
+/**
+ * A sent report has already added its percentages to the Gantt tasks. When it is edited, each task moves by the change
+ * in that task's percentage for the day (kept within 0–100%), and each line records the task's total again.
+ */
+async function applySentProgressEdit(tx: Tx, projectId: string, oldLines: DailyProgressLine[], newLines: DailyProgressLine[]) {
+  const byTask = (lines: DailyProgressLine[]) => {
+    const m = new Map<string, number>();
+    for (const l of lines) if (l.taskId && l.todayPercent !== null) m.set(l.taskId, (m.get(l.taskId) ?? 0) + l.todayPercent);
+    return m;
+  };
+  // Only lines that reached a task when sent are taken back (a line whose task was gone then has no total)
+  const before = byTask(oldLines.filter((l) => l.cumulativePercent != null));
+  const after = byTask(newLines);
+  const totals = new Map<string, number>();
+  for (const taskId of new Set([...before.keys(), ...after.keys()])) {
+    const [task] = await tx
+      .select({ progress: projectTasks.progress })
+      .from(projectTasks)
+      .where(and(eq(projectTasks.id, taskId), eq(projectTasks.projectId, projectId)))
+      .for('update');
+    if (!task) continue;
+    const delta = (after.get(taskId) ?? 0) - (before.get(taskId) ?? 0);
+    if (Math.abs(delta) < 1e-9) {
+      totals.set(taskId, task.progress);
+      continue;
+    }
+    const total = Math.min(100, Math.max(0, Math.round(task.progress + delta)));
+    await tx.update(projectTasks).set({ progress: total, updatedAt: new Date() }).where(eq(projectTasks.id, taskId));
+    totals.set(taskId, total);
+  }
+  return newLines.map((line, i): DailyProgressLine => {
+    const rest: DailyProgressLine = { area: line.area, taskId: line.taskId, detail: line.detail, todayPercent: line.todayPercent, note: line.note };
+    if (!line.taskId || line.todayPercent === null || !totals.has(line.taskId)) return rest;
+    // An untouched line of an untouched task keeps the total it had when sent
+    const old = oldLines[i];
+    const same = old && old.taskId === line.taskId && old.todayPercent === line.todayPercent && old.cumulativePercent != null;
+    const unchanged = (after.get(line.taskId) ?? 0) === (before.get(line.taskId) ?? 0);
+    return { ...rest, cumulativePercent: same && unchanged ? old.cumulativePercent : totals.get(line.taskId) };
+  });
 }
 
 export async function listDailyReports(db: Db, actor: SessionUser, projectId: string): Promise<DailyReportListDto[]> {
@@ -408,6 +457,7 @@ export async function listDailyReports(db: Db, actor: SessionUser, projectId: st
     summary: r.summary || [...r.work.map((w) => w.description), ...r.progress.map((p) => p.detail)].filter(Boolean).join(', '),
     createdByName,
     photoCount: Number(photoCounts.find((p) => p.entityId === r.id)?.n ?? 0),
+    canEdit: mayEditReport(actor, r),
   }));
 }
 
@@ -429,7 +479,8 @@ export async function getDailyReport(db: Db, actor: SessionUser, reportId: strin
     startTime: row.r.startTime?.slice(0, 5) ?? null,
     endTime: row.r.endTime?.slice(0, 5) ?? null,
     photos,
-    canEdit: row.r.status === 'DRAFT' && (row.r.createdBy === actor.id || can(actor, 'project.manage', { projectId: row.r.projectId })),
+    canEdit: mayEditReport(actor, row.r),
+    canSubmit: row.r.status === 'DRAFT' && mayEditReport(actor, row.r),
     canReplacePhotos: can(actor, 'project.manage', { projectId: row.r.projectId }),
   };
 }
@@ -450,11 +501,15 @@ export async function saveDailyReport(
     if (reportId) {
       const [r] = await tx.select().from(dailyReports).where(eq(dailyReports.id, reportId)).for('update');
       if (!r || r.projectId !== projectId) throw new DomainError('NOT_FOUND', 'ไม่พบรายงาน', 404);
-      if (r.status !== 'DRAFT') throw new DomainError('INVALID_STATE', 'รายงานที่ส่งแล้วแก้ไขไม่ได้', 409);
-      if (r.createdBy !== actor.id && !can(actor, 'project.manage', { projectId })) {
-        throw new DomainError('FORBIDDEN', 'แก้ไขได้เฉพาะผู้เขียนรายงานหรือผู้ดูแลโครงการ', 403);
+      if (!mayEditReport(actor, r)) throw new DomainError('FORBIDDEN', 'แก้ไขได้เฉพาะผู้เขียนรายงานหรือผู้ดูแลโครงการ', 403);
+      if (r.status === 'DRAFT') {
+        await tx.update(dailyReports).set({ ...data, updatedAt: new Date() }).where(eq(dailyReports.id, reportId));
+        return { id: r.id, number: r.number };
       }
-      await tx.update(dailyReports).set({ ...data, updatedAt: new Date() }).where(eq(dailyReports.id, reportId));
+      // Sent: the Gantt tasks follow the corrected percentages
+      const progress = await applySentProgressEdit(tx, projectId, r.progress, data.progress);
+      await tx.update(dailyReports).set({ ...data, progress, updatedAt: new Date() }).where(eq(dailyReports.id, reportId));
+      await logActivity(tx, { entityType: 'DAILY_REPORT', entityId: r.id, action: 'UPDATE', userId: actor.id, note: 'แก้ไขรายงานที่ส่งแล้ว' });
       return { id: r.id, number: r.number };
     }
     const number = await nextDailyReportNumber(tx, data.reportDate);

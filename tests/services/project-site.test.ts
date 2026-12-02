@@ -95,7 +95,7 @@ describe('project site services', () => {
     await deleteProjectEvent(db, f.users.foreman, ev.id);
   });
 
-  test('daily report: draft, edit, submit applies task progress and locks the report', async () => {
+  test('daily report: draft, edit, submit applies task progress, sent reports stay editable', async () => {
     const db = await createTestDb();
     const f = await seedBasics(db);
     const task = await createTask(db, f.users.pm, f.projectA, { title: 'เทพื้นชั้น 1' });
@@ -127,8 +127,9 @@ describe('project site services', () => {
     await submitDailyReport(db, f.users.foreman, saved.id);
     const [t] = await db.select().from(projectTasks).where(eq(projectTasks.id, task.id));
     expect(t.progress).toBe(40);
-    await expect(saveDailyReport(db, f.users.foreman, f.projectA, saved.id, { reportDate: '2026-11-03' })).rejects.toMatchObject({ status: 409 });
-    expect((await getDailyReport(db, f.users.foreman, saved.id)).canEdit).toBe(false);
+    // A sent report can still be edited by its author, but not sent twice
+    expect(await getDailyReport(db, f.users.foreman, saved.id)).toMatchObject({ canEdit: true, canSubmit: false });
+    await expect(saveDailyReport(db, f.users.otherForeman, f.projectA, saved.id, { reportDate: '2026-11-03' })).rejects.toMatchObject({ status: 403 });
 
     // Today's percent adds to the task, is capped at 100, and the total is recorded on the line
     const second = await saveDailyReport(db, f.users.foreman, f.projectA, null, {
@@ -151,5 +152,43 @@ describe('project site services', () => {
     await expect(
       saveDailyReport(db, f.users.otherForeman, f.projectB, null, { reportDate: '2026-11-03', progress: [{ taskId: task.id, todayPercent: 1 }] }),
     ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+  });
+
+  test('daily report: editing a sent report moves the Gantt task by the change in percent', async () => {
+    const db = await createTestDb();
+    const f = await seedBasics(db);
+    const wall = await createTask(db, f.users.pm, f.projectA, { title: 'ก่อผนัง' });
+    const roof = await createTask(db, f.users.pm, f.projectA, { title: 'มุงหลังคา' });
+    const progressOf = async (id: string) => (await db.select().from(projectTasks).where(eq(projectTasks.id, id)))[0].progress;
+    const r = await saveDailyReport(db, f.users.foreman, f.projectA, null, {
+      reportDate: '2026-11-03',
+      summary: 'ก่อผนังชั้น 1',
+      progress: [{ area: 'ชั้น 1', taskId: wall.id, detail: 'ก่ออิฐ', todayPercent: 30 }],
+    });
+    await submitDailyReport(db, f.users.foreman, r.id);
+    expect(await progressOf(wall.id)).toBe(30);
+
+    // 30% → 20% on the wall, plus 15% on the roof
+    await saveDailyReport(db, f.users.foreman, f.projectA, r.id, {
+      reportDate: '2026-11-03',
+      summary: 'ก่อผนังชั้น 1 (แก้)',
+      progress: [
+        { area: 'ชั้น 1', taskId: wall.id, detail: 'ก่ออิฐ', todayPercent: 20 },
+        { area: 'หลังคา', taskId: roof.id, todayPercent: 15 },
+      ],
+    });
+    expect(await progressOf(wall.id)).toBe(20);
+    expect(await progressOf(roof.id)).toBe(15);
+    const edited = await getDailyReport(db, f.users.pm, r.id);
+    expect(edited).toMatchObject({ status: 'SUBMITTED', summary: 'ก่อผนังชั้น 1 (แก้)' });
+    expect(edited.progress.map((l) => l.cumulativePercent ?? null)).toEqual([20, 15]);
+
+    // Saving again without changes leaves the tasks alone; removing a line takes its percent back
+    await saveDailyReport(db, f.users.pm, f.projectA, r.id, {
+      reportDate: '2026-11-03',
+      progress: [{ area: 'ชั้น 1', taskId: wall.id, detail: 'ก่ออิฐ', todayPercent: 20 }],
+    });
+    expect(await progressOf(wall.id)).toBe(20);
+    expect(await progressOf(roof.id)).toBe(0);
   });
 });
