@@ -68,6 +68,11 @@ export function BulkDeleteProvider({
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
+/** What is ticked, for other buttons beside the delete one (e.g. แก้ไข on a single row) */
+export function useBulkSelection(): ReadonlyMap<string, string> {
+  return useSelection().selected;
+}
+
 function useSelection(): Selection {
   const s = useContext(Ctx);
   if (!s) throw new Error('BulkDeleteProvider is missing');
