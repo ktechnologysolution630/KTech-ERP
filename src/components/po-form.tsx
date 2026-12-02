@@ -6,7 +6,7 @@ import { FileText, ImagePlus, Plus, Trash2, X } from 'lucide-react';
 import { PoBoqDialog } from '@/components/po-boq-dialog';
 import type { PoPaymentType } from '@/db/schema';
 import { computeDocTotals, D, formatMoneyDisplay, parseDecimalInput, type VatMode } from '@/domain/money';
-import { InstallmentEditor, type InstallmentRowState } from '@/components/installment-editor';
+import { type InstallmentRowState } from '@/components/installment-editor';
 import { createPoAction, updatePoAction } from '@/app/(app)/po/actions';
 import { DateInput } from '@/components/date-input';
 import { type PaymentTermsValue } from '@/components/payment-terms-fields';
@@ -103,13 +103,6 @@ function num(v: string) {
   const d = parseDecimalInput(v);
   return d && d.isFinite() ? d : D(0);
 }
-
-const DEFAULT_INSTALLMENTS: InstallmentRowState[] = [
-  { name: 'มัดจำ 20%', percent: '20', condition: 'BEFORE_PRODUCTION', conditionNote: '' },
-  { name: 'ก่อนส่ง 30%', percent: '30', condition: 'BEFORE_DELIVERY', conditionNote: '' },
-  { name: 'ส่งของ 40%', percent: '40', condition: 'AFTER_DELIVERY', conditionNote: '' },
-  { name: 'งวดสุดท้าย 10%', percent: '10', condition: 'AFTER_DELIVERY', conditionNote: '' },
-];
 
 const footLabel = 'block text-xs font-semibold text-slate-600';
 const footInput = 'mt-1 w-full rounded border border-slate-200 px-2 py-1.5 text-sm font-normal';
@@ -219,9 +212,8 @@ export function PoForm({
   const [boqOpen, setBoqOpen] = useState(false);
   /** Pictures picked here go up once the PO is saved */
   const [photos, setPhotos] = useState<File[]>([]);
-  const [installments, setInstallments] = useState<InstallmentRowState[]>(
-    existing?.installments && existing.installments.length > 0 ? existing.installments : DEFAULT_INSTALLMENTS,
-  );
+  // Finance splits the installments on the PO page; a PO that already has them keeps them as they are
+  const installments: InstallmentRowState[] = existing?.installments ?? [];
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -346,7 +338,7 @@ export function PoForm({
         discount: l.discount || '0',
       })),
       installments:
-        paymentType === 'INSTALLMENT'
+        paymentType === 'INSTALLMENT' && installments.length > 0
           ? installments.map((inst) => ({ name: inst.name, percent: inst.percent, condition: inst.condition, conditionNote: inst.conditionNote }))
           : undefined,
     };
@@ -709,7 +701,13 @@ export function PoForm({
           <AmountAndNet amount={totals.gross} />
         </div>
 
-        {paymentType === 'INSTALLMENT' && <InstallmentEditor rows={installments} onChange={setInstallments} grossTotal={totals.gross.toFixed(2)} />}
+        {paymentType === 'INSTALLMENT' && (
+          <p className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-xs text-blue-900">
+            {installments.length > 0
+              ? `แบ่งไว้ ${installments.length} งวด: ${installments.map((i) => `${i.name} ${i.percent}%`).join(' · ')} บัญชีแก้งวดได้ที่หน้า PO`
+              : 'บัญชีเป็นคนแบ่งงวด (%) ที่หน้า PO หลัง PO อนุมัติ ไม่ต้องใส่ตารางงวดที่นี่'}
+          </p>
+        )}
 
         {existing?.isApprovedRevision && (
           <label className={footLabel}>

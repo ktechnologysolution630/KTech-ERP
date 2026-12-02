@@ -380,10 +380,8 @@ async function validateAndComputePo(
       : null;
 
   let installmentAmounts: Decimal[] = [];
-  if (input.paymentType === 'INSTALLMENT') {
-    if (!input.installments || input.installments.length === 0) {
-      throw new DomainError('INSTALLMENT_REQUIRED', 'กรุณาระบุตารางงวดการจ่าย');
-    }
+  // Finance sets the installments on the PO page later (setPoInstallments); purchasing may leave them out
+  if (input.paymentType === 'INSTALLMENT' && input.installments?.length) {
     const parts = input.installments.map((inst) => {
       if (inst.percent !== undefined && inst.percent !== null && inst.percent !== '') {
         return { percent: D(inst.percent) };
@@ -467,7 +465,7 @@ export async function createPo(
       }),
     );
 
-    if (input.paymentType === 'INSTALLMENT' && input.installments) {
+    if (input.paymentType === 'INSTALLMENT' && input.installments?.length) {
       await tx.insert(poInstallments).values(
         input.installments.map((inst, idx) => ({
           poId: created.id,
@@ -560,7 +558,7 @@ export async function updatePo(
       );
 
       await tx.delete(poInstallments).where(eq(poInstallments.poId, id));
-      if (input.paymentType === 'INSTALLMENT' && input.installments) {
+      if (input.paymentType === 'INSTALLMENT' && input.installments?.length) {
         await tx.insert(poInstallments).values(
           input.installments.map((inst, idx) => ({
             poId: id,

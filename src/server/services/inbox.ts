@@ -23,6 +23,7 @@ import { usersWithRole } from './notifications';
 import { type SerializedPoRevisionPayload } from './po';
 import { orderedQtyByPrLine, projectIdsWithPm } from './pr';
 import { listGoodsPosToPay } from './po-pay-route';
+import { listPosToSplit } from './po-installments';
 import { canActOnOwnClaim, listClaimableInstallments, listClaimableReceivedPos, prvNextStep } from './prv';
 import { listReceivablePos } from './receipt';
 
@@ -36,6 +37,7 @@ export type InboxKey =
   | 'PO_TO_CLAIM'
   | 'PRV_TO_ACT'
   | 'GOODS_PO_TO_PAY'
+  | 'PO_TO_SPLIT'
   | 'PO_TO_BILL'
   | 'PAYABLES_OPEN'
   | 'PV_TO_APPROVE'
@@ -300,6 +302,26 @@ export async function getInbox(db: Db, actor: SessionUser): Promise<InboxGroup[]
   }
   if (prvItems.length > 0) {
     groups.push({ key: 'PRV_TO_ACT', label: 'ใบขอเบิก (PRV) รอฉันตรวจ / อนุมัติ', count: prvItems.length, items: prvItems });
+  }
+
+  // 5c2. PO_TO_SPLIT: installment POs approved without installments; finance splits them by %
+  if (can(actor, 'po.installments')) {
+    const toSplit = await listPosToSplit(db);
+    if (toSplit.length > 0) {
+      groups.push({
+        key: 'PO_TO_SPLIT',
+        label: 'PO แบ่งจ่ายหลายงวด รอบัญชีแบ่งงวด (%)',
+        count: toSplit.length,
+        items: toSplit.map((p) => ({
+          id: p.id,
+          number: p.number,
+          title: p.vendorName ?? '',
+          href: `/po/${p.id}`,
+          amount: p.gross,
+          date: formatThaiDate(p.createdAt),
+        })),
+      });
+    }
   }
 
   // 5d. GOODS_PO_TO_PAY: goods POs go straight to finance on the PV menu

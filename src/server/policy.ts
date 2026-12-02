@@ -5,6 +5,8 @@ export type Action =
   | 'pr.create'
   | 'pr.approve'
   | 'po.manage'
+  /** Finance splits an installment PO into its payment installments (%) */
+  | 'po.installments'
   | 'po.review'
   | 'po.approve'
   | 'receipt.create'
@@ -119,6 +121,9 @@ export function can(u: SessionUser, action: Action, ctx: PolicyContext = {}): bo
       if (hasRole(u, ['GENERAL_MANAGER'])) return true;
       if (hasRole(u, ['PM']) && isProjectMember(u, ctx.projectId)) return true;
       return hasRole(u, ['OWNER']) && ctx.projectHasPm === false;
+    }
+    case 'po.installments': {
+      return hasRole(u, ['FINANCE', 'OWNER', 'ADMIN']);
     }
     case 'po.manage':
     case 'payable.request': {

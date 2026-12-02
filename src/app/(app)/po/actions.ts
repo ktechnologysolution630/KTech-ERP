@@ -6,6 +6,7 @@ import { DomainError } from '@/domain/errors';
 import { requireDecider, requireWriter } from '@/server/auth/current-user';
 import { addComment } from '@/server/services/attachments';
 import { deletePo } from '@/server/services/po-delete';
+import { setPoInstallments, type PoInstallmentRowsInput } from '@/server/services/po-installments';
 import {
   approvePo,
   cancelPo,
@@ -153,4 +154,23 @@ export async function rejectCloseShortAction(
   const db = await getDb();
   await rejectCloseShort(db, actor, requestId, reason);
   revalidatePath(`/po/${poId}`);
+}
+
+/** Finance splits an installment PO into payment installments (%) */
+export async function setPoInstallmentsAction(
+  id: string,
+  rows: PoInstallmentRowsInput,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const actor = await requireWriter();
+  const db = await getDb();
+  try {
+    await setPoInstallments(db, actor, id, rows);
+  } catch (err) {
+    if (err instanceof DomainError) return { ok: false, error: err.message };
+    throw err;
+  }
+  revalidatePath(`/po/${id}`);
+  revalidatePath('/prv');
+  revalidatePath('/labor-po');
+  return { ok: true };
 }

@@ -35,6 +35,9 @@ import { DeleteDocButton } from '@/components/bulk-delete';
 import { deleteReceiptsAction } from '@/app/(app)/delete-actions';
 import { getPoOrNotFound } from '../get-po-or-not-found';
 import { PoDeleteButton } from './po-delete-button';
+import { PoInstallmentsEditor } from './po-installments-editor';
+import { CONDITION_LABELS } from '@/domain/installment';
+import { canEditPoInstallments } from '@/server/services/po-installments';
 import { PO_EDITABLE } from '../edit-rule';
 import {
   addPoCommentAction,
@@ -75,6 +78,13 @@ export default async function PoDetailPage({
       getPoSummary(db, id),
     ]);
   const prvsForPo = await listPrvsForPo(db, id);
+  // Finance splits an installment PO by % while nothing has been claimed on it
+  const canSplit =
+    po.paymentType === 'INSTALLMENT' &&
+    po.status !== 'CANCELLED' &&
+    po.status !== 'REJECTED' &&
+    can(actor, 'po.installments') &&
+    (await canEditPoInstallments(db, id));
   // Payments asked for from a project PO go through a ใบขอเบิก (PRV): PM checks, the owner approves, then accounting pays by PV
   const poPayable = po.status === 'APPROVED' || po.status === 'ORDERED' || po.status === 'COMPLETED';
   // A PO from a ขอซื้อสินค้า PR skips the PRV: finance pays it straight on the PV menu
@@ -333,9 +343,26 @@ export default async function PoDetailPage({
         </div>
       )}
 
+      {po.paymentType === 'INSTALLMENT' && po.installments.length === 0 && po.status !== 'CANCELLED' && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 space-y-2">
+          <h3 className="text-sm font-semibold text-amber-900">ตารางงวดการจ่ายเงิน: รอบัญชีแบ่งงวด (%)</h3>
+          <p className="text-xs text-amber-800">PO นี้เลือกแบ่งจ่ายหลายงวด บัญชีเป็นคนกำหนดว่างวดละกี่ % เมื่อแบ่งแล้วหน้างานจึงขอเบิกทีละงวดได้</p>
+          {canSplit && (
+            <PoInstallmentsEditor poId={po.id} gross={po.gross} current={[]} />
+          )}
+        </div>
+      )}
+
       {po.installments.length > 0 && (
         <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-2">
           <h3 className="text-sm font-semibold text-slate-900">ตารางงวดการจ่ายเงิน</h3>
+          {canSplit && (
+            <PoInstallmentsEditor
+              poId={po.id}
+              gross={po.gross}
+              current={po.installments.map((i) => ({ name: i.name, percent: i.percent ?? '', condition: i.condition, conditionNote: i.conditionNote }))}
+            />
+          )}
           <table className="w-full text-xs">
             <thead className="bg-slate-50 text-slate-600">
               <tr>
@@ -350,7 +377,7 @@ export default async function PoDetailPage({
               {po.installments.map((inst) => (
                 <tr key={inst.id}>
                   <td className="px-3 py-2 font-medium">{inst.name}</td>
-                  <td className="px-3 py-2">{inst.condition}</td>
+                  <td className="px-3 py-2">{CONDITION_LABELS[inst.condition] ?? inst.condition}{inst.conditionNote ? ` · ${inst.conditionNote}` : ''}</td>
                   <td className="px-3 py-2 text-right">{inst.percent ? `${inst.percent}%` : '-'}</td>
                   <td className="px-3 py-2 text-right font-medium">
                     ฿{formatMoneyDisplay(inst.amount)}
