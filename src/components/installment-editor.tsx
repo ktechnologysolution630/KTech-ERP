@@ -2,6 +2,7 @@
 
 import type { InstallmentCondition } from '@/db/schema';
 import { D, sum } from '@/domain/money';
+import { CONDITION_LABELS } from '@/domain/installment';
 
 export interface InstallmentRowState {
   name: string;
@@ -10,12 +11,6 @@ export interface InstallmentRowState {
   conditionNote: string;
 }
 
-const CONDITION_LABELS: Record<InstallmentCondition, string> = {
-  BEFORE_PRODUCTION: 'ก่อนผลิต',
-  BEFORE_DELIVERY: 'ก่อนส่งของ',
-  AFTER_DELIVERY: 'หลังรับของ',
-  OTHER: 'อื่นๆ',
-};
 
 export function InstallmentEditor({
   rows,

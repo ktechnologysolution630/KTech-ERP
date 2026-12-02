@@ -16,7 +16,7 @@ describe('editing a payment claim (PRV)', () => {
   const claim = (overrides: Partial<CreatePrvInput> = {}): CreatePrvInput => ({
     projectId: f.projectA,
     vendorId: f.vendorPerson,
-    category: 'CONTRACTOR_PROGRESS',
+    category: 'EXPENSE',
     installmentNo: 1,
     retentionPercent: 5,
     whtRate: 3,

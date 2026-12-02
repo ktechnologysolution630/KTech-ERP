@@ -133,7 +133,7 @@ describe('Stock & PRV Services', () => {
   const claim = (overrides: Partial<CreatePrvInput> = {}): CreatePrvInput => ({
     projectId: f.projectA,
     vendorId: f.vendorPerson,
-    category: 'CONTRACTOR_PROGRESS',
+    category: 'EXPENSE',
     installmentNo: 1,
     retentionPercent: 5,
     whtRate: 3,
@@ -192,7 +192,7 @@ describe('Stock & PRV Services', () => {
 
     // Approval leaves an open payable for finance: paid now before VAT + VAT
     const [payable] = await db.select().from(payables).where(eq(payables.vendorId, f.vendorPerson));
-    expect(payable).toMatchObject({ sourceType: 'CONTRACTOR_CLAIM', beforeVat: '95000.00', vat: '7000.00', gross: '102000.00', status: 'OPEN' });
+    expect(payable).toMatchObject({ sourceType: 'EXPENSE', beforeVat: '95000.00', vat: '7000.00', gross: '102000.00', status: 'OPEN' });
     expect(payable.note).toContain(prv.prvNumber);
   });
 
