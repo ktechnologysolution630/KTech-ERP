@@ -102,7 +102,7 @@ export function SkuCombobox({
       {open && !(exact && matches.length === 1) && (
         <ul id={listId} role="listbox" style={listStyle} className="z-[60] w-max overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 text-xs shadow-lg">
           {matches.length === 0 ? (
-            <li className="px-3 py-2 text-slate-500">{items.length === 0 ? 'ยังไม่มีวัสดุในทะเบียน' : 'ไม่พบรหัสนี้ในทะเบียน — จะบันทึกเป็นวัสดุใหม่'}</li>
+            <li className="px-3 py-2 text-slate-500">{items.length === 0 ? 'ยังไม่มีวัสดุในทะเบียน' : 'ไม่พบในทะเบียน — กรอกชื่อแล้วเลือกหมวด ระบบจะออกรหัสต่อท้ายหมวดให้'}</li>
           ) : (
             <>
               {q && (

@@ -63,10 +63,36 @@ export const ITEM_GROUPS: readonly { code: string; category: StockCategory; name
 /** Groups offered once a category is chosen */
 export const groupsOfCategory = (category: string | null | undefined) => ITEM_GROUPS.filter((g) => g.category === category);
 
-/** Group an item code falls in; undefined for codes that do not follow CC-GG-NNN */
+/** Group key of a code: "10-03" for 10-03-007 and for 10-003-274 alike; '' for other codes */
+function groupKeyOf(code: string | null | undefined): string {
+  const m = /^(\d{1,3})-(\d{1,3})(?:-|$)/.exec((code ?? '').trim());
+  return m ? `${m[1]!.padStart(2, '0').slice(-2)}-${String(Number(m[2])).padStart(2, '0')}` : '';
+}
+
+/** Group an item code falls in; undefined for codes that do not follow CC-GG-NNN (10-003-274 counts as group 10-03) */
 export function groupOfItemCode(code: string | null | undefined) {
-  const m = /^(\d{2}-\d{2})-/.exec((code ?? '').trim());
-  return m ? ITEM_GROUPS.find((g) => g.code === m[1]) : undefined;
+  const key = groupKeyOf(code);
+  return key ? ITEM_GROUPS.find((g) => g.code === key) : undefined;
+}
+
+/**
+ * Next free code in a group, after the highest code the register already has there, written the
+ * way the register writes it: 10-03-007 → 10-03-008, 10-003-274 → 10-003-275. A group with no
+ * codes yet starts at CC-GG-001.
+ */
+export function nextItemCodeInGroup(codes: readonly string[], groupCode: string): string {
+  let best: { head: string; num: number; width: number } | null = null;
+  for (const raw of codes) {
+    const code = raw.trim();
+    if (groupKeyOf(code) !== groupCode) continue;
+    const m = /^(\d{1,3}-\d{1,3})-(\d+)$/.exec(code);
+    if (!m) continue;
+    const num = Number(m[2]);
+    if (!best || num > best.num) best = { head: m[1]!, num, width: m[2]!.length };
+  }
+  if (!best) return `${groupCode}-001`;
+  const next = best.num + 1;
+  return `${best.head}-${String(next).padStart(best.width, '0')}`;
 }
 
 /** Category and group to put on a line for a picked item: its code decides, else its own category */
