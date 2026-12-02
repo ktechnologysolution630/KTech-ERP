@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { classifyItem, groupOfItemCode, groupsOfCategory, ITEM_GROUPS } from '@/domain/item-groups';
+import { classifyItem, groupOfItemCode, groupsOfCategory, ITEM_GROUPS, nextItemCodeInGroup } from '@/domain/item-groups';
 import { STOCK_CATEGORIES } from '@/domain/stock';
 import { prSignatures } from '@/domain/pr-type';
 
@@ -33,5 +33,18 @@ describe('PR signatures', () => {
     expect(prSignatures('GOODS')).toEqual(['ผู้ขอซื้อ / ผู้จัดทำ', 'ผู้จัดการโครงการ (PM)']);
     expect(prSignatures('LABOR')).toEqual(['ผู้ขอจ้าง / ผู้จัดทำ', 'ผู้จัดการโครงการ (PM)']);
     expect(prSignatures('GOODS_AND_LABOR')).toEqual(['ผู้ขอซื้อ / ผู้จัดทำ', 'ผู้จัดการโครงการ (PM)']);
+  });
+});
+
+describe('next code in a group', () => {
+  test('follows the highest code the register has in the group', () => {
+    expect(nextItemCodeInGroup(['10-03-001', '10-03-007', '10-02-050', '20-03-099'], '10-03')).toBe('10-03-008');
+  });
+  test('keeps the register spelling of 3-digit groups', () => {
+    expect(nextItemCodeInGroup(['10-003-274', '10-003-099', 'MAT-6912-0001'], '10-03')).toBe('10-003-275');
+    expect(groupOfItemCode('10-003-274')?.name).toBe('เหล็กรูปพรรณ');
+  });
+  test('starts a new group at 001', () => {
+    expect(nextItemCodeInGroup(['10-03-001'], '40-01')).toBe('40-01-001');
   });
 });

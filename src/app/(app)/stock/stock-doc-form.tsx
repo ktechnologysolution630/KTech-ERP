@@ -9,6 +9,10 @@ import { DateInput } from '@/components/date-input';
 import { createStockDocAction } from './actions';
 import { SearchSelect } from '@/components/search-select';
 import { SkuCombobox } from '@/components/sku-combobox';
+import { ITEM_GROUPS, groupOfItemCode, nextItemCodeInGroup } from '@/domain/item-groups';
+import { detectItemType } from '@/domain/item-classify';
+import { normalizeSearch } from '@/lib/search-match';
+import { STOCK_CATEGORIES } from '@/domain/stock';
 
 export type StockDocKind = 'RECEIVE' | 'ISSUE' | 'TRANSFER' | 'BORROW';
 export interface StockDocOptions {
@@ -16,6 +20,8 @@ export interface StockDocOptions {
   /** Saved documents for the history list */
   docs: StockDocRow[];
   boqTree: BoqPickCategory[];
+  /** Item register (ทะเบียนสินค้า): codes a receipt can use even before the item is in stock */
+  register: { code: string; name: string; unit: string; category: string }[];
   meName: string;
   today: string;
 }
@@ -98,6 +104,12 @@ interface Line {
   discount: string;
   extraCost: string;
   note: string;
+  /** Category for a new stock item taken from the item register */
+  category?: string;
+  /** Item group for a material not in the register: it is added there under the group's next code */
+  groupCode?: string;
+  /** groupCode was chosen by hand, so typing no longer guesses it */
+  groupPicked?: boolean;
 }
 const emptyLine = (): Line => ({ stockItemId: '', sku: '', name: '', unit: '', quantity: '1', unitPrice: '', discount: '', extraCost: '', note: '' });
 const n = (v: string) => {
@@ -126,6 +138,15 @@ export function StockDocDialog({
   const projectsOnly = data.locations.filter((l) => l.projectId !== null);
   const itemBySku = useMemo(() => new Map(data.items.map((i) => [i.sku.toLowerCase(), i])), [data.items]);
   const itemById = useMemo(() => new Map(data.items.map((i) => [i.id, i])), [data.items]);
+  const registerByCode = useMemo(() => new Map(options.register.map((r) => [r.code.toLowerCase(), r])), [options.register]);
+  /** SKU choices: items in stock, then register codes not in stock yet (they become stock items on save) */
+  const skuOptions = useMemo(
+    () => [
+      ...data.items.map((it) => ({ id: it.id, sku: it.sku, name: it.name, unit: it.unit })),
+      ...options.register.filter((r) => !itemBySku.has(r.code.toLowerCase())).map((r) => ({ id: `reg:${r.code}`, sku: r.code, name: r.name, unit: r.unit, tag: 'ทะเบียนสินค้า' })),
+    ],
+    [data.items, options.register, itemBySku],
+  );
 
   const [kind, setKind] = useState<StockDocKind>(initialKind);
   const [docDate, setDocDate] = useState(options.today);
@@ -164,9 +185,49 @@ export function StockDocDialog({
   /** Typing a known SKU picks that item; anything else is a new item (receipts only).
    *  Receipts no longer ask for prices: cost comes from the item register's cost price. */
   const typeSku = (i: number, sku: string) => {
-    const it = itemBySku.get(sku.trim().toLowerCase());
-    setLine(i, it ? { sku: it.sku, stockItemId: it.id, name: it.name, unit: it.unit, unitPrice: it.unitCost ? String(it.unitCost) : '' } : { sku, stockItemId: '', unitPrice: '' });
+    const key = sku.trim().toLowerCase();
+    const it = itemBySku.get(key);
+    const reg = it ? undefined : registerByCode.get(key);
+    setLine(
+      i,
+      it
+        ? { sku: it.sku, stockItemId: it.id, name: it.name, unit: it.unit, unitPrice: it.unitCost ? String(it.unitCost) : '', category: undefined }
+        : reg
+          ? { sku: reg.code, stockItemId: '', name: reg.name, unit: reg.unit, unitPrice: '', category: reg.category || undefined }
+          : { sku, stockItemId: '', unitPrice: '', category: undefined, ...guessGroup(i, { sku }) },
+    );
   };
+  /** Group for a material that is not in the register: from a typed group code, else from its name */
+  const guessGroup = (i: number, next: { sku?: string; name?: string }): Partial<Line> => {
+    const cur = lines[i];
+    if (!cur || cur.groupPicked) return {};
+    const byCode = groupOfItemCode(next.sku ?? cur.sku);
+    if (byCode) return { groupCode: byCode.code };
+    const det = detectItemType(next.name ?? cur.name, options.register);
+    const g = det && ITEM_GROUPS.find((x) => x.category === det.category && x.name === det.group);
+    return g ? { groupCode: g.code } : {};
+  };
+  /** A name typed exactly as in the item register picks that register item */
+  const typeName = (i: number, name: string) => {
+    const q = normalizeSearch(name);
+    const it = q ? data.items.find((x) => normalizeSearch(x.name) === q) : undefined;
+    if (it) return typeSku(i, it.sku);
+    const reg = q ? options.register.find((r) => normalizeSearch(r.name) === q) : undefined;
+    if (reg) return typeSku(i, reg.code);
+    setLine(i, { name, ...guessGroup(i, { name }) });
+  };
+  /** Material neither in stock nor in the register: needs a group, gets a new register code */
+  const isUnregistered = (l: Line) => !l.stockItemId && !registerByCode.has(l.sku.trim().toLowerCase());
+  /** Codes the unregistered lines will get, in line order (the server hands out the same ones) */
+  const newCodes = useMemo(() => {
+    const taken = [...options.register.map((r) => r.code), ...data.items.map((it) => it.sku)];
+    return lines.map((l) => {
+      if (l.stockItemId || registerByCode.has(l.sku.trim().toLowerCase()) || !l.groupCode) return '';
+      const code = nextItemCodeInGroup(taken, l.groupCode);
+      taken.push(code);
+      return code;
+    });
+  }, [lines, options.register, data.items, registerByCode]);
   const pickItem = (i: number, id: string) => {
     const it = itemById.get(id);
     setLine(i, it ? { stockItemId: it.id, sku: it.sku, name: it.name, unit: it.unit } : { stockItemId: '', sku: '', name: '', unit: '' });
@@ -218,7 +279,12 @@ export function StockDocDialog({
       notes,
       lines: lines.map((l) => ({
         stockItemId: l.stockItemId || undefined,
-        newItem: !l.stockItemId && kind === 'RECEIVE' ? { sku: l.sku, name: l.name, unit: l.unit } : undefined,
+        newItem:
+          !l.stockItemId && kind === 'RECEIVE'
+            ? isUnregistered(l)
+              ? { sku: '', groupCode: l.groupCode, name: l.name, unit: l.unit }
+              : { sku: l.sku, name: l.name, unit: l.unit, category: l.category }
+            : undefined,
         quantity: Number(l.quantity),
         unitPrice: kind === 'RECEIVE' ? n(l.unitPrice) : undefined,
         discount: kind === 'RECEIVE' ? n(l.discount) : undefined,
@@ -569,11 +635,39 @@ export function StockDocDialog({
                             </div>
                           </td>
                           <td className="w-32 px-1 py-2">
-                            <SkuCombobox items={data.items} value={l.sku} onType={(text) => typeSku(i, text)} onPick={(it) => typeSku(i, it.sku)} required ariaLabel={`SKU รายการที่ ${i + 1}`} />
-                            {l.sku && !l.stockItemId && <span className="mt-0.5 block text-[10px] text-amber-700">วัสดุใหม่</span>}
+                            <SkuCombobox items={skuOptions} value={l.sku} onType={(text) => typeSku(i, text)} onPick={(it) => typeSku(i, it.sku)} ariaLabel={`SKU รายการที่ ${i + 1}`} />
+                            {l.sku && !l.stockItemId && (
+                              <span className="mt-0.5 block text-[10px] text-amber-700">{registerByCode.has(l.sku.trim().toLowerCase()) ? 'จากทะเบียนสินค้า (ยังไม่มีในสต็อก)' : 'ไม่มีในทะเบียน'}</span>
+                            )}
                           </td>
                           <td className="w-48 px-1 py-2">
-                            <input value={l.name} onChange={(e) => setLine(i, { name: e.target.value })} readOnly={Boolean(l.stockItemId)} placeholder="กรอกรายการวัสดุ" required aria-label={`รายการที่ ${i + 1}`} className={cell} />
+                            <input value={l.name} onChange={(e) => typeName(i, e.target.value)} readOnly={Boolean(l.stockItemId)} placeholder="กรอกรายการวัสดุ" required aria-label={`รายการที่ ${i + 1}`} className={cell} />
+                            {isUnregistered(l) && (l.sku.trim() || l.name.trim()) && (
+                              <div className="mt-1 space-y-0.5">
+                                <select
+                                  value={l.groupCode ?? ''}
+                                  onChange={(e) => setLine(i, { groupCode: e.target.value || undefined, groupPicked: true })}
+                                  required
+                                  aria-label={`หมวดวัสดุรายการที่ ${i + 1}`}
+                                  className={`${cell} py-1`}
+                                >
+                                  <option value="">เลือกหมวดวัสดุ (ยังไม่มีในทะเบียน)</option>
+                                  {STOCK_CATEGORIES.map((c) => {
+                                    const groups = ITEM_GROUPS.filter((g) => g.category === c);
+                                    return groups.length === 0 ? null : (
+                                      <optgroup key={c} label={c}>
+                                        {groups.map((g) => (
+                                          <option key={g.code} value={g.code}>
+                                            {g.code} {g.name}
+                                          </option>
+                                        ))}
+                                      </optgroup>
+                                    );
+                                  })}
+                                </select>
+                                {newCodes[i] && <span className="block text-[10px] text-emerald-700">เพิ่มเข้าทะเบียนเป็นรหัส {newCodes[i]}</span>}
+                              </div>
+                            )}
                           </td>
                           <td className="w-20 px-1 py-2">
                             <input type="number" step="any" min={0.001} value={l.quantity} onChange={(e) => setLine(i, { quantity: e.target.value })} required aria-label={`จำนวนรายการที่ ${i + 1}`} className={`${cell} text-right`} />

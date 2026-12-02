@@ -1,12 +1,14 @@
 import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { type Db } from '@/db/client';
-import { boqLines, boqs, projects, stockDocs, stockItems, stockMovements, users, vendors, type SessionUser, type StockDocType } from '@/db/schema';
+import { boqLines, boqs, items, projects, stockDocs, stockItems, stockMovements, users, vendors, type SessionUser, type StockDocType } from '@/db/schema';
 import { DomainError } from '@/domain/errors';
 import { D, round2, sum, type Decimal } from '@/domain/money';
+import { ITEM_GROUPS, nextItemCodeInGroup } from '@/domain/item-groups';
 import { DEFAULT_STOCK_CATEGORY, STOCK_CATEGORIES } from '@/domain/stock';
 import { assertCan, can, isSiteScopedOnly } from '@/server/policy';
 import { logActivity } from './activity';
+import { ensureUnit } from './master';
 import { nextDocNumber } from './numbering';
 import { applyStockMovement } from './stock';
 
@@ -23,7 +25,10 @@ const lineSchema = z
     stockItemId: uuid.optional(),
     newItem: z
       .object({
-        sku: z.string().trim().min(1, 'กรุณากรอกรหัส SKU').max(60),
+        /** Blank when groupCode is given: the next code of that group in the item register is used */
+        sku: z.string().trim().max(60).default(''),
+        /** Item group (e.g. 10-03): a material not in the item register is added there under the group's next code */
+        groupCode: z.string().trim().max(10).optional(),
         name: z.string().trim().min(1, 'กรุณากรอกรายการวัสดุ').max(300),
         unit: z.string().trim().min(1, 'กรุณากรอกหน่วย').max(30),
         category: z.string().trim().max(60).optional(),
@@ -35,7 +40,8 @@ const lineSchema = z
     extraCost: money.optional(),
     note: text(500),
   })
-  .refine((l) => Boolean(l.stockItemId) !== Boolean(l.newItem), { message: 'กรุณาเลือกวัสดุในแต่ละรายการ' });
+  .refine((l) => Boolean(l.stockItemId) !== Boolean(l.newItem), { message: 'กรุณาเลือกวัสดุในแต่ละรายการ' })
+  .refine((l) => !l.newItem || l.newItem.sku !== '' || Boolean(l.newItem.groupCode), { message: 'กรุณากรอกรหัส SKU หรือเลือกหมวดวัสดุ' });
 
 const docSchema = z.object({
   type: z.enum(['RECEIVE', 'ISSUE', 'TRANSFER', 'BORROW']),
@@ -179,13 +185,25 @@ export async function createStockDoc(db: Db, actor: SessionUser, input: StockDoc
       const line = d.lines[i]!;
       let stockItemId = line.stockItemId;
       if (line.newItem) {
-        const sku = line.newItem.sku;
+        let sku = line.newItem.sku;
+        let category = line.newItem.category;
+        const [inRegister] = sku ? await tx.select({ id: items.id }).from(items).where(eq(items.code, sku)).limit(1) : [];
+        if (!inRegister && line.newItem.groupCode) {
+          // Not in the item register: add it at the end of its group so stock and register share one code
+          const group = ITEM_GROUPS.find((g) => g.code === line.newItem!.groupCode);
+          if (!group) throw new DomainError('INVALID_STOCK', `รายการที่ ${i + 1}: ไม่พบหมวดวัสดุ ${line.newItem.groupCode}`);
+          const codes = await tx.select({ code: items.code }).from(items);
+          const stockSkus = await tx.select({ sku: stockItems.sku }).from(stockItems);
+          sku = nextItemCodeInGroup([...codes.map((c) => c.code), ...stockSkus.map((c) => c.sku)], group.code);
+          category = group.category;
+          await tx.insert(items).values({ code: sku, name: line.newItem.name, unitId: await ensureUnit(tx, line.newItem.unit), category: group.category });
+        }
         const [taken] = await tx.select({ id: stockItems.id }).from(stockItems).where(eq(stockItems.sku, sku)).limit(1);
         if (taken) throw new DomainError('INVALID_STOCK', `รายการที่ ${i + 1}: รหัส SKU ${sku} มีอยู่แล้ว กรุณาเลือกจากรายการแทน`);
-        const category = line.newItem.category && (STOCK_CATEGORIES as readonly string[]).includes(line.newItem.category) ? line.newItem.category : DEFAULT_STOCK_CATEGORY;
+        const stockCategory = category && (STOCK_CATEGORIES as readonly string[]).includes(category) ? category : DEFAULT_STOCK_CATEGORY;
         const [created] = await tx
           .insert(stockItems)
-          .values({ sku, name: line.newItem.name, unit: line.newItem.unit, category, unitCost: values[i]?.unitCost.toFixed(2) ?? '0' })
+          .values({ sku, name: line.newItem.name, unit: line.newItem.unit, category: stockCategory, unitCost: values[i]?.unitCost.toFixed(2) ?? '0' })
           .returning();
         stockItemId = created!.id;
       }
