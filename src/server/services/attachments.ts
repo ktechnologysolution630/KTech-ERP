@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto';
 import { put } from '@vercel/blob';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, count, desc, eq } from 'drizzle-orm';
 import { type Db } from '@/db/client';
 import {
   attachments,
@@ -20,6 +20,8 @@ const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
 const MAX_CAPTION = 500;
+/** Photos one daily construction report can hold (matches the report form). */
+export const MAX_DAILY_REPORT_PHOTOS = 30;
 
 const STORED_FILE_URL = /^\/api\/upload\?id=([0-9a-f-]{36})$/;
 
@@ -101,6 +103,15 @@ export async function addAttachment(
   await assertEntityAccess(db, actor, input.entityType, input.entityId);
   if (input.kind === 'PHOTO' && !PHOTO_TYPES.includes(input.file.type)) {
     throw new DomainError('INVALID_FILE', 'รูปภาพต้องเป็นไฟล์ JPG, PNG, WebP หรือ GIF');
+  }
+  if (input.entityType === 'DAILY_REPORT' && input.kind === 'PHOTO') {
+    const [{ n }] = await db
+      .select({ n: count() })
+      .from(attachments)
+      .where(and(eq(attachments.entityType, 'DAILY_REPORT'), eq(attachments.entityId, input.entityId), eq(attachments.kind, 'PHOTO')));
+    if (n >= MAX_DAILY_REPORT_PHOTOS) {
+      throw new DomainError('INVALID_FILE', `แนบรูปได้สูงสุด ${MAX_DAILY_REPORT_PHOTOS} รูปต่อรายงาน`);
+    }
   }
   const stored = await storeFile(db, input.file);
   const [inserted] = await db
