@@ -146,6 +146,17 @@ describe('uploaded file storage', () => {
     });
   });
 
+  test('a daily report holds up to 30 photos', async () => {
+    const report = await saveDailyReport(db, pm, projectId, null, { reportDate: '2026-11-03' });
+    for (let i = 1; i <= 30; i++) {
+      await addAttachment(db, pm, { entityType: 'DAILY_REPORT', entityId: report.id, file: png(`รูป${i}.png`), kind: 'PHOTO', caption: `รูปที่ ${i}` });
+    }
+    await expect(addAttachment(db, pm, { entityType: 'DAILY_REPORT', entityId: report.id, file: png('เกิน.png'), kind: 'PHOTO' })).rejects.toMatchObject({ status: 400 });
+    const view = await getDailyReport(db, pm, report.id);
+    expect(view.photos).toHaveLength(30);
+    expect(view.photos[29]).toMatchObject({ caption: 'รูปที่ 30' });
+  });
+
   test('a photo attached to a daily report opens from the weekly report', async () => {
     const report = await saveDailyReport(db, pm, projectId, null, { reportDate: '2026-11-03' });
     await addAttachment(db, pm, { entityType: 'DAILY_REPORT', entityId: report.id, file: png('หน้างาน.png'), kind: 'PHOTO' });
