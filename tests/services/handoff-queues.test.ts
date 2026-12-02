@@ -83,7 +83,7 @@ describe('work waits at the next department', () => {
       poId,
       projectId: prefill.projectId,
       vendorId: prefill.vendorId,
-      category: 'CONTRACTOR_PROGRESS',
+      category: 'EXPENSE',
       installmentNo: 1,
       retentionPercent: 0,
       whtRate: 3,

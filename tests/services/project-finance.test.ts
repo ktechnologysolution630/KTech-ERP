@@ -123,7 +123,7 @@ describe('project finance services', () => {
     const prv = await createPrv(db, f.users.foreman, {
       projectId: f.projectA,
       vendorId: f.vendorPerson,
-      category: 'CONTRACTOR_PROGRESS',
+      category: 'EXPENSE',
       installmentNo: 1,
       retentionPercent: 5,
       whtRate: 3,
@@ -134,7 +134,7 @@ describe('project finance services', () => {
     await transitionPrv(db, f.users.foreman, prv.id, 'submit');
     await transitionPrv(db, f.users.pm, prv.id, 'verify');
     await transitionPrv(db, f.users.owner, prv.id, 'approve');
-    const [claimPayable] = await db.select().from(payables).where(eq(payables.sourceType, 'CONTRACTOR_CLAIM'));
+    const [claimPayable] = await db.select().from(payables).where(eq(payables.sourceType, 'EXPENSE'));
     expect(claimPayable!.projectId).toBe(f.projectA);
   }
 

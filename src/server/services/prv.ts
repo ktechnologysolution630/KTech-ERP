@@ -79,6 +79,10 @@ function parse<T>(schema: z.ZodType<T, z.ZodTypeDef, unknown>, input: unknown): 
   return r.data;
 }
 
+/** Contractor installments are paid only against a PO: PR ค่าแรงช่าง → PO → PRV */
+export const CONTRACTOR_NEEDS_PO =
+  'ใบเบิกงวดผู้รับเหมาต้องเปิดจาก PO ค่าแรงช่าง ไปที่เมนู ค่าแรง / งวดงาน › รับ PO ค่าแรงช่าง แล้วกดขอเบิก ถ้ายังไม่มี PO ให้เปิดใบขอซื้อ (PR) ขอจ้างช่างก่อน';
+
 /** A PO from a ขอซื้อสินค้า PR skips the PRV: finance pays it on the PV menu */
 export const GOODS_PO_ON_PV = 'PO นี้มาจากใบขอซื้อสินค้า (ค่าของ) การเงินทำจ่ายที่เมนูใบสำคัญจ่าย (PV) ได้เลย ไม่ต้องเปิดใบขอเบิก (PRV)';
 
@@ -395,6 +399,7 @@ async function withClaimed(
 export async function createPrv(db: Db, actor: SessionUser, input: CreatePrvInput) {
   const data = parse(createSchema, input);
   assertCan(actor, 'prv.create', { projectId: data.projectId });
+  if (data.category === 'CONTRACTOR_PROGRESS' && !data.poId) throw new DomainError('PO_REQUIRED', CONTRACTOR_NEEDS_PO);
   const totals = computePrvTotals(data.items, data);
   if (totals.total.lte(0)) throw new DomainError('INVALID_PRV', 'ยอดขอเบิกต้องมากกว่า 0');
 
@@ -480,6 +485,7 @@ export async function updatePrv(db: Db, actor: SessionUser, id: string, input: C
     if (!vendor) throw new DomainError('NOT_FOUND', 'ไม่พบผู้รับเงินที่เลือก', 404);
     // A claim opened from a PO stays on that PO
     const poId = prv.poId ?? data.poId;
+    if (data.category === 'CONTRACTOR_PROGRESS' && !poId) throw new DomainError('PO_REQUIRED', CONTRACTOR_NEEDS_PO);
     if (poId) await checkPoClaim(tx, { ...data, poId }, totals.total.plus(totals.vat), prv.id);
     await checkTasksInProject(tx, data.projectId, data.items);
 

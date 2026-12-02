@@ -116,7 +116,9 @@ export function PrvFormClient({
   const [error, setError] = useState<string | null>(null);
   const [projectId, setProjectId] = useState(existing?.projectId ?? prefill?.projectId ?? initialProjectId ?? projects[0]?.id ?? '');
   const [vendorId, setVendorId] = useState(existing?.vendorId ?? prefill?.vendorId ?? '');
-  const [category, setCategory] = useState<(typeof PRV_NEW_CATEGORIES)[number]>(existing?.category ?? 'CONTRACTOR_PROGRESS');
+  const [category, setCategory] = useState<(typeof PRV_NEW_CATEGORIES)[number]>(existing?.category ?? (po ? 'CONTRACTOR_PROGRESS' : 'EXPENSE'));
+  // Contractor installments come only from a PO (PR ค่าแรงช่าง → PO → PRV); an older one keeps its choice to be changed
+  const categories = PRV_NEW_CATEGORIES.filter((c) => c !== 'CONTRACTOR_PROGRESS' || po || existing?.category === c);
   const [installmentNo, setInstallmentNo] = useState(existing?.installmentNo ?? prefill?.installmentNo ?? 1);
   const [date, setDate] = useState(existing?.date ?? bangkokDateString());
   // A PO claim has no retention unless the user adds it; VAT and withholding follow the PO and the payee
@@ -261,12 +263,20 @@ export function PrvFormClient({
               <label className="block">
                 <span className="block font-medium text-slate-700 mb-1">ประเภทการขอเบิก *</span>
                 <select value={category} onChange={(e) => setCategory(e.target.value as typeof category)} className={field}>
-                  {PRV_NEW_CATEGORIES.map((c) => (
+                  {categories.map((c) => (
                     <option key={c} value={c}>
                       {PRV_CATEGORY_LABELS[c]}
                     </option>
                   ))}
                 </select>
+                {!po && (
+                  <span className={`mt-1 block text-[11px] ${category === 'CONTRACTOR_PROGRESS' ? 'text-rose-600 font-medium' : 'text-slate-500'}`}>
+                    เบิกงวดผู้รับเหมา/ค่าแรงช่าง เปิดจากเมนู{' '}
+                    <Link href="/labor-po" className="text-blue-600 hover:underline">
+                      รับ PO ค่าแรงช่าง
+                    </Link>
+                  </span>
+                )}
               </label>
               <label className="block">
                 <span className="block font-medium text-slate-700 mb-1">ผู้รับเงิน / ผู้รับเหมา *</span>

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { createPrv, getPrvById, listTaskClaimProgress, transitionPrv, type CreatePrvInput } from '@/server/services/prv';
+import { createPrv, getPrvById, listTaskClaimProgress, transitionPrv, updatePrv, type CreatePrvInput } from '@/server/services/prv';
 import { createTask } from '@/server/services/tasks';
 import { createTestDb } from '../helpers/test-db';
 import { seedBasics } from '../helpers/fixtures';
@@ -16,7 +16,7 @@ describe('claim % taken from the project board', () => {
   const claim = (taskId: string | null, progressPercent: number, projectId = f.projectA): CreatePrvInput => ({
     projectId,
     vendorId: f.vendorPerson,
-    category: 'CONTRACTOR_PROGRESS',
+    category: 'EXPENSE',
     installmentNo: 1,
     items: [{ description: 'งานฐานราก', quantity: 1, unit: 'งาน', unitPrice: 100000, progressPercent, taskId }],
   });
@@ -49,5 +49,20 @@ describe('claim % taken from the project board', () => {
   it('refuses a board task from another project', async () => {
     const other = await createTask(db, f.users.admin, f.projectB, { title: 'งานหลังคา', progress: 50 });
     await expect(createPrv(db, f.users.admin, claim(other.id, 50))).rejects.toMatchObject({ code: 'INVALID_PRV' });
+  });
+});
+
+describe('contractor installments need a PO', () => {
+  it('a contractor claim without a PO is refused, on open and on edit; an expense claim is not', async () => {
+    const db = await createTestDb();
+    const f = await seedBasics(db);
+    const base = {
+      projectId: f.projectA,
+      vendorId: f.vendorPerson,
+      items: [{ description: 'ค่าแรงช่าง', quantity: 1, unit: 'งาน', unitPrice: 10000, progressPercent: 100 }],
+    };
+    await expect(createPrv(db, f.users.foreman, { ...base, category: 'CONTRACTOR_PROGRESS', installmentNo: 1 })).rejects.toMatchObject({ code: 'PO_REQUIRED' });
+    const expense = await createPrv(db, f.users.foreman, { ...base, category: 'EXPENSE' });
+    await expect(updatePrv(db, f.users.foreman, expense.id, { ...base, category: 'CONTRACTOR_PROGRESS', installmentNo: 1 })).rejects.toMatchObject({ code: 'PO_REQUIRED' });
   });
 });

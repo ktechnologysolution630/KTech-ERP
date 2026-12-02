@@ -95,7 +95,7 @@ describe('approval centre', () => {
     const prv = await createPrv(db, f.users.foreman, {
       projectId: f.projectA,
       vendorId: f.vendorPerson,
-      category: 'CONTRACTOR_PROGRESS',
+      category: 'EXPENSE',
       installmentNo: 1,
       retentionPercent: 5,
       whtRate: 3,
