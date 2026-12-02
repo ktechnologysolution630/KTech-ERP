@@ -8,6 +8,7 @@ import type { BoqPickCategory, StockDocRow } from '@/server/services/stock-docs'
 import { DateInput } from '@/components/date-input';
 import { createStockDocAction } from './actions';
 import { SearchSelect } from '@/components/search-select';
+import { SkuCombobox } from '@/components/sku-combobox';
 
 export type StockDocKind = 'RECEIVE' | 'ISSUE' | 'TRANSFER' | 'BORROW';
 export interface StockDocOptions {
@@ -544,13 +545,6 @@ export function StockDocDialog({
               </button>
             }
           >
-            <datalist id="stock-doc-skus">
-              {data.items.map((it) => (
-                <option key={it.id} value={it.sku}>
-                  {it.name}
-                </option>
-              ))}
-            </datalist>
             <div className="overflow-x-auto">
               {kind === 'RECEIVE' ? (
                 <table className="w-full min-w-[760px] text-xs">
@@ -575,7 +569,7 @@ export function StockDocDialog({
                             </div>
                           </td>
                           <td className="w-32 px-1 py-2">
-                            <input value={l.sku} onChange={(e) => typeSku(i, e.target.value)} list="stock-doc-skus" placeholder="กรอกรหัส SKU" required aria-label={`SKU รายการที่ ${i + 1}`} className={cell} />
+                            <SkuCombobox items={data.items} value={l.sku} onType={(text) => typeSku(i, text)} onPick={(it) => typeSku(i, it.sku)} required ariaLabel={`SKU รายการที่ ${i + 1}`} />
                             {l.sku && !l.stockItemId && <span className="mt-0.5 block text-[10px] text-amber-700">วัสดุใหม่</span>}
                           </td>
                           <td className="w-48 px-1 py-2">

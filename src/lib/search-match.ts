@@ -107,3 +107,19 @@ export function similarBySearch<T>(list: readonly T[], query: string, text: (ite
     .slice(0, limit)
     .map((x) => x.item);
 }
+
+/**
+ * Code typed from its start: "10" finds codes of group 10 (10-003-274) but not 21-010-005, and
+ * "10003" finds "10-003-274" (dashes and spaces are ignored). A blank query matches all.
+ */
+export function codeStartsWith(code: string, query: string): boolean {
+  const q = compact(normalizeSearch(query));
+  if (!q) return true;
+  return compact(normalizeSearch(code)).startsWith(q);
+}
+
+/** True when a query looks like a code (digits, latin letters, dashes) rather than a name */
+export function looksLikeCode(query: string): boolean {
+  const q = query.trim();
+  return q !== '' && /^[0-9a-z\-_/. ]+$/i.test(q) && /\d/.test(q);
+}
