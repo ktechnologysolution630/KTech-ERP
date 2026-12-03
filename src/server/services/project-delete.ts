@@ -332,7 +332,7 @@ export async function deleteProject(db: Db, actor: SessionUser, projectId: strin
         entityType: 'PROJECT',
         entityId: projectId,
         action: 'project.delete',
-        userId: actor.id,
+        userId: actor.id, actor,
         note: `${project.code} ${project.name}`,
         data: {
           pos: d.poIds.length,

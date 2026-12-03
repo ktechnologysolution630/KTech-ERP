@@ -1,8 +1,10 @@
-import { eq } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNull, lte } from 'drizzle-orm';
 import { SignJWT, jwtVerify } from 'jose';
 import { cookies } from 'next/headers';
 import { type Db } from '@/db/client';
-import { projectMembers, projects, userRoles, users, type SessionUser } from '@/db/schema';
+import { approvalDelegations, projectMembers, projects, userRoles, users, type ActingFor, type SessionUser } from '@/db/schema';
+import { delegableRoles } from '@/domain/delegation';
+import { bangkokDateString } from '@/domain/thai';
 import { verifyPassword } from './password';
 
 export type { SessionUser };
@@ -44,7 +46,7 @@ export async function loadSessionUserById(db: Db, userId: string): Promise<Sessi
   const [user] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
   if (!user || !user.active) return null;
 
-  const [rolesRows, memberRows, pmRows] = await Promise.all([
+  const [rolesRows, memberRows, pmRows, actingFor] = await Promise.all([
     db
       .select({ role: userRoles.role })
       .from(userRoles)
@@ -55,6 +57,7 @@ export async function loadSessionUserById(db: Db, userId: string): Promise<Sessi
       .where(eq(projectMembers.userId, user.id)),
     // The PM named on a project works on it even when nobody added them to its team
     db.select({ projectId: projects.id }).from(projects).where(eq(projects.pmUserId, user.id)),
+    loadActingFor(db, user.id),
   ]);
 
   return {
@@ -64,7 +67,46 @@ export async function loadSessionUserById(db: Db, userId: string): Promise<Sessi
     roles: rolesRows.map((r) => r.role),
     projectIds: [...new Set([...memberRows, ...pmRows].map((m) => m.projectId))],
     hiddenMenus: user.hiddenMenus,
+    ...(actingFor.length ? { actingFor } : {}),
   };
+}
+
+/** The approvers this user stands in for today (ผู้อนุมัติแทน), with the roles and projects they approve for */
+async function loadActingFor(db: Db, userId: string): Promise<ActingFor[]> {
+  const today = bangkokDateString();
+  const rows = await db
+    .select({
+      id: approvalDelegations.id,
+      delegatorId: approvalDelegations.delegatorId,
+      endDate: approvalDelegations.endDate,
+      name: users.name,
+    })
+    .from(approvalDelegations)
+    .innerJoin(users, and(eq(users.id, approvalDelegations.delegatorId), eq(users.active, true)))
+    .where(
+      and(
+        eq(approvalDelegations.delegateId, userId),
+        isNull(approvalDelegations.cancelledAt),
+        lte(approvalDelegations.startDate, today),
+        gte(approvalDelegations.endDate, today),
+      ),
+    );
+  if (rows.length === 0) return [];
+  const ids = [...new Set(rows.map((r) => r.delegatorId))];
+  const [roleRows, memberRows, pmRows] = await Promise.all([
+    db.select({ userId: userRoles.userId, role: userRoles.role }).from(userRoles).where(inArray(userRoles.userId, ids)),
+    db.select({ userId: projectMembers.userId, projectId: projectMembers.projectId }).from(projectMembers).where(inArray(projectMembers.userId, ids)),
+    db.select({ userId: projects.pmUserId, projectId: projects.id }).from(projects).where(inArray(projects.pmUserId, ids)),
+  ]);
+  const out: ActingFor[] = [];
+  for (const r of rows) {
+    if (out.some((a) => a.userId === r.delegatorId)) continue;
+    const roles = delegableRoles(roleRows.filter((x) => x.userId === r.delegatorId).map((x) => x.role));
+    if (roles.length === 0) continue;
+    const projectIds = [...new Set([...memberRows, ...pmRows].filter((x) => x.userId === r.delegatorId).map((x) => x.projectId))];
+    out.push({ delegationId: r.id, userId: r.delegatorId, name: r.name, roles, projectIds, endDate: r.endDate });
+  }
+  return out;
 }
 
 export async function authenticate(

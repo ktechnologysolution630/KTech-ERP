@@ -123,7 +123,7 @@ async function saveVendorContact(tx: Db, actor: SessionUser, vendorId: string, c
   if (!vendor || vendor.contactPerson === name) return;
   await tx.update(vendors).set({ contactPerson: name, updatedAt: new Date() }).where(eq(vendors.id, vendorId));
   await logActivity(tx, {
-    userId: actor.id,
+    userId: actor.id, actor,
     entityType: 'VENDOR',
     entityId: vendorId,
     action: 'UPDATE',
@@ -487,7 +487,7 @@ export async function createPo(
       entityType: 'PO',
       entityId: created.id,
       action: 'create',
-      userId: actor.id,
+      userId: actor.id, actor,
     });
 
     return { id: created.id, number: created.number };
@@ -580,7 +580,7 @@ export async function updatePo(
         entityType: 'PO',
         entityId: id,
         action: 'update',
-        userId: actor.id,
+        userId: actor.id, actor,
       });
       return;
     }
@@ -678,7 +678,7 @@ export async function updatePo(
         entityType: 'PO',
         entityId: id,
         action: 'update',
-        userId: actor.id,
+        userId: actor.id, actor,
         note: `สร้างฉบับแก้ไขครั้งที่ ${nextRev}: ${payload.reason}`,
       });
       return;
@@ -725,7 +725,7 @@ export async function submitPo(db: Db, actor: SessionUser, id: string): Promise<
         entityType: 'PO',
         entityId: id,
         action: 'submit',
-        userId: actor.id,
+        userId: actor.id, actor,
         note: `ส่งขออนุมัติฉบับแก้ไขครั้งที่ ${po.currentRevision}`,
       });
       return;
@@ -768,7 +768,7 @@ export async function submitPo(db: Db, actor: SessionUser, id: string): Promise<
       entityType: 'PO',
       entityId: id,
       action: 'submit',
-      userId: actor.id,
+      userId: actor.id, actor,
     });
 
     // The PO now commits its BOQ budget
@@ -827,7 +827,7 @@ export async function reviewPo(db: Db, actor: SessionUser, id: string): Promise<
       .update(pos)
       .set({ status: 'PENDING_APPROVAL', reviewedBy: actor.id, reviewedAt: new Date(), updatedAt: new Date() })
       .where(eq(pos.id, id));
-    await logActivity(tx, { entityType: 'PO', entityId: id, action: 'review', userId: actor.id });
+    await logActivity(tx, { entityType: 'PO', entityId: id, action: 'review', userId: actor.id, actor });
     await notifyPoApprovers(tx, po);
   });
 }
@@ -989,7 +989,7 @@ export async function approvePo(db: Db, actor: SessionUser, id: string): Promise
         entityType: 'PO',
         entityId: id,
         action: 'approve',
-        userId: actor.id,
+        userId: actor.id, actor,
         note: `อนุมัติฉบับแก้ไขครั้งที่ ${po.currentRevision}`,
       });
       await checkBoqUsageAlerts(tx, touchedBoqLineIds);
@@ -1025,7 +1025,7 @@ export async function approvePo(db: Db, actor: SessionUser, id: string): Promise
       entityType: 'PO',
       entityId: id,
       action: 'approve',
-      userId: actor.id,
+      userId: actor.id, actor,
     });
 
     await notify(tx, [po.createdBy], {
@@ -1078,7 +1078,7 @@ export async function rejectPo(
         entityType: 'PO',
         entityId: id,
         action: 'reject',
-        userId: actor.id,
+        userId: actor.id, actor,
         note: `ตีกลับฉบับแก้ไข: ${cleanReason}`,
       });
       return;
@@ -1110,7 +1110,7 @@ export async function rejectPo(
       entityType: 'PO',
       entityId: id,
       action: 'reject',
-      userId: actor.id,
+      userId: actor.id, actor,
       note: cleanReason,
     });
 
@@ -1147,7 +1147,7 @@ export async function markOrdered(db: Db, actor: SessionUser, id: string): Promi
       entityType: 'PO',
       entityId: id,
       action: 'order',
-      userId: actor.id,
+      userId: actor.id, actor,
     });
   });
 }
@@ -1196,7 +1196,7 @@ export async function cancelPo(
       entityType: 'PO',
       entityId: id,
       action: 'cancel',
-      userId: actor.id,
+      userId: actor.id, actor,
       note: cleanReason,
     });
 

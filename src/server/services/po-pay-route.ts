@@ -142,7 +142,7 @@ export async function requestGoodsPoPayment(db: Db, actor: SessionUser, poId: st
         note,
       })
       .returning();
-    await logActivity(tx, { userId: actor.id, entityType: 'PO', entityId: po.id, action: 'PV_REQUESTED', data: { payableId: created!.id, gross: gross.toFixed(2) } });
+    await logActivity(tx, { userId: actor.id, actor, entityType: 'PO', entityId: po.id, action: 'PV_REQUESTED', data: { payableId: created!.id, gross: gross.toFixed(2) } });
     return { payableId: created!.id, vendorId: po.vendorId };
   });
 }

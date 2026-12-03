@@ -53,6 +53,8 @@ export interface ApprovalItem {
   href: string;
   /** A PR outside or over the BOQ at the PM's step: approving needs the reason */
   needsBoqReason?: boolean;
+  /** Waits on this user only as ผู้อนุมัติแทน of these approvers */
+  onBehalfOf?: string[];
 }
 
 export interface ApprovalProjectGroup {

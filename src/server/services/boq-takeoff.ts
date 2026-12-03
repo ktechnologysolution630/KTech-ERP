@@ -160,7 +160,7 @@ export async function createTakeoff(db: Db, actor: SessionUser, input: CreateTak
       .insert(boqTakeoffs)
       .values({ number, name: data.name, projectId: data.projectId, data: emptyTakeoffData(), createdBy: actor.id, updatedBy: actor.id })
       .returning();
-    await logActivity(tx, { entityType: 'BOQ_TAKEOFF', entityId: row!.id, action: 'CREATE', userId: actor.id, data: { number } });
+    await logActivity(tx, { entityType: 'BOQ_TAKEOFF', entityId: row!.id, action: 'CREATE', userId: actor.id, actor, data: { number } });
     return { id: row!.id, number };
   });
 }
@@ -201,7 +201,7 @@ export async function deleteTakeoff(db: Db, actor: SessionUser, id: string): Pro
   if (!canDelete(actor, row)) throw new DomainError('FORBIDDEN', 'ลบได้เฉพาะผู้สร้างงานถอดแบบ หรือผู้ดูแลระบบ', 403);
   await db.transaction(async (tx) => {
     await tx.delete(boqTakeoffs).where(eq(boqTakeoffs.id, id));
-    await logActivity(tx, { entityType: 'BOQ_TAKEOFF', entityId: id, action: 'DELETE', userId: actor.id, data: { number: row.number, name: row.name } });
+    await logActivity(tx, { entityType: 'BOQ_TAKEOFF', entityId: id, action: 'DELETE', userId: actor.id, actor, data: { number: row.number, name: row.name } });
   });
 }
 
@@ -259,7 +259,7 @@ export async function sendTakeoffToProjectBoq(
       entityType: 'BOQ_TAKEOFF',
       entityId: id,
       action: 'SEND_TO_BOQ',
-      userId: actor.id,
+      userId: actor.id, actor,
       data: { boqNumber: boq.number, projectId, lines: added.length },
     });
     return { boq, added: added.length };

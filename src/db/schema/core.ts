@@ -35,6 +35,20 @@ export type SessionUser = {
   roles: Role[];
   projectIds: string[];
   hiddenMenus: MenuKey[];
+  /**
+   * ผู้อนุมัติแทน in force today: the approvers this user stands in for. Only approval decisions use
+   * their roles and projects (see policy.ts); everything else follows the user's own roles.
+   */
+  actingFor?: ActingFor[];
+};
+
+export type ActingFor = {
+  delegationId: string;
+  userId: string;
+  name: string;
+  roles: Role[];
+  projectIds: string[];
+  endDate: string;
 };
 
 export const appMeta = pgTable('app_meta', {

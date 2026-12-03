@@ -100,7 +100,7 @@ export async function requestPrepaid(
       .returning();
 
     await logActivity(tx, {
-      userId: actor.id,
+      userId: actor.id, actor,
       entityType: 'PO',
       entityId: po.id,
       action: 'PREPAID_REQUESTED',
@@ -182,7 +182,7 @@ export async function requestInstallment(
       .returning();
 
     await logActivity(tx, {
-      userId: actor.id,
+      userId: actor.id, actor,
       entityType: 'PO',
       entityId: po.id,
       action: 'INSTALLMENT_REQUESTED',

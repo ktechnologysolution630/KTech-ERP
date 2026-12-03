@@ -558,7 +558,7 @@ export async function resetSystem(db: Db, actor: SessionUser, confirm: string, c
         entityType: 'SYSTEM',
         entityId: randomUUID(),
         action: 'RESET',
-        userId: actor.id,
+        userId: actor.id, actor,
         note: `ล้างข้อมูล${everything ? 'ทั้งระบบ' : 'บางส่วน'}: ${documents.map((d) => `${d.label} ${d.count}`).join(', ') || 'ไม่มีเอกสาร'}${choice.resetNumbers ? ` · เริ่มเลขที่เอกสารใหม่ ${counterCount} ตัวนับ` : ''}`,
         data: { keys: [...keys], documents, counters: counterCount, resetNumbers: choice.resetNumbers },
       });

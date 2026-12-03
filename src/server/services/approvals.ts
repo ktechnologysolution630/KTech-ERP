@@ -29,7 +29,7 @@ import { D } from '@/domain/money';
 import { apAmount } from '@/domain/boq-overrun';
 import { bangkokDateString } from '@/domain/thai';
 import { PO_APPROVER_ROLES, poApprovalWaitsOn } from '@/domain/po-approval';
-import { can } from '@/server/policy';
+import { approvalRoles, can } from '@/server/policy';
 import { usersWithRole } from './notifications';
 import { decideAdvance, decideReceiptSubstitute } from './advances';
 import { decidePettyCashClaim } from './petty-cash';
@@ -46,7 +46,7 @@ import { decideVo } from './variation-orders';
 const APPROVER_ROLES: Role[] = ['OWNER', 'GENERAL_MANAGER', 'ADMIN', 'PM', 'PURCHASING_HEAD', 'FINANCE'];
 
 /** Whether the approval centre is worth showing; each document is still checked against its own rule. */
-export const isApprover = (actor: SessionUser): boolean => actor.roles.some((r) => APPROVER_ROLES.includes(r));
+export const isApprover = (actor: SessionUser): boolean => approvalRoles(actor).some((r) => APPROVER_ROLES.includes(r));
 
 const money = (value: string): number => Number(value);
 
@@ -55,6 +55,25 @@ const money = (value: string): number => Number(value);
  * Each list applies the same rule as that workflow's decision, so what is shown can be decided.
  */
 export async function listPendingApprovals(db: Db, actor: SessionUser): Promise<ApprovalItem[]> {
+  const items = await listWaitingOn(db, actor);
+  if (!actor.actingFor?.length) return items;
+  // ผู้อนุมัติแทน: a document that waits on this user only because they stand in for someone says for whom
+  const key = (i: ApprovalItem) => `${i.type}:${i.id}`;
+  const own = new Set((await listWaitingOn(db, { ...actor, actingFor: undefined })).map(key));
+  const forEach = await Promise.all(
+    actor.actingFor.map(async (a) => ({
+      name: a.name,
+      keys: new Set((await listWaitingOn(db, { ...actor, roles: a.roles, projectIds: a.projectIds, actingFor: undefined })).map(key)),
+    })),
+  );
+  return items.map((i) => {
+    if (own.has(key(i))) return i;
+    const names = forEach.filter((f) => f.keys.has(key(i))).map((f) => f.name);
+    return names.length ? { ...i, onBehalfOf: names } : i;
+  });
+}
+
+async function listWaitingOn(db: Db, actor: SessionUser): Promise<ApprovalItem[]> {
   // Every workflow's waiting documents in one round of queries run side by side, reading only what is
   // waiting; names follow in a second round, for the documents found. A remote database answers each
   // round trip with a delay, so this runs as two waits rather than one per workflow.
@@ -174,7 +193,7 @@ export async function listPendingApprovals(db: Db, actor: SessionUser): Promise<
       ? can(actor, 'po.review', { createdBy: po.createdBy })
       : (() => {
           const gross = poPendingGross(po);
-          return Boolean(gross) && poApprovalWaitsOn(actor, po.createdBy, poApprovers, can(actor, 'po.approve', { createdBy: po.createdBy }));
+          return Boolean(gross) && poApprovalWaitsOn({ roles: approvalRoles(actor) }, po.createdBy, poApprovers, can(actor, 'po.approve', { createdBy: po.createdBy }));
         })();
     if (!waitsOnMe) continue;
     const gross = poPendingGross(po) ?? D(po.gross);

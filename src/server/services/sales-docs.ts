@@ -367,14 +367,14 @@ export async function createSalesDoc(
       entityType: 'SALES_DOC',
       entityId: doc!.id,
       action: 'CREATE',
-      userId: actor.id,
+      userId: actor.id, actor,
       note: replaced ? `${SALES_DOC_META[d.kind].th} ${number} ออกแทน ${replaced.number}` : `${SALES_DOC_META[d.kind].th} ${number}`,
     });
 
     if (replaced) {
       const why = `แก้ไขโดยออกใบใหม่ ${number}`;
       await tx.update(salesDocs).set({ status: 'CANCELLED', cancelReason: why, updatedAt: new Date() }).where(eq(salesDocs.id, replaced.id));
-      await logActivity(tx, { entityType: 'SALES_DOC', entityId: replaced.id, action: 'CANCEL', userId: actor.id, note: why });
+      await logActivity(tx, { entityType: 'SALES_DOC', entityId: replaced.id, action: 'CANCEL', userId: actor.id, actor, note: why });
       // The old one's goods go back before the new one takes them
       await restoreStock(tx, replaced, actor.id);
       await syncJournal(tx, 'SALES_DOC', replaced.id, actor.id);
@@ -408,7 +408,7 @@ export async function updateSalesDoc(db: Db, actor: SessionUser, id: string, inp
       entityType: 'SALES_DOC',
       entityId: id,
       action: 'UPDATE',
-      userId: actor.id,
+      userId: actor.id, actor,
       note: `${SALES_DOC_META[doc.kind].th} ${doc.number}: ${doc.payable} → ${values.payable} บาท`,
     });
     await syncJournal(tx, 'SALES_DOC', id, actor.id);
@@ -426,7 +426,7 @@ export async function cancelSalesDoc(db: Db, actor: SessionUser, id: string, rea
     if (!doc) throw new DomainError('NOT_FOUND', 'ไม่พบเอกสาร', 404);
     if (doc.status === 'CANCELLED') throw new DomainError('INVALID_STATUS', 'เอกสารนี้ถูกยกเลิกไปแล้ว', 409);
     await tx.update(salesDocs).set({ status: 'CANCELLED', cancelReason: why, updatedAt: new Date() }).where(eq(salesDocs.id, id));
-    await logActivity(tx, { entityType: 'SALES_DOC', entityId: id, action: 'CANCEL', userId: actor.id, note: why });
+    await logActivity(tx, { entityType: 'SALES_DOC', entityId: id, action: 'CANCEL', userId: actor.id, actor, note: why });
     await restoreStock(tx, doc, actor.id);
     await syncJournal(tx, 'SALES_DOC', id, actor.id);
   });

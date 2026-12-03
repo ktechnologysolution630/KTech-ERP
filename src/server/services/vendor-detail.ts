@@ -34,7 +34,7 @@ export async function updateVendor(db: Db, actor: SessionUser, id: string, edit:
     .map(([field]) => field);
   return db.transaction(async (tx) => {
     const saved = await upsertVendor(tx, actor, { ...edit, id, code: vendor.code, active: vendor.active });
-    await logActivity(tx, { entityType: 'VENDOR', entityId: id, action: 'UPDATE', userId: actor.id, note: changed.join(', ') });
+    await logActivity(tx, { entityType: 'VENDOR', entityId: id, action: 'UPDATE', userId: actor.id, actor, note: changed.join(', ') });
     return saved;
   });
 }

@@ -107,7 +107,7 @@ export async function createVaultEntry(db: Db, actor: SessionUser, input: unknow
         updatedBy: actor.id,
       })
       .returning();
-    await logActivity(tx, { entityType: 'VAULT', entityId: row!.id, action: 'CREATE', userId: actor.id, note: d.title });
+    await logActivity(tx, { entityType: 'VAULT', entityId: row!.id, action: 'CREATE', userId: actor.id, actor, note: d.title });
     return row!.id;
   });
 }
@@ -131,7 +131,7 @@ export async function updateVaultEntry(db: Db, actor: SessionUser, id: string, i
       .where(eq(vaultEntries.id, id))
       .returning();
     if (res.length === 0) throw new DomainError('NOT_FOUND', 'ไม่พบรายการนี้', 404);
-    await logActivity(tx, { entityType: 'VAULT', entityId: id, action: d.password ? 'UPDATE_PASSWORD' : 'UPDATE', userId: actor.id, note: d.title });
+    await logActivity(tx, { entityType: 'VAULT', entityId: id, action: d.password ? 'UPDATE_PASSWORD' : 'UPDATE', userId: actor.id, actor, note: d.title });
   });
 }
 
@@ -140,7 +140,7 @@ export async function deleteVaultEntry(db: Db, actor: SessionUser, id: string): 
   await db.transaction(async (tx) => {
     const [row] = await tx.delete(vaultEntries).where(eq(vaultEntries.id, id)).returning();
     if (!row) throw new DomainError('NOT_FOUND', 'ไม่พบรายการนี้', 404);
-    await logActivity(tx, { entityType: 'VAULT', entityId: id, action: 'DELETE', userId: actor.id, note: row.title });
+    await logActivity(tx, { entityType: 'VAULT', entityId: id, action: 'DELETE', userId: actor.id, actor, note: row.title });
   });
 }
 
@@ -150,7 +150,7 @@ export async function revealVaultEntry(db: Db, actor: SessionUser, id: string, p
   const [row] = await db.select().from(vaultEntries).where(eq(vaultEntries.id, id)).limit(1);
   if (!row) throw new DomainError('NOT_FOUND', 'ไม่พบรายการนี้', 404);
   const out = { password: decryptSecret(row.passwordEnc), notes: decryptSecret(row.notesEnc) };
-  await logActivity(db, { entityType: 'VAULT', entityId: id, action: purpose, userId: actor.id, note: row.title });
+  await logActivity(db, { entityType: 'VAULT', entityId: id, action: purpose, userId: actor.id, actor, note: row.title });
   return out;
 }
 
@@ -171,7 +171,7 @@ export async function setVaultMember(db: Db, actor: SessionUser, userId: string,
   await db.transaction(async (tx) => {
     if (allowed) await tx.insert(vaultMembers).values({ userId, grantedBy: actor.id }).onConflictDoNothing();
     else await tx.delete(vaultMembers).where(eq(vaultMembers.userId, userId));
-    await logActivity(tx, { entityType: 'VAULT', entityId: VAULT_ID, action: allowed ? 'GRANT' : 'REVOKE', userId: actor.id, note: user.name });
+    await logActivity(tx, { entityType: 'VAULT', entityId: VAULT_ID, action: allowed ? 'GRANT' : 'REVOKE', userId: actor.id, actor, note: user.name });
   });
 }
 

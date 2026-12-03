@@ -244,7 +244,7 @@ export async function createAsset(db: Db, actor: SessionUser, input: AssetInput)
       .insert(assets)
       .values({ ...data, code, purchaseValue: data.purchaseValue.toFixed(2), salvageValue: data.salvageValue.toFixed(2), createdBy: actor.id })
       .returning();
-    await logActivity(tx, { entityType: 'ASSET', entityId: row!.id, action: 'CREATE', userId: actor.id, note: `${code} ${data.name}` });
+    await logActivity(tx, { entityType: 'ASSET', entityId: row!.id, action: 'CREATE', userId: actor.id, actor, note: `${code} ${data.name}` });
     return { id: row!.id, code };
   });
 }
@@ -275,7 +275,7 @@ export async function updateAsset(db: Db, actor: SessionUser, id: string, input:
       entityType: 'ASSET',
       entityId: assetId,
       action: retired ? `STATUS_${data.status}` : moved ? 'MOVE' : 'UPDATE',
-      userId: actor.id,
+      userId: actor.id, actor,
     });
   });
 }
@@ -311,7 +311,7 @@ export async function deleteAssets(db: Db, actor: SessionUser, ids: string[]): P
     await tx.delete(assetInspections).where(inArray(assetInspections.assetId, foundIds));
     await tx.delete(assets).where(inArray(assets.id, foundIds));
     for (const asset of targets) {
-      await logActivity(tx, { entityType: 'ASSET', entityId: asset.id, action: 'DELETE', userId: actor.id, note: `${asset.code} ${asset.name}` });
+      await logActivity(tx, { entityType: 'ASSET', entityId: asset.id, action: 'DELETE', userId: actor.id, actor, note: `${asset.code} ${asset.name}` });
     }
     return { deleted: targets.length };
   });
@@ -350,7 +350,7 @@ export async function recordInspection(db: Db, actor: SessionUser, assetId: stri
         locationAccuracyM: location && Math.round(location.accuracyMeters),
       })
       .returning();
-    await logActivity(tx, { entityType: 'ASSET', entityId: assetId, action: `INSPECT_${data.result}`, userId: actor.id, note: data.note || undefined });
+    await logActivity(tx, { entityType: 'ASSET', entityId: assetId, action: `INSPECT_${data.result}`, userId: actor.id, actor, note: data.note || undefined });
     return { id: row!.id };
   });
 }

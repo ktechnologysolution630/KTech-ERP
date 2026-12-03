@@ -94,7 +94,7 @@ export async function setPoInstallments(db: Db, actor: SessionUser, poId: string
       entityType: 'PO',
       entityId: poId,
       action: 'UPDATE',
-      userId: actor.id,
+      userId: actor.id, actor,
       note: `แบ่งงวด: ${rows.map((r) => `${r.name} ${r.percent}%`).join(', ')}`,
     });
     return { count: rows.length };

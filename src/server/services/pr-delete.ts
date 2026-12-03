@@ -52,7 +52,7 @@ export async function deletePrs(db: Db, actor: SessionUser, ids: string[]): Prom
       // Lines go with their PR (on delete cascade)
       await tx.delete(prs).where(inArray(prs.id, removeIds));
       for (const t of removable) {
-        await logActivity(tx, { entityType: 'PR', entityId: t.id, action: 'DELETE', userId: actor.id, note: `ลบ ${t.number} (สถานะ ${t.status})`, data: deletedNumbersData([t.number]) });
+        await logActivity(tx, { entityType: 'PR', entityId: t.id, action: 'DELETE', userId: actor.id, actor, note: `ลบ ${t.number} (สถานะ ${t.status})`, data: deletedNumbersData([t.number]) });
       }
     }
     return { deleted: removable.map((t) => ({ id: t.id, number: t.number })), kept };

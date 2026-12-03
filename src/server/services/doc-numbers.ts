@@ -295,7 +295,7 @@ export async function renumberDocument(
       entityType: doc.entityType,
       entityId: doc.entityId,
       action: 'renumber',
-      userId: actor.id,
+      userId: actor.id, actor,
       note: `เปลี่ยนเลขจาก ${currentNumber} เป็น ${newNumber}: ${reason}`,
     });
     return { href: doc.href, number: newNumber };

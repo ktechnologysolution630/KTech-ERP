@@ -108,7 +108,7 @@ export async function issueApCreditNote(
       .returning();
 
     await logActivity(tx, {
-      userId: actor.id,
+      userId: actor.id, actor,
       entityType: 'PO',
       entityId: inv.poId,
       action: 'AP_CREDIT_NOTE',
@@ -143,7 +143,7 @@ export async function voidApCreditNote(db: Db, actor: SessionUser, creditNoteId:
     await tx.update(apCreditNotes).set({ voided: true, voidReason: why }).where(eq(apCreditNotes.id, cn.id));
     const [inv] = await tx.select({ poId: invoices.poId }).from(invoices).where(eq(invoices.id, cn.invoiceId));
     await logActivity(tx, {
-      userId: actor.id,
+      userId: actor.id, actor,
       entityType: 'PO',
       entityId: inv!.poId,
       action: 'AP_CREDIT_NOTE_VOID',

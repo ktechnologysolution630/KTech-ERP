@@ -48,7 +48,7 @@ export async function closePeriod(db: Db, actor: SessionUser, input: { through: 
     const current = await closedThrough(tx);
     if (current && through <= current) throw new DomainError('ALREADY_CLOSED', `ปิดงวดถึง ${current} อยู่แล้ว`, 409);
     const [row] = await tx.insert(glClosings).values({ closedThrough: through, kind: 'PERIOD', note: input.note?.trim() ?? '', closedBy: actor.id }).returning();
-    await logActivity(tx, { entityType: 'ACCOUNTING', entityId: row!.id, action: 'PERIOD_CLOSED', userId: actor.id, note: `ปิดงวดถึง ${through}` });
+    await logActivity(tx, { entityType: 'ACCOUNTING', entityId: row!.id, action: 'PERIOD_CLOSED', userId: actor.id, actor, note: `ปิดงวดถึง ${through}` });
     return through;
   });
 }
@@ -117,7 +117,7 @@ export async function closeYear(db: Db, actor: SessionUser, year: number): Promi
       await tx.insert(journalLines).values(lines.map((l, i) => ({ entryId: entry!.id, accountId: l.accountId, debit: l.debit.toFixed(2), credit: l.credit.toFixed(2), memo: l.memo, sort: i })));
     }
     const [row] = await tx.insert(glClosings).values({ closedThrough: through, kind: 'YEAR', yearCloseEntryId: entryId, note: `ปิดบัญชีปี ${year}`, closedBy: actor.id }).returning();
-    await logActivity(tx, { entityType: 'ACCOUNTING', entityId: row!.id, action: 'YEAR_CLOSED', userId: actor.id, note: `ปิดบัญชีปี ${year} กำไรสุทธิ ${netProfit.toFixed(2)}` });
+    await logActivity(tx, { entityType: 'ACCOUNTING', entityId: row!.id, action: 'YEAR_CLOSED', userId: actor.id, actor, note: `ปิดบัญชีปี ${year} กำไรสุทธิ ${netProfit.toFixed(2)}` });
     return { entryId, netProfit: netProfit.toNumber() };
   });
 }
@@ -135,7 +135,7 @@ export async function reopenLatest(db: Db, actor: SessionUser, reason: string): 
     if (latest.yearCloseEntryId) {
       await tx.update(journalEntries).set({ status: 'VOID', voidedAt: new Date(), voidReason: `เปิดงวด: ${why}` }).where(eq(journalEntries.id, latest.yearCloseEntryId));
     }
-    await logActivity(tx, { entityType: 'ACCOUNTING', entityId: latest.id, action: 'PERIOD_REOPENED', userId: actor.id, note: `เปิดงวดที่ปิดถึง ${latest.closedThrough}: ${why}` });
+    await logActivity(tx, { entityType: 'ACCOUNTING', entityId: latest.id, action: 'PERIOD_REOPENED', userId: actor.id, actor, note: `เปิดงวดที่ปิดถึง ${latest.closedThrough}: ${why}` });
   });
 }
 

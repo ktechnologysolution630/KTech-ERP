@@ -3,7 +3,7 @@
 import React, { useMemo, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, Search, X } from 'lucide-react';
+import { ArrowLeft, Search, UserCheck, X } from 'lucide-react';
 import {
   APPROVAL_TYPE_LABELS,
   filterApprovals,
@@ -63,6 +63,7 @@ function DecisionDialog({ item, approve, onClose }: { item: ApprovalItem; approv
             <dt className="inline text-slate-500">เอกสาร: </dt>
             <dd className="inline font-semibold text-slate-900">{item.number}</dd> · {APPROVAL_TYPE_LABELS[item.type]}
           </div>
+          {item.onBehalfOf && <div className="font-semibold text-sky-700">คุณอนุมัติแทน {item.onBehalfOf.join(', ')}</div>}
           <div>
             <dt className="inline text-slate-500">รายการ: </dt>
             <dd className="inline">{item.title}</dd>
@@ -112,7 +113,18 @@ function DecisionDialog({ item, approve, onClose }: { item: ApprovalItem; approv
 }
 
 /** Documents waiting on the user: first one row per project, then that project's documents with their decision buttons. */
-export function ApprovalsClient({ items, projectKey }: { items: ApprovalItem[]; projectKey: string | null }) {
+export function ApprovalsClient({
+  items,
+  projectKey,
+  actingFor = [],
+  canSetDelegate = false,
+}: {
+  items: ApprovalItem[];
+  projectKey: string | null;
+  /** ผู้อนุมัติแทน in force: whom this user decides for today, and until when */
+  actingFor?: { name: string; endDate: string }[];
+  canSetDelegate?: boolean;
+}) {
   const [query, setQuery] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
@@ -148,9 +160,26 @@ export function ApprovalsClient({ items, projectKey }: { items: ApprovalItem[]; 
 
   return (
     <div className="space-y-4 font-sans text-slate-800">
-      <div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-bold tracking-tight text-slate-900">K Tec Approve</h1>
+        {(canSetDelegate || actingFor.length > 0) && (
+          <Link href="/approvals/delegates" prefetch={false} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+            <UserCheck className="h-3.5 w-3.5" /> ตั้งผู้อนุมัติแทน
+          </Link>
+        )}
       </div>
+      {actingFor.length > 0 && (
+        <p className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-800">
+          ช่วงนี้คุณเป็นผู้อนุมัติแทน{' '}
+          {actingFor.map((a, i) => (
+            <span key={a.name}>
+              {i > 0 && ', '}
+              <b>{a.name}</b> ถึง {formatThaiDate(a.endDate)}
+            </span>
+          ))}{' '}
+          เอกสารที่ขึ้นป้าย &quot;แทน&quot; คือของคนนั้น
+        </p>
+      )}
 
       <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
         {projectKey ? (
@@ -193,6 +222,9 @@ export function ApprovalsClient({ items, projectKey }: { items: ApprovalItem[]; 
                           <div className="truncate text-slate-600" title={i.title}>
                             {i.title}
                           </div>
+                          {i.onBehalfOf && (
+                            <span className="mt-1 inline-block rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-semibold text-sky-700">แทน {i.onBehalfOf.join(', ')}</span>
+                          )}
                         </td>
                         <td className="whitespace-nowrap px-3 py-3 text-slate-600">{formatThaiDate(i.date)}</td>
                         <td className="whitespace-nowrap px-3 py-3 text-slate-600">{APPROVAL_TYPE_LABELS[i.type]}</td>

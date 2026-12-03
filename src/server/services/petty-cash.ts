@@ -115,7 +115,7 @@ export async function openPettyCashFund(db: Db, actor: SessionUser, input: Petty
       })
       .returning();
     await syncJournal(tx, 'PETTY_CASH_OPEN', row.id, actor.id);
-    await logActivity(tx, { entityType: 'PETTY_CASH', entityId: row.id, action: 'CREATE', userId: actor.id, note: `ตั้งวงเงิน ${D(d.amount).toFixed(2)} บาท` });
+    await logActivity(tx, { entityType: 'PETTY_CASH', entityId: row.id, action: 'CREATE', userId: actor.id, actor, note: `ตั้งวงเงิน ${D(d.amount).toFixed(2)} บาท` });
     if (d.custodianId !== actor.id) {
       await notify(tx, [d.custodianId], { title: `${number} คุณได้รับวงเงินสดย่อย ${D(d.amount).toFixed(2)} บาท`, href: `/petty-cash/${row.id}`, category: 'FINANCE' });
     }
@@ -139,7 +139,7 @@ export async function closePettyCashFund(db: Db, actor: SessionUser, id: string,
       .set({ status: 'CLOSED', closedOn: d.closedOn ?? bangkokDateString(), closeMethod: d.method, updatedAt: new Date() })
       .where(eq(pettyCashFunds.id, id));
     await syncJournal(tx, 'PETTY_CASH_CLOSE', id, actor.id);
-    await logActivity(tx, { entityType: 'PETTY_CASH', entityId: id, action: 'CLOSE', userId: actor.id });
+    await logActivity(tx, { entityType: 'PETTY_CASH', entityId: id, action: 'CLOSE', userId: actor.id, actor });
   });
 }
 
@@ -238,7 +238,7 @@ export async function requestPettyCashClaim(db: Db, actor: SessionUser, fundId: 
       .values({ number, fundId, requestDate: bangkokDateString(), total: total.toFixed(2), vat: vat.toFixed(2), requestedBy: actor.id })
       .returning();
     await tx.update(pettyCashVouchers).set({ claimId: claim.id }).where(inArray(pettyCashVouchers.id, free.map((v) => v.id)));
-    await logActivity(tx, { entityType: 'PETTY_CASH', entityId: fundId, action: 'REQUEST', userId: actor.id, note: `${number} ${total.toFixed(2)} บาท` });
+    await logActivity(tx, { entityType: 'PETTY_CASH', entityId: fundId, action: 'REQUEST', userId: actor.id, actor, note: `${number} ${total.toFixed(2)} บาท` });
     const approvers = (await usersWithRole(tx, ['GENERAL_MANAGER', 'OWNER', 'ADMIN'])).filter((u) => u !== actor.id);
     await notify(tx, approvers, { title: `${number} ขอเบิกชดเชยเงินสดย่อย ${total.toFixed(2)} บาท`, href: `/petty-cash/${fundId}`, category: 'FINANCE' });
     return { id: claim.id, number };
@@ -270,7 +270,7 @@ export async function decidePettyCashClaim(db: Db, actor: SessionUser, id: strin
       .set({ status: approve ? 'APPROVED' : 'REJECTED', decidedBy: actor.id, decidedAt: new Date(), decisionNote: note, updatedAt: new Date() })
       .where(eq(pettyCashClaims.id, id));
     if (!approve) await releaseVouchers(tx, id);
-    await logActivity(tx, { entityType: 'PETTY_CASH', entityId: c.fundId, action: approve ? 'APPROVE' : 'REJECT', userId: actor.id, note: `${c.number}${note ? ` ${note}` : ''}` });
+    await logActivity(tx, { entityType: 'PETTY_CASH', entityId: c.fundId, action: approve ? 'APPROVE' : 'REJECT', userId: actor.id, actor, note: `${c.number}${note ? ` ${note}` : ''}` });
     const finance = approve ? await usersWithRole(tx, ['FINANCE']) : [];
     await notify(tx, [c.requestedBy, ...finance].filter((u) => u !== actor.id), {
       title: `${c.number} ${approve ? 'อนุมัติแล้ว รอจ่ายคืนเงินสดย่อย' : 'ไม่อนุมัติ'}`,
@@ -287,7 +287,7 @@ export async function cancelPettyCashClaim(db: Db, actor: SessionUser, id: strin
     if (c.status !== 'PENDING' && c.status !== 'APPROVED') throw new DomainError('INVALID_STATE', 'ยกเลิกได้เฉพาะใบที่ยังไม่จ่ายคืน', 409);
     await tx.update(pettyCashClaims).set({ status: 'CANCELLED', updatedAt: new Date() }).where(eq(pettyCashClaims.id, id));
     await releaseVouchers(tx, id);
-    await logActivity(tx, { entityType: 'PETTY_CASH', entityId: c.fundId, action: 'CANCEL', userId: actor.id, note: c.number });
+    await logActivity(tx, { entityType: 'PETTY_CASH', entityId: c.fundId, action: 'CANCEL', userId: actor.id, actor, note: c.number });
   });
 }
 
@@ -303,7 +303,7 @@ export async function payPettyCashClaim(db: Db, actor: SessionUser, id: string, 
       .set({ status: 'PAID', paidOn: d.paidOn ?? bangkokDateString(), payMethod: d.method, paidBy: actor.id, updatedAt: new Date() })
       .where(eq(pettyCashClaims.id, id));
     await syncJournal(tx, 'PETTY_CASH_CLAIM', id, actor.id);
-    await logActivity(tx, { entityType: 'PETTY_CASH', entityId: c.fundId, action: 'PAY', userId: actor.id, note: c.number });
+    await logActivity(tx, { entityType: 'PETTY_CASH', entityId: c.fundId, action: 'PAY', userId: actor.id, actor, note: c.number });
     await notify(tx, [c.requestedBy].filter((u) => u !== actor.id), { title: `${c.number} จ่ายคืนเงินสดย่อยแล้ว`, href: `/petty-cash/${c.fundId}`, category: 'FINANCE' });
   });
 }

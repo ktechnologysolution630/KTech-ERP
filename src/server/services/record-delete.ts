@@ -74,7 +74,7 @@ export async function logDeletes(
       entityType,
       entityId: r.logEntityId ?? r.id,
       action: r.action ?? 'DELETE',
-      userId: actor.id,
+      userId: actor.id, actor,
       note: r.note ?? `ลบ ${r.number}`,
       data: r.numbers && r.numbers.length > 0 ? deletedNumbersData(r.numbers) : undefined,
     });

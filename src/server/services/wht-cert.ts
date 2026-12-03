@@ -164,7 +164,7 @@ export async function voidWhtCert(
       .where(eq(whtCerts.id, cert.id));
 
     await logActivity(tx, {
-      userId: actor.id,
+      userId: actor.id, actor,
       entityType: 'PV',
       entityId: cert.pvId,
       action: 'WHT_CERT_VOIDED',
@@ -195,7 +195,7 @@ export async function reissueWhtCert(db: Db, actor: SessionUser, certId: string)
     if (!id) throw new DomainError('INVALID_STATUS', 'ใบสำคัญจ่ายนี้ไม่มีการหัก ณ ที่จ่ายแล้ว', 409);
 
     await logActivity(tx, {
-      userId: actor.id,
+      userId: actor.id, actor,
       entityType: 'PV',
       entityId: cert.pvId,
       action: 'WHT_CERT_REISSUED',
@@ -247,7 +247,7 @@ export async function issueMissingWhtCert(db: Db, actor: SessionUser, pvId: stri
     const id = await issueWhtCert(tx as unknown as Db, pv.id);
     if (!id) throw new DomainError('INVALID_STATUS', `${pv.number} ไม่มีการหัก ณ ที่จ่าย`, 409);
     await tx.update(pvs).set({ whtCertId: id, updatedAt: new Date() }).where(eq(pvs.id, pv.id));
-    await logActivity(tx, { userId: actor.id, entityType: 'PV', entityId: pv.id, action: 'WHT_CERT_ISSUED', data: { certId: id } });
+    await logActivity(tx, { userId: actor.id, actor, entityType: 'PV', entityId: pv.id, action: 'WHT_CERT_ISSUED', data: { certId: id } });
     return id;
   });
 }

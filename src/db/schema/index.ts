@@ -25,3 +25,4 @@ export * from './gl';
 export * from './boq-takeoff';
 export * from './vault';
 export * from './petty-cash';
+export * from './delegations';

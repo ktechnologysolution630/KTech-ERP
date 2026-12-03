@@ -516,7 +516,7 @@ export async function saveDailyReport(
           entityType: 'DAILY_REPORT',
           entityId: r.id,
           action: 'UPDATE',
-          userId: actor.id,
+          userId: actor.id, actor,
           note: r.status === 'DRAFT' ? 'แก้ไขร่าง' : 'แก้ไขรายงานที่ส่งแล้ว',
           data: { changes, reason: why || null },
         });
@@ -534,7 +534,7 @@ export async function saveDailyReport(
     }
     const number = await nextDailyReportNumber(tx, data.reportDate);
     const [created] = await tx.insert(dailyReports).values({ ...data, projectId, number, createdBy: actor.id }).returning();
-    await logActivity(tx, { entityType: 'DAILY_REPORT', entityId: created.id, action: 'CREATE', userId: actor.id, note: `${project.code} ${data.reportDate}` });
+    await logActivity(tx, { entityType: 'DAILY_REPORT', entityId: created.id, action: 'CREATE', userId: actor.id, actor, note: `${project.code} ${data.reportDate}` });
     return { id: created.id, number };
   });
 }
@@ -635,6 +635,6 @@ export async function submitDailyReport(db: Db, actor: SessionUser, reportId: st
       progress.push({ ...line, cumulativePercent: total });
     }
     await tx.update(dailyReports).set({ status: 'SUBMITTED', progress, updatedAt: new Date() }).where(eq(dailyReports.id, reportId));
-    await logActivity(tx, { entityType: 'DAILY_REPORT', entityId: reportId, action: 'SUBMIT', userId: actor.id });
+    await logActivity(tx, { entityType: 'DAILY_REPORT', entityId: reportId, action: 'SUBMIT', userId: actor.id, actor });
   });
 }
