@@ -25,7 +25,28 @@ describe('usage assistant', () => {
     expect(best('เพิ่มผู้ใช้ใหม่')).toBe('ผู้ใช้งาน');
     expect(best('ลืมรหัสผ่าน')).toBe('เข้าสู่ระบบ');
     expect(best('ขอเบิกเงินทดรอง')).toBe('เงินทดรองจ่าย');
-    expect(best('ปรับยอดสต็อก')).toBe('นับและปรับยอด');
+    // The note on the store-limited dialog may come first; the how-to card must be right behind it
+    expect(searchGuide(index, 'ปรับยอดสต็อก', ['PM']).slice(0, 2).map((m) => m.topic.title)).toContain('นับและปรับยอด');
+  });
+
+  test('answers questions about the latest features', () => {
+    expect(best('เบิกงวดค่าแรงช่าง', ['FOREMAN'])).toMatch(/ค่าแรงช่าง/);
+    expect(best('จ้างช่าง 2 ชุดงานเดียวกัน')).toMatch(/ช่าง 2 ชุด/);
+    expect(best('จ่ายเงินค่าของตาม PO', ['FINANCE'])).toMatch(/ค่าของไปที่ PV/);
+    expect(best('แบ่งงวดจ่าย PO', ['FINANCE'])).toMatch(/แบ่งงวดจ่าย/);
+    expect(best('นำเข้า PDF ใบสั่งซื้อเก่า', ['PURCHASING'])).toMatch(/นำเข้า PDF ใบสั่งซื้อ/);
+    expect(best('PO เกินงบ BOQ ใครอนุมัติ', ['PURCHASING'])).toMatch(/เกินงบ/);
+    expect(best('แก้รายงานประจำวันที่ส่งแล้ว', ['FOREMAN'])).toBe('รายงานประจำวัน');
+    expect(best('ทำไมไม่เห็นราคาสต็อก', ['FOREMAN'])).toMatch(/ไม่เห็นราคา/);
+    expect(best('ดูสต็อกแต่ละคลัง', ['FOREMAN'])).toMatch(/ทีละคลัง/);
+    expect(best('ล้างข้อมูลทั้งระบบ', ['ADMIN'])).toBe('ล้างข้อมูลทั้งระบบ');
+  });
+
+  test('stale notes replaced by later changes are gone from the manual', () => {
+    const titles = topics.map((t) => t.title);
+    expect(titles).not.toContain('จ่ายเงินตาม PO ต้องผ่านใบขอเบิก (PO → PRV → PV)');
+    expect(titles).not.toContain('งวดรอเบิกขึ้นในเมนู PRV ให้หน้างานกดเบิกเอง');
+    expect(topics.find((t) => t.title === 'เปิดใบขอเบิก')!.lines.join(' ')).not.toMatch(/เลือกประเภท: งวดงานผู้รับเหมา/);
   });
 
   test('says nothing rather than a random topic', () => {
@@ -35,7 +56,11 @@ describe('usage assistant', () => {
 
   test('starter questions follow the position', () => {
     expect(starterQuestions(['FOREMAN'])).toContain('รับของหน้างานยังไง');
-    expect(starterQuestions(['FINANCE'])).toContain('ทำใบสำคัญจ่าย');
+    expect(starterQuestions(['FINANCE'])).toContain('จ่ายเงินค่าของตาม PO');
+    expect(starterQuestions(['PM'])).toContain('PM ตรวจใบขอเบิก PRV');
     expect(starterQuestions(['ADMIN']).length).toBeLessThanOrEqual(6);
+    // Every suggested chip must find an answer
+    const all = ['FOREMAN', 'PM', 'PURCHASING', 'FINANCE', 'OWNER', 'ADMIN'] as const;
+    for (const r of all) for (const q of starterQuestions([r])) expect(searchGuide(index, q, [r]).length, q).toBeGreaterThan(0);
   });
 });
