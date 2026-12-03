@@ -80,8 +80,8 @@ describe('approval centre', () => {
     const db = await createTestDb();
     const f = await seedBasics(db);
     const item = await upsertStockItem(db, f.users.buyer, { sku: 'MAT-1', name: 'ปูน', unit: 'ถุง', unitCost: 140 });
-    await recordStockMovement(db, f.users.admin, { stockItemId: item.id, projectId: f.projectA, type: 'RECEIVE', quantity: 20 });
-    const req = await requestStockAdjust(db, f.users.admin, { stockItemId: item.id, projectId: f.projectA, countedQty: 18, reason: 'ถุงแตก' });
+    await recordStockMovement(db, f.users.admin, { stockItemId: item.id, projectId: null, type: 'RECEIVE', quantity: 20 });
+    const req = await requestStockAdjust(db, f.users.admin, { stockItemId: item.id, projectId: null, countedQty: 18, reason: 'ถุงแตก' });
 
     expect(await numbers(db, f.users.admin)).toEqual([]);
     expect(await numbers(db, f.users.owner)).toEqual([req.requestNumber]);

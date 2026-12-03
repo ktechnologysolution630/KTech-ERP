@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { getDb } from '@/db/client';
 import { DomainError } from '@/domain/errors';
 import { requireDecider, requireWriter } from '@/server/auth/current-user';
+import { can } from '@/server/policy';
 import {
   createStockCount,
   decideStockAdjust,
@@ -39,7 +40,13 @@ export async function saveStockItemAction(input: StockItemFormInput): Promise<St
 export async function recordStockMovementAction(input: RecordMovementInput): Promise<StockActionResult> {
   const actor = await requireWriter();
   const db = await getDb();
-  return run(() => recordStockMovement(db, actor, input));
+  return run(() => {
+    // หน้าต่างบันทึกรายการสต็อก: จ่ายออก/โอนย้ายจากคลังที่ตัวเองสังกัดเท่านั้น (รับเข้าใช้ฟอร์มรับเข้า)
+    if (input.type === 'RECEIVE') throw new DomainError('INVALID_STOCK', 'รับเข้าให้ใช้ปุ่ม สร้างรายการ › รับเข้า');
+    if (!can(actor, 'stock.ownStore', { projectId: input.projectId ?? null }))
+      throw new DomainError('FORBIDDEN', 'บันทึกได้เฉพาะคลังของโครงการที่คุณสังกัดเท่านั้น', 403);
+    return recordStockMovement(db, actor, input);
+  });
 }
 
 export async function requestStockAdjustAction(input: StockAdjustInput): Promise<StockActionResult> {

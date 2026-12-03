@@ -123,8 +123,19 @@ describe('Stock & PRV Services', () => {
     await expect(decideStockAdjust(db, f.users.owner, req.id, true)).rejects.toMatchObject({ status: 409 });
     expect(await qtyAt(item.id, f.projectA)).toBe(18);
 
+    // Only stores of projects the user belongs to (central store: purchasing/management)
+    for (const outsider of [f.users.buyerHead, f.users.admin, f.users.otherForeman]) {
+      await expect(
+        requestStockAdjust(db, outsider, { stockItemId: item.id, projectId: f.projectA, countedQty: 17, reason: 'นับใหม่' }),
+      ).rejects.toMatchObject({ status: 403 });
+    }
+    await expect(requestStockAdjust(db, f.users.foreman, { stockItemId: item.id, projectId: null, countedQty: 5, reason: 'x' })).rejects.toMatchObject({ status: 403 });
+    const page = await getStockPageData(db, f.users.buyerHead);
+    expect(page.permissions).toMatchObject({ ownStoreProjectIds: [], ownStoreCentral: true });
+    expect((await getStockPageData(db, f.users.foreman)).permissions).toMatchObject({ ownStoreProjectIds: [f.projectA], ownStoreCentral: false });
+
     // Approvers cannot approve their own request
-    const own = await requestStockAdjust(db, f.users.buyerHead, { stockItemId: item.id, projectId: f.projectA, countedQty: 17, reason: 'นับใหม่' });
+    const own = await requestStockAdjust(db, f.users.buyerHead, { stockItemId: item.id, projectId: null, countedQty: 17, reason: 'นับใหม่' });
     await expect(decideStockAdjust(db, f.users.buyerHead, own.id, true)).rejects.toMatchObject({ code: 'SELF_APPROVAL' });
     expect(await decideStockAdjust(db, f.users.owner, own.id, false)).toBe('REJECTED');
     expect(await qtyAt(item.id, f.projectA)).toBe(18);
