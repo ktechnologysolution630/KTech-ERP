@@ -149,6 +149,7 @@ const SYNONYMS: [RegExp, string][] = [
   [/\bwht\b|หัก ณ ที่จ่าย/i, '50 ทวิ หัก ณ ที่จ่าย'],
   [/\bvat\b/i, 'ภาษีมูลค่าเพิ่ม VAT'],
   [/รหัสผ่าน|password|ล็อกอิน|login/i, 'เข้าสู่ระบบ รหัสผ่าน'],
+  [/อนุมัติแทน|ลาพัก|ลางาน|ลาป่วย|ตอนลา|ช่วงลา|ไม่อยู่|ไม่มา|รักษาการ|มอบหมาย|delegate/i, 'ตั้งผู้อนุมัติแทน ผู้อนุมัติแทน ช่วงลา ไม่อยู่'],
   [/อนุมัติ|approve/i, 'อนุมัติ K Tec Approve'],
   [/ลายเซ็น|เซ็น/i, 'ลายเซ็น'],
   [/สต๊อก|stock/i, 'สต็อก'],
@@ -284,6 +285,7 @@ export function starterQuestions(roles: Role[]): string[] {
   if (has('FINANCE')) out.push('จ่ายเงินค่าของตาม PO', 'แบ่งงวดจ่าย PO', 'เงินสดย่อย', 'ทำใบสำคัญจ่าย');
   if (has('OWNER', 'GENERAL_MANAGER')) out.push('อนุมัติเอกสารที่ K Tec Approve', 'PO เกินงบ BOQ ใครอนุมัติ');
   if (has('ADMIN')) out.push('เพิ่มผู้ใช้งานใหม่', 'ล้างข้อมูลทั้งระบบ');
+  if (has('PM', 'PURCHASING', 'PURCHASING_HEAD', 'FINANCE', 'GENERAL_MANAGER', 'OWNER', 'ADMIN')) out.push('ตั้งผู้อนุมัติแทนตอนลา');
   out.push('ดูสต็อกแต่ละคลัง', 'ตั้งลายเซ็นของตัวเอง', 'ถอดแบบ BOQ จาก PDF');
   return [...new Set(out)].slice(0, 6);
 }

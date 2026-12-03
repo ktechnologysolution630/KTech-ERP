@@ -100,7 +100,7 @@ export async function requestCloseShort(
       .returning();
 
     await logActivity(tx, {
-      userId: actor.id,
+      userId: actor.id, actor,
       entityType: 'PO',
       entityId: po.id,
       action: 'CLOSE_SHORT_REQUESTED',
@@ -245,7 +245,7 @@ export async function approveCloseShort(
       .where(eq(closeShortRequests.id, req.id));
 
     await logActivity(tx, {
-      userId: actor.id,
+      userId: actor.id, actor,
       entityType: 'PO',
       entityId: po.id,
       action: 'CLOSE_SHORT_APPROVED',
@@ -300,7 +300,7 @@ export async function rejectCloseShort(
       .where(eq(closeShortRequests.id, req.id));
 
     await logActivity(tx, {
-      userId: actor.id,
+      userId: actor.id, actor,
       entityType: 'PO',
       entityId: po.id,
       action: 'CLOSE_SHORT_REJECTED',

@@ -74,7 +74,7 @@ export async function deleteVendors(db: Db, actor: SessionUser, ids: string[]): 
       // A PR only names a supplier as a suggestion; it keeps its lines without it
       await tx.update(prs).set({ vendorId: null }).where(eq(prs.vendorId, vendor.id));
       await tx.delete(vendors).where(eq(vendors.id, vendor.id));
-      await logActivity(tx, { entityType: 'VENDOR', entityId: vendor.id, action: 'DELETE', userId: actor.id, note: `${vendor.code} ${vendor.name}` });
+      await logActivity(tx, { entityType: 'VENDOR', entityId: vendor.id, action: 'DELETE', userId: actor.id, actor, note: `${vendor.code} ${vendor.name}` });
     }
     return {
       deletedIds: removable.map((v) => v.id),

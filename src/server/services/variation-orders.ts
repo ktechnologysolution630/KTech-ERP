@@ -347,7 +347,7 @@ export async function saveVoDocument(
       assertNoConflict(existingBoq ?? null, boqInput.data.baseUpdatedAt);
       await writeBoqDocument(tx, actor, existingBoq ?? null, { projectId, kind: 'VO', voId: saved.id }, boqInput.data, boqInput.totals);
     }
-    await logActivity(tx, { entityType: 'VO', entityId: saved.id, action: vo ? 'UPDATE' : 'CREATE', userId: actor.id });
+    await logActivity(tx, { entityType: 'VO', entityId: saved.id, action: vo ? 'UPDATE' : 'CREATE', userId: actor.id, actor });
     return { id: saved.id, number: saved.number };
   });
 }
@@ -487,7 +487,7 @@ export async function submitVo(db: Db, actor: SessionUser, voId: string): Promis
       .update(variationOrders)
       .set({ status: 'PENDING', submittedAt: new Date(), decisionNote: '', updatedAt: new Date() })
       .where(eq(variationOrders.id, voId));
-    await logActivity(tx, { entityType: 'VO', entityId: voId, action: 'SUBMIT', userId: actor.id });
+    await logActivity(tx, { entityType: 'VO', entityId: voId, action: 'SUBMIT', userId: actor.id, actor });
     const owners = await usersWithRole(tx, ['OWNER']);
     await notify(tx, owners, {
       title: `${vo.number} งานเพิ่ม-ลดรออนุมัติ`,
@@ -525,7 +525,7 @@ export async function decideVo(
       entityType: 'VO',
       entityId: voId,
       action: approve ? 'APPROVE' : 'REJECT',
-      userId: actor.id,
+      userId: actor.id, actor,
       note: note || undefined,
     });
     await notify(tx, [vo.requestedBy], {
@@ -549,6 +549,6 @@ export async function cancelVo(db: Db, actor: SessionUser, voId: string): Promis
       .update(variationOrders)
       .set({ status: 'CANCELLED', updatedAt: new Date() })
       .where(eq(variationOrders.id, voId));
-    await logActivity(tx, { entityType: 'VO', entityId: voId, action: 'CANCEL', userId: actor.id });
+    await logActivity(tx, { entityType: 'VO', entityId: voId, action: 'CANCEL', userId: actor.id, actor });
   });
 }

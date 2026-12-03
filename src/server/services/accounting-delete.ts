@@ -562,7 +562,7 @@ export async function wipeAccounting(db: Db, actor: SessionUser, confirm: string
         entityType: 'ACCOUNTING',
         entityId: randomUUID(),
         action: 'WIPE',
-        userId: actor.id,
+        userId: actor.id, actor,
         note: `ล้างข้อมูลบัญชีทั้งหมด: ${summary.documents.map((d) => `${d.label} ${d.count}`).join(', ') || 'ไม่มีเอกสาร'}`,
         data: { ...deletedNumbersData(numbers), documents: summary.documents, resets: summary.resets },
       });

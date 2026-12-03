@@ -38,7 +38,9 @@ export type EntityType =
   /** The wipe of all accounting documents */
   | 'ACCOUNTING'
   /** The reset of every document in the system */
-  | 'SYSTEM';
+  | 'SYSTEM'
+  /** ผู้อนุมัติแทน: set or cancelled */
+  | 'DELEGATION';
 
 /** Project workspace files: documents (folders, versions by name) or photos (albums). */
 export type AttachmentKind = 'FILE' | 'PHOTO';

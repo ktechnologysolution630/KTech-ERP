@@ -386,7 +386,7 @@ export async function writeBoqDocument(
     entityType: 'BOQ',
     entityId: boq.id,
     action: existing ? 'UPDATE' : 'CREATE',
-    userId: actor.id,
+    userId: actor.id, actor,
     data: { lines: data.lines.length, grandTotal: totals.grandTotal.toFixed(2) },
   });
 

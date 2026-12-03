@@ -137,7 +137,7 @@ export async function saveBankReconciliation(db: Db, actor: SessionUser, input: 
       .values({ accountId: d.accountId, statementDate: d.statementDate, statementBalance: statement.toFixed(2), bookBalance: round2(D(book?.total ?? 0)).toFixed(2), note: d.note ?? '', createdBy: actor.id })
       .returning();
     if (ids.length) await tx.insert(bankRecLines).values(ids.map((journalLineId) => ({ reconciliationId: rec!.id, journalLineId })));
-    await logActivity(tx, { entityType: 'ACCOUNTING', entityId: rec!.id, action: 'BANK_RECONCILED', userId: actor.id, note: `กระทบยอด Statement ${d.statementDate} ยอด ${statement.toFixed(2)} (${ids.length} รายการ)` });
+    await logActivity(tx, { entityType: 'ACCOUNTING', entityId: rec!.id, action: 'BANK_RECONCILED', userId: actor.id, actor, note: `กระทบยอด Statement ${d.statementDate} ยอด ${statement.toFixed(2)} (${ids.length} รายการ)` });
     return rec!.id;
   });
 }
@@ -154,7 +154,7 @@ export async function undoLastReconciliation(db: Db, actor: SessionUser, account
       .limit(1);
     if (!last) throw new DomainError('NOT_FOUND', 'ยังไม่มีการกระทบยอดของบัญชีนี้', 404);
     await tx.delete(bankReconciliations).where(eq(bankReconciliations.id, last.id));
-    await logActivity(tx, { entityType: 'ACCOUNTING', entityId: last.id, action: 'BANK_REC_UNDONE', userId: actor.id, note: `ยกเลิกกระทบยอด Statement ${last.statementDate}` });
+    await logActivity(tx, { entityType: 'ACCOUNTING', entityId: last.id, action: 'BANK_REC_UNDONE', userId: actor.id, actor, note: `ยกเลิกกระทบยอด Statement ${last.statementDate}` });
   });
 }
 

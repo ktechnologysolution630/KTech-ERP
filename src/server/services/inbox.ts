@@ -18,7 +18,7 @@ import {
 import { computeDocTotals, D, type Decimal } from '@/domain/money';
 import { formatThaiDate } from '@/domain/thai';
 import { PO_APPROVER_ROLES, poApprovalWaitsOn } from '@/domain/po-approval';
-import { can } from '@/server/policy';
+import { approvalRoles, can } from '@/server/policy';
 import { usersWithRole } from './notifications';
 import { type SerializedPoRevisionPayload } from './po';
 import { orderedQtyByPrLine, projectIdsWithPm } from './pr';
@@ -197,7 +197,7 @@ export async function getInbox(db: Db, actor: SessionUser): Promise<InboxGroup[]
     const gross = poPendingGross(po);
     if (!gross) return false;
 
-    return poApprovalWaitsOn(actor, po.createdBy, poApprovers, can(actor, 'po.approve', { createdBy: po.createdBy }));
+    return poApprovalWaitsOn({ roles: approvalRoles(actor) }, po.createdBy, poApprovers, can(actor, 'po.approve', { createdBy: po.createdBy }));
   });
 
   if (poToApprove.length > 0) {

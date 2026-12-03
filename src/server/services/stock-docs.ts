@@ -249,7 +249,7 @@ export async function createStockDoc(db: Db, actor: SessionUser, input: StockDoc
       }
     }
 
-    await logActivity(tx, { entityType: 'STOCK_DOC', entityId: doc!.id, action: 'CREATE', userId: actor.id, note: `${doc!.number} ${d.lines.length} รายการ` });
+    await logActivity(tx, { entityType: 'STOCK_DOC', entityId: doc!.id, action: 'CREATE', userId: actor.id, actor, note: `${doc!.number} ${d.lines.length} รายการ` });
     return { id: doc!.id, number: doc!.number };
   });
 }

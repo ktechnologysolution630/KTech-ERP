@@ -105,7 +105,62 @@ export function isSiteScopedOnly(u: SessionUser): boolean {
   return !hasRole(u, GLOBAL_PROJECT_VIEW_ROLES);
 }
 
+/**
+ * Decisions a ผู้อนุมัติแทน may make in the place of the approver they stand in for, plus opening that
+ * approver's projects so the documents can be read. Nothing else is handed over: paying, editing and
+ * deleting follow the user's own roles only.
+ */
+export const DELEGATED_ACTIONS: ReadonlySet<Action> = new Set<Action>([
+  'project.view',
+  'pr.approve',
+  'pr.approveOverBoq',
+  'po.review',
+  'po.approve',
+  'pv.approve',
+  'closeShort.approve',
+  'boqOverrun.approve',
+  'vo.approve',
+  'advance.approve',
+  /** Finance's sign-off on a receipt substitute (ใบรับรองแทนใบเสร็จ) */
+  'advance.pay',
+  'prv.verify',
+  'prv.review',
+  'prv.approve',
+  'stock.approveAdjust',
+  'milestone.approve',
+  'vehicle.approve',
+]);
+
+/** Every role the user approves with today: their own and those of the approvers they stand in for */
+export function approvalRoles(u: SessionUser): Role[] {
+  return [...new Set([...u.roles, ...(u.actingFor ?? []).flatMap((a) => a.roles)])];
+}
+
+/**
+ * The approvers whose place lets this user do `action`, when the user's own roles do not. Empty when
+ * the user may do it themselves, or may not do it at all.
+ */
+export function actingForNames(u: SessionUser, action: Action, ctx: PolicyContext = {}): string[] {
+  if (!u.actingFor?.length || !DELEGATED_ACTIONS.has(action) || canOwn(u, action, ctx)) return [];
+  return u.actingFor
+    .filter((a) => canOwn({ ...u, roles: a.roles, projectIds: a.projectIds, actingFor: undefined }, action, ctx))
+    .map((a) => a.name);
+}
+
+/** Decisions made in someone else's place during this request, read when the decision is logged */
+const usedActingFor = new WeakMap<SessionUser, Set<string>>();
+
+/** Names of the approvers this user stood in for so far in this request (for อนุมัติแทน on the log) */
+export function actedForNames(u: SessionUser): string[] {
+  return [...(usedActingFor.get(u) ?? [])];
+}
+
 export function can(u: SessionUser, action: Action, ctx: PolicyContext = {}): boolean {
+  if (canOwn(u, action, ctx)) return true;
+  return actingForNames(u, action, ctx).length > 0;
+}
+
+function canOwn(u: SessionUser, action: Action, ctx: PolicyContext = {}): boolean {
   switch (action) {
     case 'project.view': {
       if (hasRole(u, GLOBAL_PROJECT_VIEW_ROLES)) return true;
@@ -184,7 +239,7 @@ export function can(u: SessionUser, action: Action, ctx: PolicyContext = {}): bo
     }
     case 'stock.ownStore': {
       // จ่ายออก/โอนย้าย/ปรับยอด จากหน้าต่างบันทึกรายการสต็อก: เฉพาะคลังของโครงการที่ตัวเองสังกัด · คลังกลางเฉพาะจัดซื้อและผู้บริหาร
-      if (!can(u, 'stock.move', ctx)) return false;
+      if (!canOwn(u, 'stock.move', ctx)) return false;
       return ctx.projectId ? isProjectMember(u, ctx.projectId) : true;
     }
     case 'stock.prices': {
@@ -311,7 +366,12 @@ export function can(u: SessionUser, action: Action, ctx: PolicyContext = {}): bo
 }
 
 export function assertCan(u: SessionUser, action: Action, ctx: PolicyContext = {}): void {
-  if (!can(u, action, ctx)) {
+  if (canOwn(u, action, ctx)) return;
+  const names = actingForNames(u, action, ctx);
+  if (names.length === 0) {
     throw new DomainError('FORBIDDEN', 'ไม่มีสิทธิ์ดำเนินการนี้', 403);
   }
+  const used = usedActingFor.get(u) ?? new Set<string>();
+  names.forEach((n) => used.add(n));
+  usedActingFor.set(u, used);
 }

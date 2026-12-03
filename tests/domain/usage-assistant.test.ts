@@ -40,6 +40,9 @@ describe('usage assistant', () => {
     expect(best('ทำไมไม่เห็นราคาสต็อก', ['FOREMAN'])).toMatch(/ไม่เห็นราคา/);
     expect(best('ดูสต็อกแต่ละคลัง', ['FOREMAN'])).toMatch(/ทีละคลัง/);
     expect(best('ล้างข้อมูลทั้งระบบ', ['ADMIN'])).toBe('ล้างข้อมูลทั้งระบบ');
+    expect(best('ตั้งผู้อนุมัติแทนตอนลา', ['PURCHASING_HEAD'])).toMatch(/ผู้อนุมัติแทน/);
+    expect(best('หัวหน้าจัดซื้อไม่มา ใครอนุมัติแทน', ['PURCHASING'])).toMatch(/ผู้อนุมัติแทน/);
+    expect(best('ลาพักร้อน ให้คนอื่นอนุมัติ', ['PM'])).toMatch(/ผู้อนุมัติแทน/);
   });
 
   test('stale notes replaced by later changes are gone from the manual', () => {
@@ -59,6 +62,7 @@ describe('usage assistant', () => {
     expect(starterQuestions(['FINANCE'])).toContain('จ่ายเงินค่าของตาม PO');
     expect(starterQuestions(['PM'])).toContain('PM ตรวจใบขอเบิก PRV');
     expect(starterQuestions(['ADMIN']).length).toBeLessThanOrEqual(6);
+    expect(starterQuestions(['PURCHASING_HEAD'])).toContain('ตั้งผู้อนุมัติแทนตอนลา');
     // Every suggested chip must find an answer
     const all = ['FOREMAN', 'PM', 'PURCHASING', 'FINANCE', 'OWNER', 'ADMIN'] as const;
     for (const r of all) for (const q of starterQuestions([r])) expect(searchGuide(index, q, [r]).length, q).toBeGreaterThan(0);

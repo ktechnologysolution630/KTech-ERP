@@ -180,7 +180,7 @@ export async function createPv(
       .where(inArray(payables.id, uniquePayableIds));
 
     await logActivity(tx, {
-      userId: actor.id,
+      userId: actor.id, actor,
       entityType: 'PV',
       entityId: created!.id,
       action: 'CREATED',
@@ -322,7 +322,7 @@ export async function updatePv(
       .where(eq(pvs.id, pv.id));
 
     await logActivity(tx, {
-      userId: actor.id,
+      userId: actor.id, actor,
       entityType: 'PV',
       entityId: pv.id,
       action: 'UPDATED',
@@ -351,7 +351,7 @@ export async function submitPv(db: Db, actor: SessionUser, id: string) {
       .where(eq(pvs.id, pv.id));
 
     await logActivity(tx, {
-      userId: actor.id,
+      userId: actor.id, actor,
       entityType: 'PV',
       entityId: pv.id,
       action: 'SUBMITTED',
@@ -441,7 +441,7 @@ export async function approvePv(
       .where(eq(pvs.id, pv.id));
 
     await logActivity(tx, {
-      userId: actor.id,
+      userId: actor.id, actor,
       entityType: 'PV',
       entityId: pv.id,
       action: 'APPROVED',
@@ -485,7 +485,7 @@ export async function rejectPv(
       .where(eq(pvs.id, pv.id));
 
     await logActivity(tx, {
-      userId: actor.id,
+      userId: actor.id, actor,
       entityType: 'PV',
       entityId: pv.id,
       action: 'REJECTED',
@@ -541,7 +541,7 @@ export async function cancelPv(
       .where(eq(pvs.id, pv.id));
 
     await logActivity(tx, {
-      userId: actor.id,
+      userId: actor.id, actor,
       entityType: 'PV',
       entityId: pv.id,
       action: 'CANCELLED',
@@ -648,7 +648,7 @@ export async function markPvPaid(
     }
 
     await logActivity(tx, {
-      userId: actor.id,
+      userId: actor.id, actor,
       entityType: 'PV',
       entityId: pv.id,
       action: 'PAID',
@@ -698,7 +698,7 @@ export async function updateCheque(db: Db, actor: SessionUser, id: string, input
         throw new DomainError('INVALID_INPUT', 'วันที่รับเช็คต้องไม่ก่อนวันที่หน้าเช็ค', 400);
       }
       await tx.update(pvs).set({ chequeStatus: 'COLLECTED', chequeCollectedBy: by, chequeCollectedAt: input.at, updatedAt: now }).where(eq(pvs.id, pv.id));
-      await logActivity(tx, { userId: actor.id, entityType: 'PV', entityId: pv.id, action: 'CHEQUE_COLLECTED', note: `${by} รับเช็ค ${pv.chequeNo} วันที่ ${input.at}` });
+      await logActivity(tx, { userId: actor.id, actor, entityType: 'PV', entityId: pv.id, action: 'CHEQUE_COLLECTED', note: `${by} รับเช็ค ${pv.chequeNo} วันที่ ${input.at}` });
       return;
     }
 
@@ -706,7 +706,7 @@ export async function updateCheque(db: Db, actor: SessionUser, id: string, input
       if (pv.chequeStatus !== 'COLLECTED') throw new DomainError('INVALID_STATUS', 'บันทึกเช็คผ่านได้หลังผู้ขายรับเช็คแล้ว', 409);
       if (!input.at) throw new DomainError('INVALID_INPUT', 'กรุณาระบุวันที่เช็คผ่าน', 400);
       await tx.update(pvs).set({ chequeStatus: 'CLEARED', chequeClearedAt: input.at, updatedAt: now }).where(eq(pvs.id, pv.id));
-      await logActivity(tx, { userId: actor.id, entityType: 'PV', entityId: pv.id, action: 'CHEQUE_CLEARED', note: `เช็ค ${pv.chequeNo} ผ่านวันที่ ${input.at}` });
+      await logActivity(tx, { userId: actor.id, actor, entityType: 'PV', entityId: pv.id, action: 'CHEQUE_CLEARED', note: `เช็ค ${pv.chequeNo} ผ่านวันที่ ${input.at}` });
       return;
     }
 
@@ -750,7 +750,7 @@ export async function updateCheque(db: Db, actor: SessionUser, id: string, input
       })
       .where(eq(pvs.id, pv.id));
     await logActivity(tx, {
-      userId: actor.id,
+      userId: actor.id, actor,
       entityType: 'PV',
       entityId: pv.id,
       action: 'CHEQUE_VOIDED',

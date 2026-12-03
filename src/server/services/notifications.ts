@@ -1,6 +1,7 @@
-import { and, desc, eq, isNull, inArray } from 'drizzle-orm';
+import { and, desc, eq, gte, isNull, inArray, lte } from 'drizzle-orm';
 import { type Db } from '@/db/client';
 import {
+  approvalDelegations,
   notifications,
   projectMembers,
   userRoles,
@@ -10,6 +11,8 @@ import {
   type Role,
   type SessionUser,
 } from '@/db/schema';
+import { DELEGABLE_ROLES } from '@/domain/delegation';
+import { bangkokDateString } from '@/domain/thai';
 
 const SITE_ROLES: Role[] = ['FOREMAN', 'ENGINEER', 'ARCHITECT', 'PROJECT_CLERK', 'PM'];
 
@@ -49,7 +52,7 @@ export async function usersWithRole(
     .where(inArray(userRoles.role, roles));
 
   if (!projectId) {
-    return Array.from(new Set(roleRows.map((r) => r.userId)));
+    return withStandIns(tx, roleRows);
   }
 
   const members = await tx
@@ -65,7 +68,32 @@ export async function usersWithRole(
     return true;
   });
 
-  return Array.from(new Set(matched.map((r) => r.userId)));
+  return withStandIns(tx, matched);
+}
+
+/**
+ * The users found, plus whoever stands in for one of them today (ผู้อนุมัติแทน) through a role that can
+ * be handed over, so documents waiting on an approver who is away reach the person deciding them.
+ */
+async function withStandIns(tx: Db, rows: { userId: string; role: Role }[]): Promise<string[]> {
+  const ids = new Set(rows.map((r) => r.userId));
+  const delegators = [...new Set(rows.filter((r) => DELEGABLE_ROLES.includes(r.role)).map((r) => r.userId))];
+  if (delegators.length === 0) return [...ids];
+  const today = bangkokDateString();
+  const standIns = await tx
+    .select({ userId: approvalDelegations.delegateId })
+    .from(approvalDelegations)
+    .innerJoin(users, and(eq(users.id, approvalDelegations.delegateId), eq(users.active, true)))
+    .where(
+      and(
+        inArray(approvalDelegations.delegatorId, delegators),
+        isNull(approvalDelegations.cancelledAt),
+        lte(approvalDelegations.startDate, today),
+        gte(approvalDelegations.endDate, today),
+      ),
+    );
+  standIns.forEach((s) => ids.add(s.userId));
+  return [...ids];
 }
 
 export async function countUnreadNotifications(db: Db, userId: string): Promise<number> {

@@ -134,7 +134,7 @@ export async function addAttachment(
     entityType: input.entityType,
     entityId: input.entityId,
     action: 'attachment.add',
-    userId: actor.id,
+    userId: actor.id, actor,
     note: stored.name,
   });
 
@@ -188,7 +188,7 @@ export async function setAttachmentCaption(db: Db, actor: SessionUser, attachmen
     entityType: att.entityType,
     entityId: att.entityId,
     action: 'attachment.caption',
-    userId: actor.id,
+    userId: actor.id, actor,
     note: att.name,
     data: { changes: [{ label: `คำบรรยายรูป ${att.name}`, before: att.caption, after: next }] },
   });
@@ -216,7 +216,7 @@ export async function replacePhoto(db: Db, actor: SessionUser, attachmentId: str
     .set({ url: stored.url, name: stored.name, size: stored.size, contentType: stored.contentType })
     .where(eq(attachments.id, attachmentId));
   await removeStoredFile(db, att.url);
-  await logActivity(db, { entityType: att.entityType, entityId: att.entityId, action: 'attachment.replace', userId: actor.id, note: `${att.name} → ${stored.name}` });
+  await logActivity(db, { entityType: att.entityType, entityId: att.entityId, action: 'attachment.replace', userId: actor.id, actor, note: `${att.name} → ${stored.name}` });
 }
 
 /** Uploader, or anyone who manages the document's project, may remove an attachment. */
@@ -229,7 +229,7 @@ export async function deleteAttachment(db: Db, actor: SessionUser, attachmentId:
   }
   await db.delete(attachments).where(eq(attachments.id, attachmentId));
   await removeStoredFile(db, att.url);
-  await logActivity(db, { entityType: att.entityType, entityId: att.entityId, action: 'attachment.delete', userId: actor.id, note: att.name });
+  await logActivity(db, { entityType: att.entityType, entityId: att.entityId, action: 'attachment.delete', userId: actor.id, actor, note: att.name });
 }
 
 export async function addComment(
@@ -256,7 +256,7 @@ export async function addComment(
     entityType: input.entityType,
     entityId: input.entityId,
     action: 'comment',
-    userId: actor.id,
+    userId: actor.id, actor,
     note: cleanBody,
   });
 

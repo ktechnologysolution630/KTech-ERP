@@ -150,7 +150,7 @@ export async function saveHandover(db: Db, actor: SessionUser, projectId: string
           updatedAt: new Date(),
         })
         .where(eq(projectHandovers.id, existing.id));
-      await logActivity(tx, { entityType: 'PROJECT', entityId: projectId, action: 'HANDOVER_UPDATED', userId: actor.id });
+      await logActivity(tx, { entityType: 'PROJECT', entityId: projectId, action: 'HANDOVER_UPDATED', userId: actor.id, actor });
       return;
     }
 
@@ -182,7 +182,7 @@ export async function saveHandover(db: Db, actor: SessionUser, projectId: string
       entityType: 'PROJECT',
       entityId: projectId,
       action: `HANDOVER_${data.status}`,
-      userId: actor.id,
+      userId: actor.id, actor,
       data: { handoverDate: data.handoverDate, warrantyNumber: values.warrantyNumber },
     });
   });
@@ -311,7 +311,7 @@ export async function createDefect(db: Db, actor: SessionUser, projectId: string
       .insert(warrantyDefects)
       .values({ projectId, number, ...data, createdBy: actor.id })
       .returning();
-    await logActivity(tx, { entityType: 'PROJECT', entityId: projectId, action: 'DEFECT_REPORTED', userId: actor.id, data: { number } });
+    await logActivity(tx, { entityType: 'PROJECT', entityId: projectId, action: 'DEFECT_REPORTED', userId: actor.id, actor, data: { number } });
     return { id: row!.id, number };
   });
 }
@@ -344,7 +344,7 @@ export async function updateDefect(db: Db, actor: SessionUser, defectId: string,
     entityType: 'PROJECT',
     entityId: defect.projectId,
     action: `DEFECT_${data.status}`,
-    userId: actor.id,
+    userId: actor.id, actor,
     data: { number: defect.number },
   });
 }

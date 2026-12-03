@@ -446,7 +446,7 @@ export async function requestBoqOverrun(
       entityType: 'PO',
       entityId: po.id,
       action: 'boq_overrun_request',
-      userId: actor.id,
+      userId: actor.id, actor,
       note: `${number}: ${overrunText(overrun)}`,
     });
     const owners = await usersWithRole(tx, ['OWNER']);
@@ -491,7 +491,7 @@ export async function decideBoqOverrun(
       entityType: 'PO',
       entityId: r.poId,
       action: approve ? 'boq_overrun_approve' : 'boq_overrun_reject',
-      userId: actor.id,
+      userId: actor.id, actor,
       note: `${r.number}${note ? `: ${note}` : ''}`,
     });
     await notify(tx, [r.requestedBy], {

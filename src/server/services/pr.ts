@@ -303,7 +303,7 @@ export async function createPr(
       entityType: 'PR',
       entityId: created.id,
       action: 'create',
-      userId: actor.id,
+      userId: actor.id, actor,
     });
 
     return { id: created.id, number: created.number };
@@ -384,7 +384,7 @@ export async function updatePr(
       entityType: 'PR',
       entityId: id,
       action: 'update',
-      userId: actor.id,
+      userId: actor.id, actor,
     });
   });
 }
@@ -468,7 +468,7 @@ export async function submitPr(
       entityType: 'PR',
       entityId: id,
       action: 'submit',
-      userId: actor.id,
+      userId: actor.id, actor,
     });
 
     // The project's PM decides; without one, the owner decides in the PM's place
@@ -506,7 +506,7 @@ export async function approvePr(
         .update(prs)
         .set({ status: 'APPROVED', approvedBy: actor.id, approvedAt: new Date(), updatedAt: new Date() })
         .where(and(eq(prs.id, id), eq(prs.status, 'OWNER_REVIEW')));
-      await logActivity(tx, { entityType: 'PR', entityId: id, action: 'approve_over_boq', userId: actor.id });
+      await logActivity(tx, { entityType: 'PR', entityId: id, action: 'approve_over_boq', userId: actor.id, actor });
       const buyers = await usersWithRole(tx, ['PURCHASING', 'PURCHASING_HEAD']);
       await notify(tx, [pr.requestedBy, pr.pmApprovedBy ?? '', ...buyers], {
         title: `ใบขอซื้อ ${pr.number} เจ้าของอนุมัติซื้อเกิน BOQ แล้ว`,
@@ -548,7 +548,7 @@ export async function approvePr(
         .update(prs)
         .set({ status: 'OWNER_REVIEW', pmApprovedBy: actor.id, pmApprovedAt: new Date(), updatedAt: new Date() })
         .where(eq(prs.id, id));
-      await logActivity(tx, { entityType: 'PR', entityId: id, action: 'pm_approve', userId: actor.id, note: summary, ...reasonLog });
+      await logActivity(tx, { entityType: 'PR', entityId: id, action: 'pm_approve', userId: actor.id, actor, note: summary, ...reasonLog });
       const owners = await usersWithRole(tx, ['OWNER']);
       await notify(tx, owners, {
         title: `ใบขอซื้อ ${pr.number} ขอซื้อเกิน BOQ รอเจ้าของอนุมัติ: ${summary}`,
@@ -572,7 +572,7 @@ export async function approvePr(
         entityType: 'PR',
         entityId: id,
         action: 'approve',
-        userId: actor.id,
+        userId: actor.id, actor,
         ...(check.needsOwner ? { note: boqSummary(check), ...reasonLog } : {}),
       });
       const buyers = await usersWithRole(tx, ['PURCHASING', 'PURCHASING_HEAD']);
@@ -624,7 +624,7 @@ export async function rejectPr(
       entityType: 'PR',
       entityId: id,
       action: 'reject',
-      userId: actor.id,
+      userId: actor.id, actor,
       note: cleanReason,
     });
 
@@ -673,7 +673,7 @@ export async function cancelPr(db: Db, actor: SessionUser, id: string): Promise<
       entityType: 'PR',
       entityId: id,
       action: 'cancel',
-      userId: actor.id,
+      userId: actor.id, actor,
     });
     await checkBoqQtyAlerts(tx, lines.map((l) => l.boqLineId));
   });
@@ -703,7 +703,7 @@ export async function closePr(db: Db, actor: SessionUser, id: string): Promise<v
       entityType: 'PR',
       entityId: id,
       action: 'close',
-      userId: actor.id,
+      userId: actor.id, actor,
     });
     // A closed PR only counts what was ordered against the BOQ
     const lines = await tx.select({ boqLineId: prLines.boqLineId }).from(prLines).where(eq(prLines.prId, id));

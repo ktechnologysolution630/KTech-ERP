@@ -138,7 +138,7 @@ export async function saveVehicleProfile(db: Db, actor: SessionUser, assetId: st
     updatedAt: new Date(),
   };
   await db.insert(vehicleProfiles).values({ assetId, ...values }).onConflictDoUpdate({ target: vehicleProfiles.assetId, set: values });
-  await logActivity(db, { entityType: 'ASSET', entityId: assetId, action: 'vehicle.profile', userId: actor.id });
+  await logActivity(db, { entityType: 'ASSET', entityId: assetId, action: 'vehicle.profile', userId: actor.id, actor });
 }
 
 // ---------------------------------------------------------------- trips
@@ -224,7 +224,7 @@ export async function requestTrip(db: Db, actor: SessionUser, input: TripRequest
         plannedEnd: d.plannedEnd,
       })
       .returning();
-    await logActivity(tx, { entityType: 'VEHICLE_TRIP', entityId: row!.id, action: 'request', userId: actor.id });
+    await logActivity(tx, { entityType: 'VEHICLE_TRIP', entityId: row!.id, action: 'request', userId: actor.id, actor });
     const approvers = (await usersWithRole(tx, [...APPROVER_ROLES])).filter((id) => id !== actor.id);
     await notify(tx, approvers, { title: `${number} ขอใช้รถ ${v.code} ${v.name}`, href: `/vehicles/${row!.id}`, category: 'VEHICLE', projectId: d.projectId ?? null });
     return { id: row!.id, number };
@@ -243,7 +243,7 @@ export async function decideTrip(db: Db, actor: SessionUser, id: string, approve
       .update(vehicleTrips)
       .set({ status: approve ? 'APPROVED' : 'REJECTED', decidedBy: actor.id, decidedAt: new Date(), decisionNote: note, updatedAt: new Date() })
       .where(eq(vehicleTrips.id, id));
-    await logActivity(tx, { entityType: 'VEHICLE_TRIP', entityId: id, action: approve ? 'approve' : 'reject', userId: actor.id, note: note || undefined });
+    await logActivity(tx, { entityType: 'VEHICLE_TRIP', entityId: id, action: approve ? 'approve' : 'reject', userId: actor.id, actor, note: note || undefined });
     await notify(tx, [t.requestedBy, t.driverId], {
       title: `${t.number} ${approve ? 'อนุมัติให้ใช้รถแล้ว' : `ไม่อนุมัติ: ${note}`}`,
       href: `/vehicles/${id}`,
@@ -259,7 +259,7 @@ export async function cancelTrip(db: Db, actor: SessionUser, id: string): Promis
     if (!isInvolved(actor, t) && !can(actor, 'vehicle.approve')) throw new DomainError('FORBIDDEN', 'ไม่มีสิทธิ์ยกเลิกรายการนี้', 403);
     if (t.status !== 'REQUESTED' && t.status !== 'APPROVED') throw new DomainError('INVALID_STATE', 'ยกเลิกได้เฉพาะรายการที่ยังไม่รับรถ', 409);
     await tx.update(vehicleTrips).set({ status: 'CANCELLED', updatedAt: new Date() }).where(eq(vehicleTrips.id, id));
-    await logActivity(tx, { entityType: 'VEHICLE_TRIP', entityId: id, action: 'cancel', userId: actor.id });
+    await logActivity(tx, { entityType: 'VEHICLE_TRIP', entityId: id, action: 'cancel', userId: actor.id, actor });
   });
 }
 
@@ -302,7 +302,7 @@ export async function startTrip(db: Db, actor: SessionUser, id: string, input: T
       .set({ status: 'IN_USE', startedAt: new Date(), startOdometerKm: D(d.odometerKm).toFixed(1), startFuel: d.fuel, startNote: d.note, updatedAt: new Date() })
       .where(eq(vehicleTrips.id, id));
     for (const photo of photos) await addAttachment(tx, actor, { entityType: 'VEHICLE_TRIP', entityId: id, file: photo, kind: 'PHOTO', folder: 'START' });
-    await logActivity(tx, { entityType: 'VEHICLE_TRIP', entityId: id, action: 'start', userId: actor.id, note: `เลขไมล์ ${d.odometerKm}` });
+    await logActivity(tx, { entityType: 'VEHICLE_TRIP', entityId: id, action: 'start', userId: actor.id, actor, note: `เลขไมล์ ${d.odometerKm}` });
   });
 }
 
@@ -328,7 +328,7 @@ export async function returnTrip(db: Db, actor: SessionUser, id: string, input: 
       .values({ assetId: t.assetId, odometerKm })
       .onConflictDoUpdate({ target: vehicleProfiles.assetId, set: { odometerKm, updatedAt: new Date() } });
     for (const photo of photos) await addAttachment(tx, actor, { entityType: 'VEHICLE_TRIP', entityId: id, file: photo, kind: 'PHOTO', folder: 'END' });
-    await logActivity(tx, { entityType: 'VEHICLE_TRIP', entityId: id, action: 'return', userId: actor.id, note: `เลขไมล์ ${d.odometerKm}` });
+    await logActivity(tx, { entityType: 'VEHICLE_TRIP', entityId: id, action: 'return', userId: actor.id, actor, note: `เลขไมล์ ${d.odometerKm}` });
     if (d.damage) {
       await notify(tx, await usersWithRole(tx, [...APPROVER_ROLES]), {
         title: `${t.number} คืนรถพร้อมแจ้งความเสียหาย: ${d.damage.slice(0, 80)}`,
@@ -433,7 +433,7 @@ export async function addTripExpense(db: Db, actor: SessionUser, tripId: string,
     if (input.receipt && input.receipt.size > 0) {
       await addAttachment(tx, actor, { entityType: 'VEHICLE_EXPENSE', entityId: row!.id, file: input.receipt, kind: 'PHOTO' });
     }
-    await logActivity(tx, { entityType: 'VEHICLE_TRIP', entityId: tripId, action: 'expense', userId: actor.id, note: `${d.kind} ${d.amount}` });
+    await logActivity(tx, { entityType: 'VEHICLE_TRIP', entityId: tripId, action: 'expense', userId: actor.id, actor, note: `${d.kind} ${d.amount}` });
     return { id: row!.id };
   });
 }
@@ -448,7 +448,7 @@ export async function removeTripExpense(db: Db, actor: SessionUser, expenseId: s
     if (claim) throw new DomainError('EXPENSE_CLAIMED', `รายการนี้อยู่ในใบเบิก ${claim.number} แล้ว ต้องยกเลิกใบเบิกก่อนจึงจะลบได้`, 409);
     await tx.delete(attachments).where(and(eq(attachments.entityType, 'VEHICLE_EXPENSE'), eq(attachments.entityId, expenseId)));
     await tx.delete(vehicleTripExpenses).where(eq(vehicleTripExpenses.id, expenseId));
-    await logActivity(tx, { entityType: 'VEHICLE_TRIP', entityId: e.tripId, action: 'expense.remove', userId: actor.id });
+    await logActivity(tx, { entityType: 'VEHICLE_TRIP', entityId: e.tripId, action: 'expense.remove', userId: actor.id, actor });
   });
 }
 
@@ -521,8 +521,8 @@ export async function claimTripExpenses(db: Db, actor: SessionUser, tripId: stri
       })),
     );
     await tx.update(vehicleTripExpenses).set({ claimId: claim!.id }).where(inArray(vehicleTripExpenses.id, open.map((e) => e.id)));
-    await logActivity(tx, { entityType: 'ADVANCE', entityId: claim!.id, action: 'REQUEST', userId: actor.id, note: `จาก ${t.number}` });
-    await logActivity(tx, { entityType: 'VEHICLE_TRIP', entityId: tripId, action: 'claim', userId: actor.id, note: number });
+    await logActivity(tx, { entityType: 'ADVANCE', entityId: claim!.id, action: 'REQUEST', userId: actor.id, actor, note: `จาก ${t.number}` });
+    await logActivity(tx, { entityType: 'VEHICLE_TRIP', entityId: tripId, action: 'claim', userId: actor.id, actor, note: number });
     const approvers = (await usersWithRole(tx, ['GENERAL_MANAGER', 'OWNER', 'ADMIN'])).filter((id) => id !== actor.id);
     await notify(tx, approvers, { title: `${number} ขอเบิกค่าใช้จ่ายรถ ${amount.toFixed(2)} บาท (${t.number})`, href: '/advances', category: 'FINANCE' });
     return { advanceId: claim!.id, number, amount: amount.toNumber() };

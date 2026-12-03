@@ -454,7 +454,7 @@ export async function createPrv(db: Db, actor: SessionUser, input: CreatePrvInpu
         taskId: it.taskId,
       })),
     );
-    await logActivity(tx, { entityType: 'PRV', entityId: prv.id, action: 'CREATE', userId: actor.id });
+    await logActivity(tx, { entityType: 'PRV', entityId: prv.id, action: 'CREATE', userId: actor.id, actor });
     return prv;
   });
 }
@@ -532,7 +532,7 @@ export async function updatePrv(db: Db, actor: SessionUser, id: string, input: C
       entityType: 'PRV',
       entityId: id,
       action: 'UPDATE',
-      userId: actor.id,
+      userId: actor.id, actor,
       note: `${prv.netAmount} → ${totals.net.toFixed(2)} บาท`,
     });
     return updated!;
@@ -658,7 +658,7 @@ export async function transitionPrv(db: Db, actor: SessionUser, id: string, acti
       });
     }
 
-    await logActivity(tx, { entityType: 'PRV', entityId: id, action: action.toUpperCase(), userId: actor.id, note: note || undefined });
+    await logActivity(tx, { entityType: 'PRV', entityId: id, action: action.toUpperCase(), userId: actor.id, actor, note: note || undefined });
     const href = `/prv/${id}`;
     if (action === 'submit') {
       const pms = await tx
@@ -742,7 +742,7 @@ export async function deletePrv(db: Db, actor: SessionUser, id: string): Promise
     for (const file of files) await removeStoredFile(tx, file.url);
 
     await tx.delete(prvs).where(eq(prvs.id, id));
-    await logActivity(tx, { entityType: 'PRV', entityId: id, action: 'DELETE', userId: actor.id, note: `${prv.prvNumber} ${prv.payeeName} ${prv.netAmount} บาท`, data: deletedNumbersData([prv.prvNumber]) });
+    await logActivity(tx, { entityType: 'PRV', entityId: id, action: 'DELETE', userId: actor.id, actor, note: `${prv.prvNumber} ${prv.payeeName} ${prv.netAmount} บาท`, data: deletedNumbersData([prv.prvNumber]) });
   });
 }
 

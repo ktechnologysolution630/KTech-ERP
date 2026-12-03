@@ -530,7 +530,7 @@ export async function createStockCount(db: Db, actor: SessionUser, input: StockC
         };
       }),
     );
-    await logActivity(tx, { entityType: 'STOCK_ADJUST', entityId: count.id, action: 'COUNT', userId: actor.id, note: `${countNumber} นับ ${data.lines.length} รายการ` });
+    await logActivity(tx, { entityType: 'STOCK_ADJUST', entityId: count.id, action: 'COUNT', userId: actor.id, actor, note: `${countNumber} นับ ${data.lines.length} รายการ` });
     return count;
   });
 }
@@ -587,7 +587,7 @@ export async function requestStockAdjust(db: Db, actor: SessionUser, input: Stoc
         notes: data.notes,
       })
       .returning();
-    await logActivity(tx, { entityType: 'STOCK_ADJUST', entityId: req.id, action: 'REQUEST', userId: actor.id });
+    await logActivity(tx, { entityType: 'STOCK_ADJUST', entityId: req.id, action: 'REQUEST', userId: actor.id, actor });
     const approvers = (await usersWithRole(tx, ['PURCHASING_HEAD', 'GENERAL_MANAGER', 'OWNER'])).filter((id) => id !== actor.id);
     await notify(tx, approvers, { title: `${requestNumber} ขอปรับยอดสต็อก ${item.name}`, href: '/stock?tab=stock-adjust', category: 'RECEIPT' });
     return req;
@@ -627,7 +627,7 @@ export async function decideStockAdjust(
       .update(stockAdjustRequests)
       .set({ status, approvedBy: actor.id, approvedAt: new Date() })
       .where(eq(stockAdjustRequests.id, requestId));
-    await logActivity(tx, { entityType: 'STOCK_ADJUST', entityId: req.id, action: approve ? 'APPROVE' : 'REJECT', userId: actor.id });
+    await logActivity(tx, { entityType: 'STOCK_ADJUST', entityId: req.id, action: approve ? 'APPROVE' : 'REJECT', userId: actor.id, actor });
     if (approve) await syncJournal(tx, 'STOCK_ADJUST', req.id, actor.id);
     await notify(tx, [req.requestedBy], {
       title: `${req.requestNumber} ${approve ? 'อนุมัติปรับยอดแล้ว' : 'ไม่อนุมัติปรับยอด'}`,

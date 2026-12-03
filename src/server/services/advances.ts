@@ -74,7 +74,7 @@ export async function requestAdvance(db: Db, actor: SessionUser, input: AdvanceI
         createdBy: actor.id,
       })
       .returning();
-    await logActivity(tx, { entityType: 'ADVANCE', entityId: row.id, action: 'REQUEST', userId: actor.id });
+    await logActivity(tx, { entityType: 'ADVANCE', entityId: row.id, action: 'REQUEST', userId: actor.id, actor });
     const approvers = await usersWithRole(tx, ['GENERAL_MANAGER', 'OWNER', 'ADMIN']);
     await notify(tx, approvers, { title: `${number} ขอเงินทดรองจ่าย ${D(d.amount).toFixed(2)} บาท`, href: '/advances', category: 'FINANCE' });
     return { id: row.id, number };
@@ -100,7 +100,7 @@ export async function decideAdvance(db: Db, actor: SessionUser, id: string, appr
       .update(advances)
       .set({ status: approve ? 'APPROVED' : 'REJECTED', decidedBy: actor.id, decidedAt: new Date(), decisionNote: note, updatedAt: new Date() })
       .where(eq(advances.id, id));
-    await logActivity(tx, { entityType: 'ADVANCE', entityId: id, action: approve ? 'APPROVE' : 'REJECT', userId: actor.id, note: note || undefined });
+    await logActivity(tx, { entityType: 'ADVANCE', entityId: id, action: approve ? 'APPROVE' : 'REJECT', userId: actor.id, actor, note: note || undefined });
     await notify(tx, [a.payeeId], { title: `${a.number} ${approve ? 'อนุมัติแล้ว' : 'ไม่อนุมัติ'}`, href: '/advances', category: 'FINANCE' });
   });
 }
@@ -112,7 +112,7 @@ export async function payAdvance(db: Db, actor: SessionUser, id: string, paidOn?
     const a = await lockAdvance(tx, id);
     if (a.status !== 'APPROVED') throw new DomainError('INVALID_STATE', 'จ่ายได้เฉพาะใบที่อนุมัติแล้ว', 409);
     await tx.update(advances).set({ status: 'PAID', paidAt: date, paidBy: actor.id, updatedAt: new Date() }).where(eq(advances.id, id));
-    await logActivity(tx, { entityType: 'ADVANCE', entityId: id, action: 'PAY', userId: actor.id });
+    await logActivity(tx, { entityType: 'ADVANCE', entityId: id, action: 'PAY', userId: actor.id, actor });
     // A claim for money already spent (vehicle trip costs) arrives with its expenses and is settled once paid
     const { status } = await refreshAdvanceStatus(tx, { ...a, status: 'PAID' });
     await notify(tx, [a.payeeId], {
@@ -131,7 +131,7 @@ export async function cancelAdvance(db: Db, actor: SessionUser, id: string): Pro
       throw new DomainError('INVALID_STATE', 'ยกเลิกได้เฉพาะใบที่ยังไม่จ่ายเงิน', 409);
     }
     await tx.update(advances).set({ status: 'CANCELLED', updatedAt: new Date() }).where(eq(advances.id, id));
-    await logActivity(tx, { entityType: 'ADVANCE', entityId: id, action: 'CANCEL', userId: actor.id });
+    await logActivity(tx, { entityType: 'ADVANCE', entityId: id, action: 'CANCEL', userId: actor.id, actor });
   });
 }
 
@@ -392,7 +392,7 @@ export async function submitReceiptSubstitute(db: Db, actor: SessionUser, id: st
     if (rs.status !== 'DRAFT' && rs.status !== 'REJECTED') throw new DomainError('INVALID_STATE', 'ส่งอนุมัติได้เฉพาะฉบับร่างหรือที่ถูกตีกลับ', 409);
     const number = rs.number ?? (await nextDocNumber(tx, 'RS'));
     await tx.update(receiptSubstitutes).set({ number, status: 'PENDING', decisionNote: '', updatedAt: new Date() }).where(eq(receiptSubstitutes.id, id));
-    await logActivity(tx, { entityType: 'RECEIPT_SUBSTITUTE', entityId: id, action: 'SUBMIT', userId: actor.id });
+    await logActivity(tx, { entityType: 'RECEIPT_SUBSTITUTE', entityId: id, action: 'SUBMIT', userId: actor.id, actor });
     const approvers = await usersWithRole(tx, ['FINANCE', 'OWNER']);
     await notify(tx, approvers, { title: `${number} ใบรับรองแทนใบเสร็จรออนุมัติ`, href: '/receipt-substitutes', category: 'FINANCE' });
     return number;
@@ -412,7 +412,7 @@ export async function decideReceiptSubstitute(db: Db, actor: SessionUser, id: st
       .update(receiptSubstitutes)
       .set({ status: approve ? 'APPROVED' : 'REJECTED', decidedBy: actor.id, decisionNote: note, updatedAt: new Date() })
       .where(eq(receiptSubstitutes.id, id));
-    await logActivity(tx, { entityType: 'RECEIPT_SUBSTITUTE', entityId: id, action: approve ? 'APPROVE' : 'REJECT', userId: actor.id, note: note || undefined });
+    await logActivity(tx, { entityType: 'RECEIPT_SUBSTITUTE', entityId: id, action: approve ? 'APPROVE' : 'REJECT', userId: actor.id, actor, note: note || undefined });
     await notify(tx, [rs.payerId], { title: `${rs.number} ${approve ? 'อนุมัติแล้ว' : 'ไม่อนุมัติ'}`, href: '/receipt-substitutes', category: 'FINANCE' });
   });
 }

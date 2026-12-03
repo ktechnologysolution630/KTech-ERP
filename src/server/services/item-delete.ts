@@ -43,7 +43,7 @@ export async function deleteItems(db: Db, actor: SessionUser, ids: string[]): Pr
       entityType: 'ITEM',
       entityId: actor.id,
       action: 'DELETE',
-      userId: actor.id,
+      userId: actor.id, actor,
       note: `ลบสินค้า ${removable.length} รายการ, ปิดใช้งาน ${kept.length} รายการ`,
     });
     return { deleted: removable.length, deactivated: kept };

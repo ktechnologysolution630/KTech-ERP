@@ -140,7 +140,7 @@ export async function saveOpeningEntry(db: Db, actor: SessionUser, input: Openin
     await tx.insert(journalLines).values(
       lines.map((l, i) => ({ entryId: entry!.id, accountId: l.accountId, debit: l.debit.toFixed(2), credit: l.credit.toFixed(2), memo: 'ยอดยกมา', sort: i })),
     );
-    await logActivity(tx, { entityType: 'ACCOUNTING', entityId: entry!.id, action: 'OPENING_SAVED', userId: actor.id, note: `${number} ยอดยกมา ${debit.toFixed(2)} บาท` });
+    await logActivity(tx, { entityType: 'ACCOUNTING', entityId: entry!.id, action: 'OPENING_SAVED', userId: actor.id, actor, note: `${number} ยอดยกมา ${debit.toFixed(2)} บาท` });
     return entry!.id;
   });
 }
@@ -187,7 +187,7 @@ export async function addArOpening(db: Db, actor: SessionUser, input: ArOpeningI
       })
       .returning();
     await tx.insert(arInvoiceLines).values({ invoiceId: inv!.id, sort: 0, description: 'ลูกหนี้คงค้างยกมา', qty: '1', unitPrice: gross, amount: gross });
-    await logActivity(tx, { entityType: 'AR_INVOICE', entityId: inv!.id, action: 'OPENING_CREATED', userId: actor.id, note: `${d.number} ${gross}` });
+    await logActivity(tx, { entityType: 'AR_INVOICE', entityId: inv!.id, action: 'OPENING_CREATED', userId: actor.id, actor, note: `${d.number} ${gross}` });
     return inv!.id;
   });
 }
@@ -202,7 +202,7 @@ export async function removeArOpening(db: Db, actor: SessionUser, id: string): P
     const [cn] = await tx.select({ id: arCreditNotes.id }).from(arCreditNotes).where(eq(arCreditNotes.invoiceId, id)).limit(1);
     if (rc || cn) throw new DomainError('INVOICE_HAS_MOVEMENTS', 'มีใบเสร็จหรือใบลดหนี้แล้ว ลบไม่ได้', 409);
     await tx.delete(arInvoices).where(eq(arInvoices.id, id));
-    await logActivity(tx, { entityType: 'ACCOUNTING', entityId: id, action: 'OPENING_REMOVED', userId: actor.id, note: `ลบลูกหนี้ยกมา ${inv.number}` });
+    await logActivity(tx, { entityType: 'ACCOUNTING', entityId: id, action: 'OPENING_REMOVED', userId: actor.id, actor, note: `ลบลูกหนี้ยกมา ${inv.number}` });
   });
 }
 
@@ -243,7 +243,7 @@ export async function addApOpening(db: Db, actor: SessionUser, input: ApOpeningI
         note: `เจ้าหนี้ยกมา ${d.docNo}`,
       })
       .returning();
-    await logActivity(tx, { entityType: 'ACCOUNTING', entityId: p!.id, action: 'OPENING_CREATED', userId: actor.id, note: `เจ้าหนี้ยกมา ${d.docNo} ${gross.toFixed(2)}` });
+    await logActivity(tx, { entityType: 'ACCOUNTING', entityId: p!.id, action: 'OPENING_CREATED', userId: actor.id, actor, note: `เจ้าหนี้ยกมา ${d.docNo} ${gross.toFixed(2)}` });
     return p!.id;
   });
 }
@@ -257,7 +257,7 @@ export async function removeApOpening(db: Db, actor: SessionUser, id: string): P
     const [onPv] = await tx.select({ id: pvLines.id }).from(pvLines).where(eq(pvLines.payableId, id)).limit(1);
     if (p.status !== 'OPEN' || onPv) throw new DomainError('PAYABLE_IN_USE', 'รายการนี้อยู่ในใบสำคัญจ่ายแล้ว ลบไม่ได้', 409);
     await tx.delete(payables).where(eq(payables.id, id));
-    await logActivity(tx, { entityType: 'ACCOUNTING', entityId: id, action: 'OPENING_REMOVED', userId: actor.id, note: p.note });
+    await logActivity(tx, { entityType: 'ACCOUNTING', entityId: id, action: 'OPENING_REMOVED', userId: actor.id, actor, note: p.note });
   });
 }
 

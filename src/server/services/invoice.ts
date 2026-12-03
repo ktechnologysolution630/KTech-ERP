@@ -231,7 +231,7 @@ export async function createInvoice(
     }
 
     await logActivity(tx, {
-      userId: actor.id,
+      userId: actor.id, actor,
       entityType: 'PO',
       entityId: po.id,
       action: 'INVOICE_CREATED',
@@ -333,7 +333,7 @@ export async function matchInvoice(
     }
 
     await logActivity(tx, {
-      userId: actor.id,
+      userId: actor.id, actor,
       entityType: 'PO',
       entityId: inv.poId,
       action: 'INVOICE_MATCHED',
@@ -403,7 +403,7 @@ export async function cancelInvoice(
       .where(eq(invoices.id, inv.id));
 
     await logActivity(tx, {
-      userId: actor.id,
+      userId: actor.id, actor,
       entityType: 'PO',
       entityId: inv.poId,
       action: 'INVOICE_CANCELLED',

@@ -145,7 +145,7 @@ export async function createReceipt(
       entityType: 'RECEIPT',
       entityId: created.id,
       action: 'create',
-      userId: actor.id,
+      userId: actor.id, actor,
       note: input.deliveryNoteNo ? `ใบส่งของ ${input.deliveryNoteNo}` : undefined,
     });
 
@@ -153,7 +153,7 @@ export async function createReceipt(
       entityType: 'PO',
       entityId: input.poId,
       action: 'receipt.create',
-      userId: actor.id,
+      userId: actor.id, actor,
       note: input.deliveryNoteNo ? `รับของตามใบส่งของ ${input.deliveryNoteNo}` : 'รับของ',
     });
 
@@ -222,7 +222,7 @@ export async function cancelReceipt(
       entityType: 'RECEIPT',
       entityId: receiptId,
       action: 'cancel',
-      userId: actor.id,
+      userId: actor.id, actor,
       note: cleanReason,
     });
   });

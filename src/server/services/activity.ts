@@ -1,6 +1,8 @@
 import { and, desc, eq } from 'drizzle-orm';
 import { type Db } from '@/db/client';
-import { activityLogs, users, type EntityType } from '@/db/schema';
+import { activityLogs, users, type EntityType, type SessionUser } from '@/db/schema';
+import { onBehalfNote } from '@/domain/delegation';
+import { actedForNames } from '@/server/policy';
 
 export async function logActivity(
   tx: Db,
@@ -11,15 +13,23 @@ export async function logActivity(
     userId: string;
     note?: string;
     data?: unknown;
+    /** The signed-in user: a decision they made as ผู้อนุมัติแทน is kept with อนุมัติแทน <name> */
+    actor?: SessionUser;
   },
 ): Promise<void> {
+  const actedFor = entry.actor ? actedForNames(entry.actor) : [];
+  const note = actedFor.length ? [entry.note, onBehalfNote(actedFor)].filter(Boolean).join(' · ') : entry.note;
+  const data =
+    actedFor.length && (entry.data === undefined || entry.data === null || (typeof entry.data === 'object' && !Array.isArray(entry.data)))
+      ? { ...((entry.data as object | null | undefined) ?? {}), onBehalfOf: actedFor }
+      : entry.data;
   await tx.insert(activityLogs).values({
     entityType: entry.entityType,
     entityId: entry.entityId,
     action: entry.action,
     userId: entry.userId,
-    note: entry.note ?? null,
-    data: entry.data ?? null,
+    note: note ?? null,
+    data: data ?? null,
   });
 }
 

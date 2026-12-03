@@ -340,7 +340,7 @@ export async function createMilestone(
         createdBy: actor.id,
       })
       .returning();
-    await logActivity(tx, { entityType: 'MILESTONE', entityId: row.id, action: 'CREATE', userId: actor.id });
+    await logActivity(tx, { entityType: 'MILESTONE', entityId: row.id, action: 'CREATE', userId: actor.id, actor });
     return { id: row.id };
   });
 }
@@ -448,7 +448,7 @@ export async function advanceMilestone(
     if (rows.length === 0) {
       throw new DomainError('MILESTONE_CONFLICT', 'สถานะงวดงานถูกเปลี่ยนไปแล้ว กรุณาโหลดหน้าใหม่', 409);
     }
-    await logActivity(tx, { entityType: 'MILESTONE', entityId: id, action: next, userId: actor.id });
+    await logActivity(tx, { entityType: 'MILESTONE', entityId: id, action: next, userId: actor.id, actor });
     return rows[0];
   });
   return updated.status;
@@ -466,7 +466,7 @@ export async function cancelMilestone(db: Db, actor: SessionUser, id: string, re
       .update(milestones)
       .set({ status: 'CANCELLED', note: note || m.note, updatedAt: new Date() })
       .where(eq(milestones.id, id));
-    await logActivity(tx, { entityType: 'MILESTONE', entityId: id, action: 'CANCELLED', userId: actor.id, note });
+    await logActivity(tx, { entityType: 'MILESTONE', entityId: id, action: 'CANCELLED', userId: actor.id, actor, note });
   });
 }
 
