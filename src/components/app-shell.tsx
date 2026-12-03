@@ -233,11 +233,11 @@ export function AppShell({ user, unreadCount = 0, companyName, companyNameEn, lo
                       ? 'bg-emerald-50 text-emerald-800 font-semibold'
                       : 'text-slate-700 hover:bg-slate-100'
                   }`}
-                  title="K Tec Approve"
+                  title="Ktechnology Approve"
                 >
                   <div className="flex items-center gap-2.5">
                     <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-                    {!collapsed && <span>K Tec Approve</span>}
+                    {!collapsed && <span>Ktechnology Approve</span>}
                   </div>
                   {!collapsed && (
                     <Suspense fallback={null}>
