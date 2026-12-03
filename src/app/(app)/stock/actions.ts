@@ -77,3 +77,17 @@ export async function setReorderPointsAction(input: { stockItemId: string; reord
   const { setReorderPoints } = await import('@/server/services/stock');
   return run(async () => String(await setReorderPoints(db, actor, input)));
 }
+
+/** Reads an earlier purchase order PDF into lines for a stock receipt; nothing is saved */
+export async function readPoPdfAction(
+  input: import('@/server/services/po-pdf-read').PoPdfInput,
+): Promise<{ ok: true; value: import('@/server/services/po-pdf-read').PoPdfResult } | { ok: false; error: string }> {
+  await requireWriter();
+  const { readPoPdf } = await import('@/server/services/po-pdf-read');
+  try {
+    return { ok: true, value: await readPoPdf(input) };
+  } catch (err) {
+    if (err instanceof DomainError) return { ok: false, error: err.message };
+    throw err;
+  }
+}

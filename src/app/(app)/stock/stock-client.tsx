@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { ArrowLeft, FileText, Package, Plus, Search, History } from 'lucide-react';
+import { ArrowLeft, FileText, FileUp, Package, Plus, Search, History } from 'lucide-react';
 import { GsapReveal } from '@/components/gsap-animator';
 import type { StockItemDto, StockMovementDto, StockPageData } from '@/server/services/stock';
 import { BulkDeleteBar, BulkDeleteProvider, SelectAllBox, SelectBox } from '@/components/bulk-delete';
@@ -10,6 +10,8 @@ import { deleteStockItemsAction, deleteStockMovementsAction } from '@/app/(app)/
 import { ItemDialog, MovementDialog, type MovementKind } from './stock-dialogs';
 import { StockDocDialog, type StockDocOptions } from './stock-doc-form';
 import { MaterialUsageDialog } from './material-usage-dialog';
+import { PoPdfImportDialog } from './po-pdf-import-dialog';
+import type { PoPdfOrder } from '@/server/services/po-pdf-read';
 import { StockDocHistoryView } from './stock-doc-history';
 import { ReorderPointDialog } from './reorder-dialog';
 import { StockAdjustTab, StockCountTab } from './stock-count-adjust';
@@ -81,6 +83,8 @@ export function StockClient({ data, docOptions, canDelete = false }: { data: Sto
   const [movementDialog, setMovementDialog] = useState<{ kind: MovementKind; itemId?: string } | null>(null);
   const [itemDialog, setItemDialog] = useState<{ item: StockItemDto | null } | null>(null);
   const [usageOpen, setUsageOpen] = useState(false);
+  const [poImportOpen, setPoImportOpen] = useState(false);
+  const [poPrefill, setPoPrefill] = useState<{ order: PoPdfOrder; file: File } | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [reorderOpen, setReorderOpen] = useState(false);
 
@@ -205,6 +209,7 @@ export function StockClient({ data, docOptions, canDelete = false }: { data: Sto
           onEditItem={data.permissions.manageItems ? (item) => setItemDialog({ item }) : undefined}
           onHistory={() => setHistoryOpen(true)}
           onCreateDoc={canMoveAnything ? () => setMovementDialog({ kind: 'RECEIVE' }) : undefined}
+          onImportPo={canMoveAnything ? () => setPoImportOpen(true) : undefined}
         />
       )}
       {currentTab === 'stock-count' && <StockCountTab data={data} canDelete={canDelete} />}
@@ -220,6 +225,16 @@ export function StockClient({ data, docOptions, canDelete = false }: { data: Sto
           <StockDocDialog data={data} options={docOptions} initialKind={movementDialog.kind} initialItemId={movementDialog.itemId} onClose={() => setMovementDialog(null)} />
         ))}
       {reorderOpen && <ReorderPointDialog items={data.items} onClose={() => setReorderOpen(false)} />}
+      {poImportOpen && (
+        <PoPdfImportDialog
+          onClose={() => setPoImportOpen(false)}
+          onPick={(order, file) => {
+            setPoImportOpen(false);
+            setPoPrefill({ order, file });
+          }}
+        />
+      )}
+      {poPrefill && <StockDocDialog data={data} options={docOptions} initialKind="RECEIVE" prefill={poPrefill.order} prefillFile={poPrefill.file} onClose={() => setPoPrefill(null)} />}
       {usageOpen && <MaterialUsageDialog data={data} meName={docOptions.meName} today={docOptions.today} onClose={() => setUsageOpen(false)} />}
       {itemDialog && <ItemDialog item={itemDialog.item} poLines={data.poLineOptions} onClose={() => setItemDialog(null)} />}
     </div>
@@ -858,6 +873,7 @@ function AllStockTab({
   onEditItem,
   onHistory,
   onCreateDoc,
+  onImportPo,
 }: {
   data: StockPageData;
   canDelete?: boolean;
@@ -866,6 +882,7 @@ function AllStockTab({
   onHistory: () => void;
   /** Opens the receipt / issue / transfer / borrow form */
   onCreateDoc?: () => void;
+  onImportPo?: () => void;
 }) {
   const [search, setSearch] = useState('');
   const [drill, setDrill] = useState<string | null>(null);
@@ -914,6 +931,12 @@ function AllStockTab({
             <History className="w-3.5 h-3.5 text-slate-500" />
             ประวัติเอกสารที่บันทึก
           </button>
+          {onImportPo && (
+            <button type="button" onClick={onImportPo} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium">
+              <FileUp className="w-3.5 h-3.5 text-slate-500" />
+              นำเข้า PDF ใบสั่งซื้อ
+            </button>
+          )}
           {onCreateDoc && (
             <button type="button" onClick={onCreateDoc} className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-[#217346] hover:bg-[#1b5e39] text-white text-xs font-semibold shadow-sm">
               <Plus className="w-4 h-4" />

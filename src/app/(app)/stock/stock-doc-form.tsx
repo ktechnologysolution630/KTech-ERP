@@ -13,6 +13,7 @@ import { ITEM_GROUPS, groupOfItemCode, nextItemCodeInGroup } from '@/domain/item
 import { detectItemType } from '@/domain/item-classify';
 import { normalizeSearch } from '@/lib/search-match';
 import { STOCK_CATEGORIES } from '@/domain/stock';
+import type { PoPdfOrder } from '@/server/services/po-pdf-read';
 
 export type StockDocKind = 'RECEIVE' | 'ISSUE' | 'TRANSFER' | 'BORROW';
 export interface StockDocOptions {
@@ -112,6 +113,44 @@ interface Line {
   groupPicked?: boolean;
 }
 const emptyLine = (): Line => ({ stockItemId: '', sku: '', name: '', unit: '', quantity: '1', unitPrice: '', discount: '', extraCost: '', note: '' });
+/** Project code or name on the PO (K69-003, ศูนย์พักพิงสัตว์ไร้บ้าน) to the store of that project */
+function matchLocation(locations: StockPageData['locations'], project: string): string | null | undefined {
+  const q = normalizeSearch(project);
+  if (!q) return undefined;
+  const hit = locations.find((l) => {
+    if (l.projectId === null) return false;
+    const name = normalizeSearch(l.name);
+    const code = normalizeSearch(l.name.split(' ')[0] ?? '');
+    return (code.length >= 3 && q.includes(code)) || name.includes(q) || q.includes(name);
+  });
+  return hit ? hit.projectId : undefined;
+}
+
+/** The supplier as the vendor register spells it when the PO's name is close enough */
+function matchVendor(vendors: StockDocOptions['vendors'], name: string): string {
+  const q = normalizeSearch(name.replace(/บริษัท|จำกัด|\(มหาชน\)|หจก\.?|ห้างหุ้นส่วนจำกัด/g, ''));
+  if (!q) return name;
+  const v = vendors.find((x) => {
+    const vn = normalizeSearch(x.name.replace(/บริษัท|จำกัด|\(มหาชน\)|หจก\.?|ห้างหุ้นส่วนจำกัด/g, ''));
+    return vn.length >= 3 && (vn.includes(q) || q.includes(vn));
+  });
+  return v ? v.name : name;
+}
+
+/** A PO line to a receipt line: an item in stock or the register when code or name match, else a new material with a guessed group */
+function lineFromPo(l: PoPdfOrder['lines'][number], items: StockPageData['items'], register: StockDocOptions['register']): Line {
+  const base: Line = { ...emptyLine(), name: l.name, unit: l.unit, quantity: String(l.quantity), unitPrice: l.unitPrice > 0 ? String(l.unitPrice) : '' };
+  const code = l.itemCode.toLowerCase();
+  const q = normalizeSearch(l.name);
+  const it = items.find((x) => (code && x.sku.toLowerCase() === code) || normalizeSearch(x.name) === q);
+  if (it) return { ...base, stockItemId: it.id, sku: it.sku, name: it.name, unit: it.unit || l.unit, unitPrice: base.unitPrice || (it.unitCost ? String(it.unitCost) : '') };
+  const reg = register.find((r) => (code && r.code.toLowerCase() === code) || normalizeSearch(r.name) === q);
+  if (reg) return { ...base, sku: reg.code, name: reg.name, unit: reg.unit || l.unit, category: reg.category || undefined };
+  const byCode = groupOfItemCode(l.itemCode);
+  const det = byCode ? null : detectItemType(l.name, register);
+  const g = byCode ?? (det ? ITEM_GROUPS.find((x) => x.category === det.category && x.name === det.group) : undefined);
+  return { ...base, groupCode: g?.code };
+}
 const n = (v: string) => {
   const x = Number(v);
   return Number.isFinite(x) && x > 0 ? x : 0;
@@ -123,12 +162,18 @@ export function StockDocDialog({
   options,
   initialKind,
   initialItemId,
+  prefill,
+  prefillFile,
   onClose,
 }: {
   data: StockPageData;
   options: StockDocOptions;
   initialKind: StockDocKind;
   initialItemId?: string;
+  /** A purchase order read from a PDF: fills the receipt so it only needs checking */
+  prefill?: PoPdfOrder;
+  /** The PO file itself, attached to the receipt */
+  prefillFile?: File;
   onClose: () => void;
 }) {
   const router = useRouter();
@@ -149,20 +194,21 @@ export function StockDocDialog({
   );
 
   const [kind, setKind] = useState<StockDocKind>(initialKind);
-  const [docDate, setDocDate] = useState(options.today);
+  const [docDate, setDocDate] = useState(prefill?.date || options.today);
   const [docTime, setDocTime] = useState(() => new Date().toTimeString().slice(0, 5));
-  const [source, setSource] = useState(toOption(movable[0]?.projectId ?? null));
+  const [source, setSource] = useState(() => toOption((prefill && matchLocation(movable, prefill.project)) ?? movable[0]?.projectId ?? null));
+  const prefillStore = prefill ? (movable.find((l) => toOption(l.projectId) === source)?.name ?? '') : '';
   const [target, setTarget] = useState('');
-  const [warehouseName, setWarehouseName] = useState('');
-  const [supplier, setSupplier] = useState('');
-  const [poNumber, setPoNumber] = useState('');
+  const [warehouseName, setWarehouseName] = useState(prefillStore);
+  const [supplier, setSupplier] = useState(() => (prefill ? matchVendor(options.vendors, prefill.vendor) : ''));
+  const [poNumber, setPoNumber] = useState(prefill?.poNumber ?? '');
   const [deliveryNoteNo, setDeliveryNoteNo] = useState('');
   const [taxInvoiceNo, setTaxInvoiceNo] = useState('');
   const [taxInvoiceDate, setTaxInvoiceDate] = useState('');
   const [receiverName, setReceiverName] = useState(options.meName);
   const [inspectorName, setInspectorName] = useState('');
-  const [notes, setNotes] = useState('');
-  const [files, setFiles] = useState<File[]>([]);
+  const [notes, setNotes] = useState(prefill ? 'นำเข้าจาก PDF ใบสั่งซื้อเดิม' : '');
+  const [files, setFiles] = useState<File[]>(prefillFile ? [prefillFile] : []);
   const [taxType, setTaxType] = useState('VAT7');
   const [accountingMethod, setAccountingMethod] = useState<'STOCK' | 'PROJECT_COST' | 'EXPENSE'>('STOCK');
   const [accountingStatus, setAccountingStatus] = useState('PENDING');
@@ -177,6 +223,7 @@ export function StockDocDialog({
   const [zone, setZone] = useState('');
   const [usageNote, setUsageNote] = useState('');
   const [lines, setLines] = useState<Line[]>(() => {
+    if (prefill?.lines.length) return prefill.lines.map((l) => lineFromPo(l, data.items, options.register));
     const it = initialItemId ? itemById.get(initialItemId) : undefined;
     return [it ? { ...emptyLine(), stockItemId: it.id, sku: it.sku, name: it.name, unit: it.unit, unitPrice: it.unitCost ? String(it.unitCost) : '' } : emptyLine()];
   });
@@ -337,6 +384,11 @@ export function StockDocDialog({
         className="space-y-4 bg-slate-50 p-4 sm:p-6"
       >
         <fieldset disabled={isPending} className="space-y-4">
+          {prefill && kind === 'RECEIVE' && (
+            <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+              ระบบอ่านรายการจาก PDF ใบสั่งซื้อให้แล้ว {prefill.lines.length} รายการ กรุณาตรวจชื่อวัสดุ และแก้จำนวนเป็นจำนวนที่เหลืออยู่จริง (ลบรายการที่ใช้หมดแล้วออกได้) เลือกคลังหรือโครงการ แล้วกดบันทึก
+            </p>
+          )}
           {kind === 'RECEIVE' ? (
             <>
               <Card title="ข้อมูลเอกสาร">
