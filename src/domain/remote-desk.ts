@@ -1,20 +1,23 @@
 /**
- * Remote support (KDesk). The ERP runs on Vercel, which cannot keep long-lived WebSockets open,
- * so a small relay (tools/kdesk/kdesk_relay.py) runs on an always-on machine or VPS.
- * The computer that needs help runs tools/kdesk/kdesk_host.py, gets a 9-digit ID and a
- * password, and must click "allow". The viewer is built into Settings > รีโมตช่วยเหลือ and talks
- * to the relay straight from the browser; the ERP server never sees the screen.
- * Both programs ship inside one download, public/tools/kdesk/KTec-Remote-Setup.cmd
- * (rebuild it with `node scripts/build-kdesk-setup.mjs` after editing them).
+ * Remote support (KDesk). The relay is built into the ERP server itself (server/kdesk-relay.mjs,
+ * started by server.mjs), at wss://<this site>/kdesk/ws, so nobody has to type a relay address.
+ * The computer that needs help runs one program, KTec-Remote.exe (built from tools/kdesk/kdesk_host.py
+ * by .github/workflows/kdesk-exe.yml), which shows a 9-digit ID and a password and asks its user to
+ * allow every session. The viewer is Settings > รีโมตช่วยเหลือ; screen data passes through the relay only.
  */
 
-/** The one file people download: it installs everything and asks "needs help" or "relay server". */
-export const REMOTE_SETUP = {
-  href: '/tools/kdesk/KTec-Remote-Setup.cmd',
-  label: 'KTec-Remote-Setup.cmd',
+/** The one file the computer that needs help downloads and runs (published by the kdesk-exe workflow). */
+export const REMOTE_APP = {
+  href: 'https://github.com/ktechnologysolution630/KTech-ERP/releases/download/kdesk-latest/KTec-Remote.exe',
+  label: 'KTec-Remote.exe',
 } as const;
 
-export const RELAY_URL_STORAGE_KEY = 'ktec.remote.relayUrl';
+export const BUILT_IN_RELAY_PATH = '/kdesk/ws';
+
+/** The relay built into this site: wss://host/kdesk/ws on https, ws:// on plain http (local dev). */
+export function builtInRelayUrl(pageProtocol: string, pageHost: string): string {
+  return `${pageProtocol === 'https:' ? 'wss' : 'ws'}://${pageHost}${BUILT_IN_RELAY_PATH}`;
+}
 
 /** Digits only; returns null unless it is exactly 9 digits. */
 export function normalizeRemoteId(input: string): string | null {
@@ -78,6 +81,7 @@ const FAIL_REASONS: Record<string, string> = {
   locked: 'ใส่รหัสผิดหลายครั้ง ระบบล็อกไว้ 1 นาที',
   timeout: 'ปลายทางไม่ได้กดตอบรับภายในเวลาที่กำหนด',
   host_offline: 'ปลายทางออฟไลน์แล้ว',
+  not_signed_in: 'หมดเวลาเข้าสู่ระบบ กรุณาเข้าสู่ระบบใหม่แล้วลองอีกครั้ง',
 };
 
 export function remoteFailMessage(reason: string | undefined): string {

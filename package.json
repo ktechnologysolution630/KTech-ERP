@@ -7,12 +7,13 @@
     "dev": "next dev",
     "prebuild": "node scripts/copy-ocr-assets.js",
     "build": "next build --webpack",
-    "start": "next start",
+    "start": "node server.mjs",
     "lint": "eslint .",
     "test": "vitest run",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/db/migrate.ts",
-    "db:seed": "tsx src/db/seed.ts"
+    "db:seed": "tsx src/db/seed.ts",
+    "dev:remote": "node server.mjs --dev"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",
@@ -39,6 +40,7 @@
     "react-dom": "^19.1.0",
     "tailwind-merge": "^3.2.0",
     "tesseract.js": "5.1.1",
+    "ws": "^8.23.1",
     "xlsx": "0.18.5",
     "zod": "^3.24.2"
   },

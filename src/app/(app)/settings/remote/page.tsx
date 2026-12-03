@@ -6,7 +6,7 @@ export const metadata = { title: 'รีโมตช่วยเหลือ' };
 
 /**
  * Remote support viewer (see src/domain/remote-desk.ts). Admins and owners only: it controls
- * another person's computer. The relay address defaults to KDESK_RELAY_URL and can be changed per browser.
+ * another person's computer. The relay is built into this site; KDESK_RELAY_URL points at an outside one instead.
  */
 export default async function RemotePage() {
   const actor = await requireUser();
@@ -17,5 +17,5 @@ export default async function RemotePage() {
       </div>
     );
   }
-  return <RemoteClient defaultRelay={process.env.KDESK_RELAY_URL ?? ''} viewerName={actor.name} />;
+  return <RemoteClient relayOverride={process.env.KDESK_RELAY_URL ?? ''} viewerName={actor.name} />;
 }

@@ -43,6 +43,9 @@ describe('usage assistant', () => {
     expect(best('ตั้งผู้อนุมัติแทนตอนลา', ['PURCHASING_HEAD'])).toMatch(/ผู้อนุมัติแทน/);
     expect(best('หัวหน้าจัดซื้อไม่มา ใครอนุมัติแทน', ['PURCHASING'])).toMatch(/ผู้อนุมัติแทน/);
     expect(best('ลาพักร้อน ให้คนอื่นอนุมัติ', ['PM'])).toMatch(/ผู้อนุมัติแทน/);
+    expect(best('รีโมตช่วยเหลือเครื่องพนักงาน', ['ADMIN'])).toMatch(/รีโมตช่วยเหลือ/);
+    expect(best('รีโมทเข้าเครื่องพนักงาน', ['ADMIN'])).toMatch(/รีโมตช่วยเหลือ/);
+    expect(best('ต้องใส่ relay server ไหม', ['ADMIN'])).toMatch(/รีโมตช่วยเหลือ/);
   });
 
   test('stale notes replaced by later changes are gone from the manual', () => {
