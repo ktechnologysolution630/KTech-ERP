@@ -31,7 +31,7 @@ describe('stock documents', () => {
       type: 'RECEIVE',
       docDate: '2026-11-10',
       projectId: null,
-      warehouseName: 'คลังกลาง ชั้น 1',
+      warehouseName: '',
       vendorId: f.vendorCo,
       poNumber: 'PO-TEST',
       taxType: 'VAT7',
