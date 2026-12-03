@@ -48,6 +48,8 @@ export type Action =
   | 'stock.items'
   | 'stock.move'
   | 'stock.approveAdjust'
+  /** Prices, costs and values in the stock menus: hidden from site staff, PM and office roles see them */
+  | 'stock.prices'
   | 'asset.manage'
   | 'asset.inspect'
   | 'asset.delete'
@@ -81,6 +83,9 @@ const GLOBAL_PROJECT_VIEW_ROLES: Role[] = [
   'OWNER',
   'ADMIN',
 ];
+
+/** Site staff below the PM: they see stock quantities but no prices, costs or values */
+const STOCK_PRICE_HIDDEN_ROLES: Role[] = ['FOREMAN', 'ENGINEER', 'ARCHITECT', 'PROJECT_CLERK'];
 
 export const ASSET_OFFICE_ROLES: Role[] = ['FINANCE', 'PURCHASING_HEAD', 'OWNER', 'ADMIN'];
 /** Who approves vehicle use and watches the fleet */
@@ -175,6 +180,9 @@ export function can(u: SessionUser, action: Action, ctx: PolicyContext = {}): bo
       // site staff record receipts/issues/transfers only for projects they belong to
       if (hasRole(u, ['PURCHASING', 'PURCHASING_HEAD', 'OWNER', 'ADMIN'])) return true;
       return hasRole(u, SITE_ROLES) && isProjectMember(u, ctx.projectId);
+    }
+    case 'stock.prices': {
+      return u.roles.some((r) => !STOCK_PRICE_HIDDEN_ROLES.includes(r));
     }
     case 'stock.approveAdjust': {
       return hasRole(u, ['PURCHASING_HEAD', 'GENERAL_MANAGER', 'OWNER', 'ADMIN']);

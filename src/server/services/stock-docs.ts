@@ -140,6 +140,15 @@ export async function createStockDoc(db: Db, actor: SessionUser, input: StockDoc
       supplierName = supplierName || v.name;
     }
 
+    if (d.type === 'RECEIVE' && !can(actor, 'stock.prices')) {
+      // Site staff never see prices, so their form sends none: lines without a price take the item's cost price
+      const ids = d.lines.filter((l) => !(l.unitPrice && l.unitPrice > 0) && l.stockItemId).map((l) => l.stockItemId!);
+      const costs = ids.length ? await tx.select({ id: stockItems.id, unitCost: stockItems.unitCost }).from(stockItems).where(inArray(stockItems.id, ids)) : [];
+      const costOf = new Map(costs.map((c) => [c.id, Number(c.unitCost)]));
+      for (const l of d.lines) {
+        if (!(l.unitPrice && l.unitPrice > 0) && l.stockItemId) l.unitPrice = costOf.get(l.stockItemId) ?? 0;
+      }
+    }
     const values = d.type === 'RECEIVE' ? d.lines.map((l) => receiptLineValue(l, d.taxType)) : [];
     const number = await nextDocNumber(tx, PREFIX[d.type]);
     const [doc] = await tx
@@ -299,6 +308,7 @@ export interface StockDocRow {
 export async function listStockDocs(db: Db, actor: SessionUser, limit = 300): Promise<StockDocRow[]> {
   const docs = await db.select().from(stockDocs).orderBy(desc(stockDocs.createdAt)).limit(limit);
   const scoped = isSiteScopedOnly(actor);
+  const showPrices = can(actor, 'stock.prices');
   const visible = scoped
     ? docs.filter((d) => [d.projectId, d.targetProjectId, d.useProjectId].some((p) => p && actor.projectIds.includes(p)))
     : docs;
@@ -330,7 +340,7 @@ export async function listStockDocs(db: Db, actor: SessionUser, limit = 300): Pr
     reference: [d.poNumber && `PO ${d.poNumber}`, d.deliveryNoteNo && `DN ${d.deliveryNoteNo}`, d.taxInvoiceNo && `TI ${d.taxInvoiceNo}`].filter(Boolean).join(' · '),
     lineCount: namesOf.get(d.id)?.length ?? 0,
     itemsSummary: summary(namesOf.get(d.id) ?? []),
-    net: Number(d.net),
+    net: showPrices ? Number(d.net) : 0,
     performedByName: userName.get(d.performedBy) ?? '-',
     notes: d.notes || d.usageNote,
     storeIds: d.type === 'TRANSFER' || d.type === 'BORROW' ? [d.projectId, d.targetProjectId] : [d.projectId],

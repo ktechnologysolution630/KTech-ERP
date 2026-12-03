@@ -112,7 +112,7 @@ export function MovementDialog({
               projectId: toProjectId(location),
               type: kind,
               quantity,
-              unitCost: kind === 'RECEIVE' && unitCost ? Number(unitCost) : undefined,
+              unitCost: kind === 'RECEIVE' && unitCost && Number(unitCost) > 0 ? Number(unitCost) : undefined,
               targetProjectId: kind === 'TRANSFER' ? (target ? toProjectId(target) : undefined) : undefined,
               warehouseName: kind === 'RECEIVE' ? warehouseName || undefined : undefined,
               referenceNumber: kind === 'RECEIVE' ? supplierRef || undefined : undefined,
@@ -239,10 +239,12 @@ export function MovementDialog({
 
             {kind === 'RECEIVE' && (
               <div className="grid grid-cols-2 gap-3">
-                <label className="block">
-                  <Label>ราคาทุนต่อหน่วย (บาท)</Label>
-                  <input type="number" step="0.01" min={0} value={unitCost} onChange={(e) => setUnitCost(e.target.value)} className={inputClass} />
-                </label>
+                {data.permissions.showPrices && (
+                  <label className="block">
+                    <Label>ราคาทุนต่อหน่วย (บาท)</Label>
+                    <input type="number" step="0.01" min={0} value={unitCost} onChange={(e) => setUnitCost(e.target.value)} className={inputClass} />
+                  </label>
+                )}
                 <label className="block">
                   <Label>ชื่อคลัง / ตำแหน่งจัดเก็บ</Label>
                   <input value={warehouseName} onChange={(e) => setWarehouseName(e.target.value)} placeholder="เช่น ห้องเก็บของชั้น 1" className={inputClass} />

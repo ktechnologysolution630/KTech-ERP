@@ -199,7 +199,7 @@ export function StockClient({ data, docOptions, canDelete = false }: { data: Sto
         <UsageTab data={data} canRecord={canMoveAnything} onRecord={() => setUsageOpen(true)} />
       )}
       {currentTab === 'all-stock' && historyOpen && (
-        <StockDocHistoryView docs={docOptions.docs} locations={data.locations} onBack={() => setHistoryOpen(false)} canDelete={canDelete} />
+        <StockDocHistoryView docs={docOptions.docs} locations={data.locations} onBack={() => setHistoryOpen(false)} canDelete={canDelete} showPrices={data.permissions.showPrices} />
       )}
       {currentTab === 'all-stock' && !historyOpen && (
         <AllStockTab
@@ -252,8 +252,12 @@ function OverviewTab({
   setChartMonths: (m: 6 | 12) => void;
   onSeeAll: () => void;
 }) {
+  // Site staff see no prices: the charts count movements and items instead of baht
+  const showPrices = data.permissions.showPrices;
   const months = data.monthly.slice(-chartMonths);
-  const peak = Math.max(1, ...months.flatMap((m) => [m.receiveValue, m.issueValue]));
+  const inOf = (m: (typeof months)[number]) => (showPrices ? m.receiveValue : m.receiveCount);
+  const outOf = (m: (typeof months)[number]) => (showPrices ? m.issueValue : m.issueCount);
+  const peak = Math.max(1, ...months.flatMap((m) => [inOf(m), outOf(m)]));
   const hasFlow = months.some((m) => m.receiveCount + m.issueCount > 0);
 
   const totalValue = data.items.reduce((s, i) => s + i.totalValue, 0);
@@ -265,13 +269,13 @@ function OverviewTab({
     byCategory.set(it.category, c);
   }
   const categories = [...byCategory.entries()]
-    .sort((a, b) => b[1].value - a[1].value)
+    .sort((a, b) => (showPrices ? b[1].value - a[1].value : b[1].count - a[1].count))
     .map(([label, c], i) => ({
       label,
       color: CATEGORY_COLORS[i % CATEGORY_COLORS.length],
       count: c.count,
       value: c.value,
-      percent: totalValue > 0 ? (c.value / totalValue) * 100 : 0,
+      percent: showPrices ? (totalValue > 0 ? (c.value / totalValue) * 100 : 0) : data.items.length > 0 ? (c.count / data.items.length) * 100 : 0,
     }));
 
   const byLocation = data.locations
@@ -288,8 +292,9 @@ function OverviewTab({
       return { name: l.name, count, value };
     })
     .filter((l) => l.count > 0)
-    .sort((a, b) => b.value - a.value);
-  const maxLoc = Math.max(1, ...byLocation.map((l) => l.value));
+    .sort((a, b) => (showPrices ? b.value - a.value : b.count - a.count));
+  const locSize = (l: { count: number; value: number }) => (showPrices ? l.value : l.count);
+  const maxLoc = Math.max(1, ...byLocation.map(locSize));
 
   return (
     <GsapReveal className="space-y-4">
@@ -297,7 +302,7 @@ function OverviewTab({
         <div className="mb-4 flex items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-bold text-slate-900">รับเข้า - จ่ายออกย้อนหลัง {chartMonths === 6 ? '6 เดือน' : '1 ปี'}</h2>
-            <p className="text-xs text-slate-500">มูลค่าตามราคาทุน (บาท) และจำนวนรายการ</p>
+            <p className="text-xs text-slate-500">{showPrices ? 'มูลค่าตามราคาทุน (บาท) และจำนวนรายการ' : 'จำนวนรายการรับเข้าและจ่ายออก'}</p>
           </div>
           <select
             value={chartMonths}
@@ -312,9 +317,14 @@ function OverviewTab({
           <>
             <div className="flex items-end gap-2 h-48 border-b border-slate-200 px-1">
               {months.map((m) => (
-                <div key={m.month} className="flex-1 flex items-end justify-center gap-1 h-full" title={`${monthLabel(m.month)}: รับเข้า ฿${baht(m.receiveValue)} (${m.receiveCount}) · จ่ายออก ฿${baht(m.issueValue)} (${m.issueCount})`}>
-                  <div className="w-1/3 max-w-6 rounded-t bg-emerald-500" style={{ height: `${(m.receiveValue / peak) * 100}%` }} />
-                  <div className="w-1/3 max-w-6 rounded-t bg-rose-400" style={{ height: `${(m.issueValue / peak) * 100}%` }} />
+                <div key={m.month} className="flex-1 flex items-end justify-center gap-1 h-full" title={
+                    showPrices
+                      ? `${monthLabel(m.month)}: รับเข้า ฿${baht(m.receiveValue)} (${m.receiveCount}) · จ่ายออก ฿${baht(m.issueValue)} (${m.issueCount})`
+                      : `${monthLabel(m.month)}: รับเข้า ${m.receiveCount} รายการ · จ่ายออก ${m.issueCount} รายการ`
+                  }
+                >
+                  <div className="w-1/3 max-w-6 rounded-t bg-emerald-500" style={{ height: `${(inOf(m) / peak) * 100}%` }} />
+                  <div className="w-1/3 max-w-6 rounded-t bg-rose-400" style={{ height: `${(outOf(m) / peak) * 100}%` }} />
                 </div>
               ))}
             </div>
@@ -341,7 +351,7 @@ function OverviewTab({
         <div className={card}>
           <div className="mb-5">
             <h3 className="text-base font-bold text-slate-900">สต็อกตามหมวดวัสดุ</h3>
-            <p className="text-xs text-slate-500">แสดงทั้งจำนวนรายการและมูลค่าตามราคาทุน</p>
+            <p className="text-xs text-slate-500">{showPrices ? 'แสดงทั้งจำนวนรายการและมูลค่าตามราคาทุน' : 'จำนวนรายการวัสดุในแต่ละหมวด'}</p>
           </div>
           <div className="grid gap-5 lg:grid-cols-[240px_1fr] lg:items-center">
             <div className="mx-auto grid h-[200px] w-[200px] place-items-center rounded-full shadow-inner" style={{ background: donut(categories) }}>
@@ -349,7 +359,7 @@ function OverviewTab({
                 <div>
                   <div className="text-[11px] text-slate-400">รวมทั้งสิ้น</div>
                   <div className="text-base font-bold text-slate-950">{data.items.length.toLocaleString('th-TH')} รายการ</div>
-                  <div className="text-xs font-semibold text-brand">฿{baht(totalValue)}</div>
+                  {showPrices && <div className="text-xs font-semibold text-brand">฿{baht(totalValue)}</div>}
                 </div>
               </div>
             </div>
@@ -366,7 +376,7 @@ function OverviewTab({
                     <div className="flex items-center gap-2 text-right shrink-0">
                       <span className="text-slate-400 text-[11px]">{c.percent.toFixed(1)}%</span>
                       <span className="text-slate-600">{c.count} รายการ</span>
-                      <span className="font-semibold text-slate-900">฿{baht(c.value, 0)}</span>
+                      {showPrices && <span className="font-semibold text-slate-900">฿{baht(c.value, 0)}</span>}
                     </div>
                   </div>
                 ))
@@ -379,7 +389,7 @@ function OverviewTab({
           <div className="mb-5 flex items-center justify-between gap-3">
             <div>
               <h3 className="text-base font-bold text-slate-900">สต็อกตามคลัง / โครงการ</h3>
-              <p className="text-xs text-slate-500">จำนวนรายการที่มีของและมูลค่าตามราคาทุน</p>
+              <p className="text-xs text-slate-500">{showPrices ? 'จำนวนรายการที่มีของและมูลค่าตามราคาทุน' : 'จำนวนรายการที่มีของ'}</p>
             </div>
             <button type="button" onClick={onSeeAll} className="text-xs font-medium text-brand hover:underline">
               ดูทั้งหมด
@@ -395,11 +405,11 @@ function OverviewTab({
                     <span className="font-semibold text-slate-800 truncate">{l.name}</span>
                     <div className="flex items-center gap-2 shrink-0">
                       <span className="text-slate-500">{l.count} รายการ</span>
-                      <span className="font-bold text-slate-900">฿{baht(l.value)}</span>
+                      {showPrices && <span className="font-bold text-slate-900">฿{baht(l.value)}</span>}
                     </div>
                   </div>
                   <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden">
-                    <div className="h-full rounded-full bg-brand" style={{ width: `${Math.max(4, (l.value / maxLoc) * 100)}%` }} />
+                    <div className="h-full rounded-full bg-brand" style={{ width: `${Math.max(4, (locSize(l) / maxLoc) * 100)}%` }} />
                   </div>
                 </div>
               ))
@@ -497,7 +507,8 @@ function MovementsTab({
   const pageLines = shown.slice((safePage - 1) * MOVEMENTS_PAGE_SIZE, safePage * MOVEMENTS_PAGE_SIZE);
   const goTo = (p: number) => setPage({ page: p, key: filterKey });
   const showOpening = !!item && typeFilter === 'All' && !search.trim() && safePage === pageCount;
-  const cols = canDelete ? 10 : 9;
+  const showPrices = data.permissions.showPrices;
+  const cols = (canDelete ? 10 : 9) - (showPrices ? 0 : 1);
 
   const label = (m: StockMovementDto) => `${m.movementNumber} · ${m.itemName}`;
   const scope = `${item ? `[${item.sku}] ${item.name}` : 'ทุกสินค้า'} · ${key ? (data.locations.find((l) => locKey(l.projectId) === key)?.name ?? '') : 'ทุกคลัง / ทุกโครงการ'}`;
@@ -535,7 +546,7 @@ function MovementsTab({
                 <th className="px-3.5 py-2.5 text-left font-medium">ปลายทาง</th>
                 <th className="px-3.5 py-2.5 text-right font-medium">จำนวน</th>
                 <th className="px-3.5 py-2.5 text-right font-medium">คงเหลือ</th>
-                <th className="px-3.5 py-2.5 text-right font-medium">มูลค่า</th>
+                {showPrices && <th className="px-3.5 py-2.5 text-right font-medium">มูลค่า</th>}
                 <th className="px-3.5 py-2.5 text-left font-medium">ผู้ทำรายการ</th>
               </tr>
             </thead>
@@ -587,7 +598,7 @@ function MovementsTab({
                       <td className="px-3.5 py-2.5 text-right font-bold text-slate-900 whitespace-nowrap">
                         {qtyText(r.balance)} {r.unit}
                       </td>
-                      <td className="px-3.5 py-2.5 text-right text-slate-600">฿{baht(m.value)}</td>
+                      {showPrices && <td className="px-3.5 py-2.5 text-right text-slate-600">฿{baht(m.value)}</td>}
                       <td className="px-3.5 py-2.5 text-slate-500">{m.performedByName}</td>
                     </tr>
                   );
@@ -601,7 +612,7 @@ function MovementsTab({
                   <td className="px-3.5 py-2 text-right font-semibold text-slate-700 whitespace-nowrap">
                     {qtyText(opening)} {item.unit}
                   </td>
-                  <td colSpan={2} />
+                  <td colSpan={showPrices ? 2 : 1} />
                 </tr>
               )}
             </tbody>
@@ -833,7 +844,7 @@ function UsageTab({ data, canRecord, onRecord }: { data: StockPageData; canRecor
                               <div className="font-semibold">
                                 {qtyText(c.qty)} {r.unit}
                               </div>
-                              <div className="text-[10px] text-slate-400">฿{baht(c.value, 0)}</div>
+                              {data.permissions.showPrices && <div className="text-[10px] text-slate-400">฿{baht(c.value, 0)}</div>}
                             </>
                           ) : (
                             <span className="text-slate-300">-</span>
@@ -845,7 +856,7 @@ function UsageTab({ data, canRecord, onRecord }: { data: StockPageData; canRecor
                 ))
               )}
             </tbody>
-            {list.length > 0 && (
+            {list.length > 0 && data.permissions.showPrices && (
               <tfoot>
                 <tr className="bg-slate-50 font-semibold">
                   <td colSpan={2} className="px-3.5 py-2.5 text-right">
@@ -969,6 +980,7 @@ function AllStockTab({
               .map((it) => ({ it, qty: it.balances.find((b) => locKey(b.projectId) === drill)?.quantity ?? 0 }))
               .filter((r) => r.qty > 0)}
             onEdit={onEditItem}
+            showPrices={data.permissions.showPrices}
           />
         </div>
       ) : (
@@ -981,7 +993,7 @@ function AllStockTab({
                     <th className="px-4 py-2.5 text-left font-medium">คลัง</th>
                     <th className="px-4 py-2.5 text-right font-medium">จำนวนรายการ</th>
                     <th className="px-4 py-2.5 text-right font-medium">จำนวนรวม</th>
-                    <th className="px-4 py-2.5 text-right font-medium">มูลค่า</th>
+                    {data.permissions.showPrices && <th className="px-4 py-2.5 text-right font-medium">มูลค่า</th>}
                     <th className="px-4 py-2.5 text-left font-medium">วันที่รับเข้าล่าสุด</th>
                     <th className="px-4 py-2.5 text-left font-medium">ผู้รับเข้าล่าสุด</th>
                   </tr>
@@ -997,7 +1009,7 @@ function AllStockTab({
                       </td>
                       <td className="px-4 py-3 text-right">{l.count} รายการ</td>
                       <td className="px-4 py-3 text-right font-bold">{qtyText(l.qty)}</td>
-                      <td className="px-4 py-3 text-right font-bold text-emerald-700">฿{baht(l.value)}</td>
+                      {data.permissions.showPrices && <td className="px-4 py-3 text-right font-bold text-emerald-700">฿{baht(l.value)}</td>}
                       <td className="px-4 py-3 text-slate-500">{l.last ? dateText(l.last.date) : '-'}</td>
                       <td className="px-4 py-3 text-slate-600">{l.last?.by ?? '-'}</td>
                     </tr>
@@ -1011,7 +1023,7 @@ function AllStockTab({
               <h2 className="text-sm font-bold text-slate-900">รายการวัสดุทั้งหมด</h2>
               {canDelete && <BulkDeleteBar />}
             </div>
-            <ItemTable items={items.map((it) => ({ it, qty: it.totalQty }))} onEdit={onEditItem} selectable={canDelete} />
+            <ItemTable items={items.map((it) => ({ it, qty: it.totalQty }))} onEdit={onEditItem} selectable={canDelete} showPrices={data.permissions.showPrices} />
           </div>
         </>
       )}
@@ -1027,7 +1039,18 @@ function AllStockTab({
 }
 
 /** `selectable` adds tick boxes for deleting; only the full list has them, as a store's own list holds stock and so never qualifies */
-function ItemTable({ items, onEdit, selectable = false }: { items: { it: StockItemDto; qty: number }[]; onEdit?: (item: StockItemDto) => void; selectable?: boolean }) {
+function ItemTable({
+  items,
+  onEdit,
+  selectable = false,
+  showPrices,
+}: {
+  items: { it: StockItemDto; qty: number }[];
+  onEdit?: (item: StockItemDto) => void;
+  selectable?: boolean;
+  /** false for site staff: no cost or value columns */
+  showPrices: boolean;
+}) {
   const label = (it: StockItemDto) => `${it.sku} · ${it.name}`;
   return (
     <div className="overflow-x-auto">
@@ -1042,8 +1065,8 @@ function ItemTable({ items, onEdit, selectable = false }: { items: { it: StockIt
             <th className="px-4 py-2 text-left">SKU / วัสดุ</th>
             <th className="px-4 py-2 text-left">หมวด</th>
             <th className="px-4 py-2 text-right">คงเหลือ</th>
-            <th className="px-4 py-2 text-right">ทุนเฉลี่ย/หน่วย</th>
-            <th className="px-4 py-2 text-right">มูลค่า</th>
+            {showPrices && <th className="px-4 py-2 text-right">ทุนเฉลี่ย/หน่วย</th>}
+            {showPrices && <th className="px-4 py-2 text-right">มูลค่า</th>}
             <th className="px-4 py-2 text-right">จุดสั่งซื้อ</th>
             {onEdit && <th className="px-4 py-2" />}
           </tr>
@@ -1051,7 +1074,7 @@ function ItemTable({ items, onEdit, selectable = false }: { items: { it: StockIt
         <tbody className="divide-y divide-slate-100">
           {items.length === 0 ? (
             <tr>
-              <td colSpan={(onEdit ? 7 : 6) + (selectable ? 1 : 0)} className="py-10 text-center text-slate-400">
+              <td colSpan={(onEdit ? 7 : 6) + (selectable ? 1 : 0) - (showPrices ? 0 : 2)} className="py-10 text-center text-slate-400">
                 ไม่มีรายการ
               </td>
             </tr>
@@ -1071,8 +1094,8 @@ function ItemTable({ items, onEdit, selectable = false }: { items: { it: StockIt
                 <td className={`px-4 py-2 text-right font-semibold ${it.isLowStock ? 'text-rose-600' : ''}`}>
                   {qtyText(qty)} {it.unit}
                 </td>
-                <td className="px-4 py-2 text-right">฿{baht(it.unitCost)}</td>
-                <td className="px-4 py-2 text-right">฿{baht(qty * it.unitCost)}</td>
+                {showPrices && <td className="px-4 py-2 text-right">฿{baht(it.unitCost)}</td>}
+                {showPrices && <td className="px-4 py-2 text-right">฿{baht(qty * it.unitCost)}</td>}
                 <td className="px-4 py-2 text-right text-slate-500">{it.reorderPoint > 0 ? qtyText(it.reorderPoint) : '-'}</td>
                 {onEdit && (
                   <td className="px-4 py-2 text-right">

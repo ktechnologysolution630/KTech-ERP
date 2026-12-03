@@ -28,12 +28,16 @@ export default async function StockCardPage({ searchParams }: { searchParams: Pr
   const from = sp.from || `${today.slice(0, 7)}-01`;
   const to = sp.to || today;
   const card = itemId ? await getStockCard(db, actor, { stockItemId: itemId, store, from, to }) : null;
+  // Site staff see quantities only
+  const showPrices = card?.showPrices ?? false;
 
   return (
     <div className="space-y-4">
       <div>
         <h1 className="text-xl font-bold text-slate-900">สมุดคุมสต็อก (Stock Card)</h1>
-        <p className="text-xs text-slate-500">ความเคลื่อนไหวรับเข้า-จ่ายออก-โอน-ปรับปรุงของสินค้าแต่ละตัว แยกตามคลัง คิดมูลค่าแบบต้นทุนเฉลี่ยเคลื่อนที่ (Moving Average)</p>
+        <p className="text-xs text-slate-500">
+          ความเคลื่อนไหวรับเข้า-จ่ายออก-โอน-ปรับปรุงของสินค้าแต่ละตัว แยกตามคลัง{showPrices ? ' คิดมูลค่าแบบต้นทุนเฉลี่ยเคลื่อนที่ (Moving Average)' : ''}
+        </p>
       </div>
       <div className="flex flex-wrap items-end justify-between gap-2">
         <AutoSubmitForm className="flex flex-wrap items-end gap-2">
@@ -69,12 +73,12 @@ export default async function StockCardPage({ searchParams }: { searchParams: Pr
         <p className="rounded-xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-400">ยังไม่มีสินค้าในทะเบียน</p>
       ) : (
         <>
-          <div className="grid gap-3 sm:grid-cols-4">
+          <div className={`grid gap-3 ${showPrices ? 'sm:grid-cols-4' : 'sm:grid-cols-3'}`}>
             {[
               ['สินค้า', `${card.item.sku} ${card.item.name}`],
               ['คลัง', card.storeName],
               ['คงเหลือ', `${qty(card.closing.qty) || '0'} ${card.item.unit}`],
-              ['มูลค่าคงเหลือ / ทุนเฉลี่ย', `${money(card.closing.value) || '0.00'} / ${money(card.closing.avgCost) || '0.00'}`],
+              ...(showPrices ? [['มูลค่าคงเหลือ / ทุนเฉลี่ย', `${money(card.closing.value) || '0.00'} / ${money(card.closing.avgCost) || '0.00'}`]] : []),
             ].map(([l, v]) => (
               <div key={l} className="rounded-xl border border-slate-200 bg-white p-3">
                 <p className="text-[11px] text-slate-500">{l}</p>
@@ -83,19 +87,19 @@ export default async function StockCardPage({ searchParams }: { searchParams: Pr
             ))}
           </div>
           <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-            <table className="w-full min-w-[1000px] text-xs">
+            <table className={`w-full text-xs ${showPrices ? 'min-w-[1000px]' : 'min-w-[640px]'}`}>
               <thead className="bg-slate-50 text-slate-500">
                 <tr>
                   <th rowSpan={2} className="px-3 py-2 text-left font-medium">วันที่</th>
                   <th rowSpan={2} className="px-3 py-2 text-left font-medium">เลขที่ / อ้างอิง</th>
                   <th rowSpan={2} className="px-3 py-2 text-left font-medium">รายการ</th>
-                  <th colSpan={2} className="px-3 py-1 text-center font-medium">รับเข้า</th>
-                  <th colSpan={2} className="px-3 py-1 text-center font-medium">จ่ายออก</th>
-                  <th rowSpan={2} className="px-3 py-2 text-right font-medium">ทุน/หน่วย</th>
-                  <th colSpan={3} className="px-3 py-1 text-center font-medium">คงเหลือ</th>
+                  <th colSpan={showPrices ? 2 : 1} className="px-3 py-1 text-center font-medium">รับเข้า</th>
+                  <th colSpan={showPrices ? 2 : 1} className="px-3 py-1 text-center font-medium">จ่ายออก</th>
+                  {showPrices && <th rowSpan={2} className="px-3 py-2 text-right font-medium">ทุน/หน่วย</th>}
+                  <th colSpan={showPrices ? 3 : 1} className="px-3 py-1 text-center font-medium">คงเหลือ</th>
                 </tr>
                 <tr>
-                  {['จำนวน', 'มูลค่า', 'จำนวน', 'มูลค่า', 'จำนวน', 'มูลค่า', 'ทุนเฉลี่ย'].map((h, i) => (
+                  {(showPrices ? ['จำนวน', 'มูลค่า', 'จำนวน', 'มูลค่า', 'จำนวน', 'มูลค่า', 'ทุนเฉลี่ย'] : ['จำนวน', 'จำนวน', 'จำนวน']).map((h, i) => (
                     <th key={i} className="px-3 py-1 text-right font-medium">
                       {h}
                     </th>
@@ -105,16 +109,16 @@ export default async function StockCardPage({ searchParams }: { searchParams: Pr
               <tbody className="divide-y divide-slate-100">
                 <tr className="bg-slate-50 text-slate-600">
                   <td className="px-3 py-1.5">{formatThaiDate(from)}</td>
-                  <td colSpan={7} className="px-3 py-1.5">
+                  <td colSpan={showPrices ? 7 : 4} className="px-3 py-1.5">
                     ยอดยกมา
                   </td>
                   <td className="px-3 py-1.5 text-right tabular-nums">{qty(card.opening.qty) || '0'}</td>
-                  <td className="px-3 py-1.5 text-right tabular-nums">{money(card.opening.value) || '0.00'}</td>
-                  <td />
+                  {showPrices && <td className="px-3 py-1.5 text-right tabular-nums">{money(card.opening.value) || '0.00'}</td>}
+                  {showPrices && <td />}
                 </tr>
                 {card.rows.length === 0 && (
                   <tr>
-                    <td colSpan={11} className="py-8 text-center text-slate-400">
+                    <td colSpan={showPrices ? 11 : 6} className="py-8 text-center text-slate-400">
                       ไม่มีความเคลื่อนไหวในช่วงนี้
                     </td>
                   </tr>
@@ -131,13 +135,13 @@ export default async function StockCardPage({ searchParams }: { searchParams: Pr
                       {r.notes && <span className="block max-w-[220px] truncate text-[10px] text-slate-400">{r.notes}</span>}
                     </td>
                     <td className="px-3 py-1.5 text-right tabular-nums text-emerald-700">{qty(r.qtyIn)}</td>
-                    <td className="px-3 py-1.5 text-right tabular-nums">{money(r.valueIn)}</td>
+                    {showPrices && <td className="px-3 py-1.5 text-right tabular-nums">{money(r.valueIn)}</td>}
                     <td className="px-3 py-1.5 text-right tabular-nums text-rose-600">{qty(r.qtyOut)}</td>
-                    <td className="px-3 py-1.5 text-right tabular-nums">{money(r.valueOut)}</td>
-                    <td className="px-3 py-1.5 text-right tabular-nums">{money(r.unitCost)}</td>
+                    {showPrices && <td className="px-3 py-1.5 text-right tabular-nums">{money(r.valueOut)}</td>}
+                    {showPrices && <td className="px-3 py-1.5 text-right tabular-nums">{money(r.unitCost)}</td>}
                     <td className="px-3 py-1.5 text-right font-medium tabular-nums">{qty(r.balanceQty) || '0'}</td>
-                    <td className="px-3 py-1.5 text-right tabular-nums">{money(r.balanceValue) || '0.00'}</td>
-                    <td className="px-3 py-1.5 text-right tabular-nums">{money(r.avgCost)}</td>
+                    {showPrices && <td className="px-3 py-1.5 text-right tabular-nums">{money(r.balanceValue) || '0.00'}</td>}
+                    {showPrices && <td className="px-3 py-1.5 text-right tabular-nums">{money(r.avgCost)}</td>}
                   </tr>
                 ))}
               </tbody>

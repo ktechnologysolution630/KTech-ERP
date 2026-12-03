@@ -749,7 +749,14 @@ export interface StockPageData {
   /** Latest stock counts, newest first */
   counts: StockCountDto[];
   monthly: MonthlyFlow[];
-  permissions: { manageItems: boolean; approveAdjust: boolean; movableProjectIds: string[]; moveCentral: boolean };
+  permissions: {
+    manageItems: boolean;
+    approveAdjust: boolean;
+    movableProjectIds: string[];
+    moveCentral: boolean;
+    /** false for site staff: every price, cost and value on the page is sent as 0 and not shown */
+    showPrices: boolean;
+  };
   /** Approved PO lines a new item can be created from; empty for users who cannot manage items */
   poLineOptions: PoLineOptionDto[];
   me: string;
@@ -777,6 +784,9 @@ function lastMonths(n: number, now = new Date()): string[] {
  */
 export async function getStockPageData(db: Db, actor: SessionUser, opts: { movementLimit?: number } = {}): Promise<StockPageData> {
   const scoped = isSiteScopedOnly(actor);
+  const showPrices = can(actor, 'stock.prices');
+  // Site staff get no prices at all, not even in the data sent to the browser
+  const price = (n: number) => (showPrices ? n : 0);
   const projectRows = await db
     .select({ id: projects.id, code: projects.code, name: projects.name })
     .from(projects)
@@ -811,12 +821,12 @@ export async function getStockPageData(db: Db, actor: SessionUser, opts: { movem
       name: it.name,
       category: it.category,
       unit: it.unit,
-      unitCost: Number(it.unitCost),
+      unitCost: price(Number(it.unitCost)),
       reorderPoint,
       notes: it.notes ?? '',
       imageUrl: it.imageUrl,
       totalQty: totalQty.toNumber(),
-      totalValue: round2(totalQty.times(it.unitCost)).toNumber(),
+      totalValue: price(round2(totalQty.times(it.unitCost)).toNumber()),
       isLowStock: reorderPoint > 0 && totalQty.lte(reorderPoint),
       balances,
     };
@@ -842,7 +852,7 @@ export async function getStockPageData(db: Db, actor: SessionUser, opts: { movem
     if (!visible(m.projectId) && !(m.targetProjectId && visible(m.targetProjectId))) continue;
     const it = itemById.get(m.stockItemId);
     const qty = Number(m.quantity);
-    const value = Number(m.totalValue);
+    const value = price(Number(m.totalValue));
     const bucket = monthly.get(monthKey(m.createdAt));
     if (bucket && (m.type === 'RECEIVE' || m.type === 'RETURN')) {
       bucket.receiveValue += value;
@@ -957,6 +967,7 @@ export async function getStockPageData(db: Db, actor: SessionUser, opts: { movem
       approveAdjust: can(actor, 'stock.approveAdjust'),
       movableProjectIds: projectRows.filter((p) => can(actor, 'stock.move', { projectId: p.id })).map((p) => p.id),
       moveCentral: can(actor, 'stock.move', { projectId: null }),
+      showPrices,
     },
     poLineOptions: await listPoLinesForStock(db, actor),
     me: actor.id,

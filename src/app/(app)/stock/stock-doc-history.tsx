@@ -23,11 +23,14 @@ export function StockDocHistoryView({
   locations,
   onBack,
   canDelete = false,
+  showPrices,
 }: {
   docs: StockDocRow[];
   locations: { projectId: string | null; name: string }[];
   onBack: () => void;
   canDelete?: boolean;
+  /** false for site staff: a receipt's amount is not shown */
+  showPrices: boolean;
 }) {
   const [search, setSearch] = useState('');
   const [type, setType] = useState<'All' | StockDocRow['type']>('All');
@@ -136,7 +139,7 @@ export function StockDocHistoryView({
                   <td className="px-3 py-2.5 text-slate-800">
                     {d.itemsSummary || '-'}
                     <div className="text-[10px] text-slate-400">
-                      {d.lineCount} รายการ{d.type === 'RECEIVE' ? ` · ฿${d.net.toLocaleString('th-TH', { minimumFractionDigits: 2 })}` : ''}
+                      {d.lineCount} รายการ{d.type === 'RECEIVE' && showPrices ? ` · ฿${d.net.toLocaleString('th-TH', { minimumFractionDigits: 2 })}` : ''}
                     </div>
                   </td>
                   <td className="px-3 py-2.5 text-slate-600">{d.storeName}</td>
