@@ -280,6 +280,15 @@ export function StockDocDialog({
     setLine(i, it ? { stockItemId: it.id, sku: it.sku, name: it.name, unit: it.unit } : { stockItemId: '', sku: '', name: '', unit: '' });
   };
   const balanceAt = (itemId: string, loc: string) => itemById.get(itemId)?.balances.find((b) => toOption(b.projectId) === loc)?.quantity ?? 0;
+  // จ่ายออก/โอนย้าย/ยืม: ให้เลือกได้เฉพาะวัสดุที่มีคงเหลือในคลังต้นทาง (คืนเข้าสต็อกเลือกได้ทุกตัว)
+  const filterBySource = kind !== 'RECEIVE' && !(kind === 'ISSUE' && issueKind === 'RETURN_IN');
+  const sourceItems = useMemo(
+    () =>
+      filterBySource
+        ? data.items.filter((it) => (it.balances.find((b) => toOption(b.projectId) === source)?.quantity ?? 0) > 0)
+        : data.items,
+    [data.items, source, filterBySource],
+  );
 
   const boqCategories = options.boqTree.filter((c) => c.projectId === useProject);
   const boqLines = boqCategories.find((c) => c.id === boqCategory)?.lines ?? [];
@@ -759,10 +768,15 @@ export function StockDocDialog({
                         <td className="px-2 py-2 text-center text-slate-500">{i + 1}</td>
                         <td className="px-1 py-2">
                           <SearchSelect value={l.stockItemId} onChange={(e) => pickItem(i, e.target.value)} required aria-label={`วัสดุรายการที่ ${i + 1}`} className={cell}>
-                            <option value="">-- เลือกวัสดุ --</option>
-                            {data.items.map((it) => (
+                            <option value="">{!source ? '-- เลือกต้นทางก่อน --' : sourceItems.length === 0 ? '-- ไม่มีวัสดุคงเหลือในคลังนี้ --' : '-- เลือกวัสดุ --'}</option>
+                            {[
+                              ...sourceItems,
+                              // วัสดุที่เลือกไว้แล้วแต่ไม่มีในต้นทางใหม่ ยังแสดงไว้ให้เห็นว่าคงเหลือ 0
+                              ...(l.stockItemId && !sourceItems.some((it) => it.id === l.stockItemId) && itemById.get(l.stockItemId) ? [itemById.get(l.stockItemId)!] : []),
+                            ].map((it) => (
                               <option key={it.id} value={it.id}>
-                                [{it.sku}] {it.name}
+                                {`[${it.sku}] ${it.name}`}
+                                {filterBySource ? ` · คงเหลือ ${balanceAt(it.id, source).toLocaleString('th-TH')} ${it.unit}` : ''}
                               </option>
                             ))}
                           </SearchSelect>
