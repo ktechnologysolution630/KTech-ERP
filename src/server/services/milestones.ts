@@ -9,11 +9,12 @@ import {
   canCancelMilestone,
   computeMilestoneAmounts,
   milestonesFromBoq,
+  normalizeMilestoneTitle,
   summarizeMilestones,
   type MilestoneKind,
   type MilestoneStatus,
 } from '@/domain/milestone';
-import { D } from '@/domain/money';
+import { D, type Decimal } from '@/domain/money';
 import { bangkokDateString } from '@/domain/thai';
 import { assertCan, can, isSiteScopedOnly, type Action } from '@/server/policy';
 import { logActivity } from './activity';
@@ -40,6 +41,11 @@ export interface MilestoneDto {
   /** Live customer invoice billed from this receive milestone */
   invoiceId: string | null;
   invoiceNumber: string | null;
+  /** Same work split between crews: the row this one was carved out of */
+  splitFromId: string | null;
+  splitFromSeq: number | null;
+  /** Rows carved out of this one */
+  splitToSeqs: number[];
 }
 
 export interface MilestoneSummaryDto {
@@ -85,6 +91,8 @@ const fieldsSchema = z.object({
   amount: z.number().finite().positive('จำนวนเงินต้องมากกว่า 0').max(10_000_000_000_000),
   retentionPercent: percent.default(0),
   note: z.string().trim().max(1000).default(''),
+  // Same work name as an existing planned row: deduct this amount from that row
+  splitFromId: z.string().uuid().nullable().default(null),
 });
 
 export type MilestoneInput = z.input<typeof fieldsSchema>;
@@ -125,6 +133,47 @@ function amountColumns(amount: number, retentionPercent: number) {
     retentionPercent: D(retentionPercent).toFixed(2),
     retentionAmount: retention.toFixed(2),
   };
+}
+
+type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
+
+/**
+ * Moves money between a split row and the row it was carved out of: `delta` > 0 takes more from
+ * the source, < 0 gives some back. Only a still-planned source can change, and it must keep more
+ * than zero; retention is recomputed at the source's own percent.
+ */
+async function shiftSourceAmount(
+  tx: Tx,
+  sourceId: string,
+  expect: { projectId: string; kind: MilestoneKind; title: string },
+  delta: Decimal,
+) {
+  if (delta.isZero()) return;
+  const [src] = await tx.select().from(milestones).where(eq(milestones.id, sourceId)).limit(1);
+  if (!src || src.projectId !== expect.projectId || src.kind !== expect.kind) {
+    throw new DomainError('INVALID_MILESTONE', 'ไม่พบงวดงานเดิมที่จะหักยอด');
+  }
+  if (src.status !== 'PLANNED') {
+    throw new DomainError(
+      'MILESTONE_LOCKED',
+      `งวด ${src.seq} ส่งเบิกแล้ว จึงหักหรือคืนยอดไม่ได้ · ให้เพิ่มงวดใหม่โดยไม่หักยอด หรือยกเลิกงวดเดิมแล้วทำใหม่`,
+      409,
+    );
+  }
+  if (delta.greaterThan(0) && normalizeMilestoneTitle(src.title) !== normalizeMilestoneTitle(expect.title)) {
+    throw new DomainError('INVALID_MILESTONE', `ชื่องานไม่ตรงกับงวด ${src.seq} จึงหักยอดไม่ได้`);
+  }
+  const left = D(src.amount).minus(delta);
+  if (left.lessThanOrEqualTo(0)) {
+    throw new DomainError(
+      'SPLIT_TOO_MUCH',
+      `จำนวนเงินเกินยอดงวด ${src.seq} (${Number(src.amount).toLocaleString('th-TH', { minimumFractionDigits: 2 })} บาท) · ต้องเหลือในงวดเดิมมากกว่า 0`,
+    );
+  }
+  await tx
+    .update(milestones)
+    .set({ ...amountColumns(left.toNumber(), Number(src.retentionPercent)), updatedAt: new Date() })
+    .where(and(eq(milestones.id, src.id), eq(milestones.status, 'PLANNED')));
 }
 
 async function nextSeq(db: Db, projectId: string, kind: MilestoneKind): Promise<number> {
@@ -235,6 +284,9 @@ export async function getMilestoneSheet(
       note: m.note,
       invoiceId: invoiceByMilestone.get(m.id)?.id ?? null,
       invoiceNumber: invoiceByMilestone.get(m.id)?.number ?? null,
+      splitFromId: m.splitFromId,
+      splitFromSeq: rows.find((r) => r.m.id === m.splitFromId)?.m.seq ?? null,
+      splitToSeqs: rows.filter((r) => r.m.splitFromId === m.id && r.m.status !== 'CANCELLED').map((r) => r.m.seq),
     })),
     summary: {
       budget: budget.toNumber(),
@@ -269,12 +321,16 @@ export async function createMilestone(
   await assertVendor(db, kind, data.vendorId);
 
   return db.transaction(async (tx) => {
+    if (data.splitFromId) {
+      await shiftSourceAmount(tx, data.splitFromId, { projectId, kind, title: data.title }, D(data.amount));
+    }
     const [row] = await tx
       .insert(milestones)
       .values({
         projectId,
         kind,
         seq: await nextSeq(tx, projectId, kind),
+        splitFromId: data.splitFromId,
         title: data.title,
         completionCriteria: data.completionCriteria,
         vendorId: data.vendorId,
@@ -303,18 +359,33 @@ export async function updateMilestone(
   }
   const data = parse(fieldsSchema, input);
   await assertVendor(db, m.kind, data.vendorId);
-  await db
-    .update(milestones)
-    .set({
-      title: data.title,
-      completionCriteria: data.completionCriteria,
-      vendorId: data.vendorId,
-      plannedDate: data.plannedDate,
-      note: data.note,
-      ...amountColumns(data.amount, data.retentionPercent),
-      updatedAt: new Date(),
-    })
-    .where(eq(milestones.id, id));
+  if (data.splitFromId === id) throw new DomainError('INVALID_MILESTONE', 'หักยอดจากงวดตัวเองไม่ได้');
+  await db.transaction(async (tx) => {
+    const expect = { projectId: m.projectId, kind: m.kind, title: data.title };
+    const oldAmount = D(m.amount);
+    const newAmount = D(data.amount);
+    if (m.splitFromId && m.splitFromId === data.splitFromId) {
+      // Same source: only the difference moves
+      await shiftSourceAmount(tx, m.splitFromId, expect, newAmount.minus(oldAmount));
+    } else {
+      // Give the old split back first, then carve from the new source
+      if (m.splitFromId) await shiftSourceAmount(tx, m.splitFromId, expect, oldAmount.negated());
+      if (data.splitFromId) await shiftSourceAmount(tx, data.splitFromId, expect, newAmount);
+    }
+    await tx
+      .update(milestones)
+      .set({
+        title: data.title,
+        completionCriteria: data.completionCriteria,
+        vendorId: data.vendorId,
+        plannedDate: data.plannedDate,
+        note: data.note,
+        splitFromId: data.splitFromId,
+        ...amountColumns(data.amount, data.retentionPercent),
+        updatedAt: new Date(),
+      })
+      .where(eq(milestones.id, id));
+  });
 }
 
 export async function deleteMilestone(db: Db, actor: SessionUser, id: string): Promise<void> {
@@ -323,7 +394,13 @@ export async function deleteMilestone(db: Db, actor: SessionUser, id: string): P
   if (m.status !== 'PLANNED') {
     throw new DomainError('MILESTONE_LOCKED', 'ลบได้เฉพาะงวดงานที่ยังไม่ส่งเบิก (ใช้ยกเลิกแทน)', 409);
   }
-  await db.delete(milestones).where(eq(milestones.id, id));
+  await db.transaction(async (tx) => {
+    // A split row hands its amount back to the row it came from
+    if (m.splitFromId) {
+      await shiftSourceAmount(tx, m.splitFromId, { projectId: m.projectId, kind: m.kind, title: m.title }, D(m.amount).negated());
+    }
+    await tx.delete(milestones).where(eq(milestones.id, id));
+  });
 }
 
 const STEP_PERMISSION: Record<MilestoneStatus, Action | undefined> = {

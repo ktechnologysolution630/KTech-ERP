@@ -124,3 +124,36 @@ export function milestonesFromBoq(boq: BoqSheetForMilestones, kind: MilestoneKin
   const shares = allocate(grand, nonEmpty.map((g) => g.cost));
   return nonEmpty.map((g, i) => ({ title: g.title, amount: shares[i] }));
 }
+
+/** Same work name regardless of spacing or letter case ("งานโครงสร้าง " = "งานโครงสร้าง"). */
+export function normalizeMilestoneTitle(title: string): string {
+  return title.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+export interface MilestoneForSplit {
+  id: string;
+  seq: number;
+  title: string;
+  status: MilestoneStatus;
+  splitFromId: string | null;
+}
+
+/**
+ * The row a new installment with the same work name is carved out of (same work, a second
+ * contractor crew): the earliest still-planned row with that name, preferring an original row
+ * over one that was itself split off. Claimed or paid rows keep their amount, so they never count.
+ */
+export function findSplitSource<T extends MilestoneForSplit>(rows: T[], title: string, selfId: string | null): T | null {
+  const key = normalizeMilestoneTitle(title);
+  if (!key) return null;
+  const candidates = rows
+    .filter(
+      (r) =>
+        r.id !== selfId &&
+        (selfId === null || r.splitFromId !== selfId) &&
+        r.status === 'PLANNED' &&
+        normalizeMilestoneTitle(r.title) === key,
+    )
+    .sort((a, b) => Number(a.splitFromId !== null) - Number(b.splitFromId !== null) || a.seq - b.seq);
+  return candidates[0] ?? null;
+}

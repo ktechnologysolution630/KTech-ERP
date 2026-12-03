@@ -1,4 +1,4 @@
-import { pgTable, uuid, text, timestamp, integer, numeric, date, uniqueIndex } from 'drizzle-orm/pg-core';
+import { type AnyPgColumn, pgTable, uuid, text, timestamp, integer, numeric, date, uniqueIndex } from 'drizzle-orm/pg-core';
 import { type MilestoneKind, type MilestoneStatus } from '@/domain/milestone';
 import { users } from './core';
 import { projects, vendors } from './master';
@@ -25,6 +25,8 @@ export const milestones = pgTable(
     approvedAt: date('approved_at'),
     paidAt: date('paid_at'),
     note: text('note').default('').notNull(),
+    // Same work split between two contractor crews: this row's amount was carved out of that row
+    splitFromId: uuid('split_from_id').references((): AnyPgColumn => milestones.id, { onDelete: 'set null' }),
     createdBy: uuid('created_by')
       .notNull()
       .references(() => users.id),
