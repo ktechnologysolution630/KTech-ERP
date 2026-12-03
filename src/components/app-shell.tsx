@@ -36,6 +36,7 @@ import {
   BookOpen,
   Ruler,
   KeyRound,
+  MonitorSmartphone,
 } from 'lucide-react';
 import type { SessionUser } from '@/db/schema';
 import { isMenuVisible, type MenuKey } from '@/domain/menu';
@@ -929,6 +930,20 @@ export function AppShell({ user, unreadCount = 0, companyName, companyNameEn, lo
                     >
                       <FileCog className="w-3.5 h-3.5 shrink-0" />
                       <span>แบบฟอร์มเอกสาร</span>
+                    </Link>
+                    )}
+                    {canManageSettings && (
+                    <Link
+                      href="/settings/remote"
+                      prefetch={false}
+                      className={`flex items-center gap-2 px-2 py-1.5 rounded-md text-[11.5px] transition ${
+                        pathname.startsWith('/settings/remote')
+                          ? 'bg-blue-50 text-blue-700 font-semibold'
+                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                      }`}
+                    >
+                      <MonitorSmartphone className="w-3.5 h-3.5 shrink-0" />
+                      <span>รีโมตช่วยเหลือ</span>
                     </Link>
                     )}
                     {canOpenVault && (
