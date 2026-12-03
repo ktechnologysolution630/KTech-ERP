@@ -134,6 +134,7 @@ export function parseGuide(html: string): GuideTopic[] {
 
 /** Words people type that the manual writes another way */
 const SYNONYMS: [RegExp, string][] = [
+  [/รีโมท|remote|anydesk|teamviewer|ควบคุมเครื่อง|ช่วยเครื่อง/i, 'รีโมตช่วยเหลือ'],
   [/\bpo\b/i, 'ใบสั่งซื้อ'],
   [/\bpr\b/i, 'ใบขอซื้อ'],
   [/\bprv\b/i, 'ใบขอเบิกเงิน ใบสั่งจ่ายเงิน'],
@@ -284,7 +285,7 @@ export function starterQuestions(roles: Role[]): string[] {
   if (has('PURCHASING', 'PURCHASING_HEAD')) out.push('เปิดใบสั่งซื้อ PO', 'นำเข้า PDF ใบสั่งซื้อเก่า', 'PO เกินงบ BOQ ใครอนุมัติ');
   if (has('FINANCE')) out.push('จ่ายเงินค่าของตาม PO', 'แบ่งงวดจ่าย PO', 'เงินสดย่อย', 'ทำใบสำคัญจ่าย');
   if (has('OWNER', 'GENERAL_MANAGER')) out.push('อนุมัติเอกสารที่ K Tec Approve', 'PO เกินงบ BOQ ใครอนุมัติ');
-  if (has('ADMIN')) out.push('เพิ่มผู้ใช้งานใหม่', 'ล้างข้อมูลทั้งระบบ');
+  if (has('ADMIN')) out.push('เพิ่มผู้ใช้งานใหม่', 'รีโมตช่วยเหลือเครื่องพนักงาน', 'ล้างข้อมูลทั้งระบบ');
   if (has('PM', 'PURCHASING', 'PURCHASING_HEAD', 'FINANCE', 'GENERAL_MANAGER', 'OWNER', 'ADMIN')) out.push('ตั้งผู้อนุมัติแทนตอนลา');
   out.push('ดูสต็อกแต่ละคลัง', 'ตั้งลายเซ็นของตัวเอง', 'ถอดแบบ BOQ จาก PDF');
   return [...new Set(out)].slice(0, 6);

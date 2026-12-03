@@ -1,0 +1,53 @@
+# Builds KTec-Remote.exe (the program the computer that needs remote help runs) from
+# tools/kdesk/kdesk_host.py and publishes it to the "kdesk-latest" release, which
+# Settings > รีโมตช่วยเหลือ links to.
+name: Build KTec-Remote.exe
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - tools/kdesk/**
+      - .github/workflows/kdesk-exe.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: kdesk-exe
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install packages
+        run: python -m pip install --disable-pip-version-check pyinstaller websockets mss pillow pynput
+
+      - name: Build one-file exe
+        run: >
+          pyinstaller --onefile --windowed --noconfirm --clean
+          --name KTec-Remote
+          --hidden-import pynput.keyboard._win32 --hidden-import pynput.mouse._win32
+          tools/kdesk/kdesk_host.py
+
+      - name: Publish to the kdesk-latest release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes="K Tec Remote Support สำหรับเครื่องที่ต้องการให้ช่วย ดับเบิลคลิกเปิดได้เลย (build ${GITHUB_SHA::7})"
+          if gh release view kdesk-latest >/dev/null 2>&1; then
+            gh release upload kdesk-latest dist/KTec-Remote.exe --clobber
+            gh release edit kdesk-latest --notes "$notes"
+          else
+            gh release create kdesk-latest dist/KTec-Remote.exe --title "K Tec Remote Support" \
+              --notes "$notes" --prerelease --target "$GITHUB_SHA"
+          fi

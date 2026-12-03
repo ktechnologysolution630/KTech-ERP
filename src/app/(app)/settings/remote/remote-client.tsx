@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Download, Maximize2, MonitorSmartphone, PlugZap, ShieldCheck, X } from 'lucide-react';
 import {
-  REMOTE_SETUP,
-  RELAY_URL_STORAGE_KEY,
+  REMOTE_APP,
+  builtInRelayUrl,
   formatRemoteId,
   isMixedContent,
   normalizeRemoteId,
@@ -17,8 +17,8 @@ import {
 
 type Phase = 'idle' | 'connecting' | 'waiting' | 'live';
 
-export function RemoteClient({ defaultRelay, viewerName }: { defaultRelay: string; viewerName: string }) {
-  const [relay, setRelay] = useState(defaultRelay);
+/** relayOverride: KDESK_RELAY_URL when an outside relay is used; empty = the relay built into this site. */
+export function RemoteClient({ relayOverride, viewerName }: { relayOverride: string; viewerName: string }) {
   const [remoteId, setRemoteId] = useState('');
   const [password, setPassword] = useState('');
   const [phase, setPhase] = useState<Phase>('idle');
@@ -31,17 +31,6 @@ export function RemoteClient({ defaultRelay, viewerName }: { defaultRelay: strin
   const viewOnlyRef = useRef(false);
   const pendingMove = useRef<RemoteInputEvent | null>(null);
   const endedByUser = useRef(false);
-
-  // The relay address is per browser: remember the last one used.
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem(RELAY_URL_STORAGE_KEY);
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- read once from browser storage after mount
-      if (saved) setRelay(saved);
-    } catch {
-      /* storage blocked: keep the default */
-    }
-  }, []);
 
   useEffect(() => () => wsRef.current?.close(), []);
 
@@ -70,30 +59,23 @@ export function RemoteClient({ defaultRelay, viewerName }: { defaultRelay: strin
     e.preventDefault();
     const id = normalizeRemoteId(remoteId);
     if (!id) return setStatus({ text: 'ID ต้องเป็นตัวเลข 9 หลัก', error: true });
-    const url = relayWsUrl(relay);
-    if (!url) return setStatus({ text: 'ที่อยู่ Relay server ไม่ถูกต้อง', error: true });
-    if (isMixedContent(window.location.protocol, url)) {
-      return setStatus({
-        text: 'ระบบเปิดผ่าน https จึงต่อ relay แบบ ws:// ไม่ได้ ให้ตั้ง relay เป็น wss:// (มีใบรับรอง TLS)',
-        error: true,
-      });
-    }
-    try {
-      localStorage.setItem(RELAY_URL_STORAGE_KEY, relay.trim());
-    } catch {
-      /* ignore */
+    const url = relayOverride
+      ? relayWsUrl(relayOverride)
+      : builtInRelayUrl(window.location.protocol, window.location.host);
+    if (!url || isMixedContent(window.location.protocol, url)) {
+      return setStatus({ text: 'ตั้งค่าเซิร์ฟเวอร์รีโมตไม่ถูกต้อง แจ้งผู้ดูแลระบบ', error: true });
     }
 
     wsRef.current?.close();
     endedByUser.current = false;
     setPhase('connecting');
-    setStatus({ text: 'กำลังเชื่อมต่อ relay...' });
+    setStatus({ text: 'กำลังเชื่อมต่อ...' });
     let ws: WebSocket;
     try {
       ws = new WebSocket(url);
     } catch {
       setPhase('idle');
-      return setStatus({ text: 'ที่อยู่ Relay server ไม่ถูกต้อง', error: true });
+      return setStatus({ text: 'เชื่อมต่อเซิร์ฟเวอร์รีโมตไม่ได้', error: true });
     }
     ws.binaryType = 'blob';
     wsRef.current = ws;
@@ -138,7 +120,7 @@ export function RemoteClient({ defaultRelay, viewerName }: { defaultRelay: strin
     ws.onerror = () => {
       if (!opened) {
         failed = true;
-        setStatus({ text: 'ติดต่อ Relay server ไม่ได้ ตรวจที่อยู่และว่า relay เปิดอยู่', error: true });
+        setStatus({ text: 'เชื่อมต่อเซิร์ฟเวอร์รีโมตไม่ได้ ลองใหม่อีกครั้ง', error: true });
       }
     };
     ws.onclose = () => {
@@ -215,11 +197,14 @@ export function RemoteClient({ defaultRelay, viewerName }: { defaultRelay: strin
               </label>
               <input
                 id="remote-id"
+                name="kdesk-remote-id"
                 value={remoteId}
-                onChange={(e) => setRemoteId(e.target.value)}
+                onChange={(e) => setRemoteId(e.target.value.replace(/[^\d\s-]/g, '').slice(0, 11))}
                 onBlur={() => setRemoteId((v) => formatRemoteId(v))}
                 inputMode="numeric"
                 autoComplete="off"
+                data-1p-ignore
+                data-lpignore="true"
                 placeholder="123 456 789"
                 required
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-base tracking-wider"
@@ -231,28 +216,16 @@ export function RemoteClient({ defaultRelay, viewerName }: { defaultRelay: strin
               </label>
               <input
                 id="remote-pw"
+                name="kdesk-remote-password"
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                autoComplete="off"
+                autoComplete="new-password"
+                data-1p-ignore
+                data-lpignore="true"
                 required
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-base"
               />
-            </div>
-            <div>
-              <label htmlFor="remote-relay" className="mb-1 block text-xs font-medium text-slate-700">
-                Relay server
-              </label>
-              <input
-                id="remote-relay"
-                value={relay}
-                onChange={(e) => setRelay(e.target.value)}
-                autoComplete="off"
-                placeholder="wss://relay.example.com หรือ 192.168.1.10:8765"
-                required
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
-              <p className="mt-1 text-[11px] text-slate-500">ระบบจำค่านี้ไว้ในเบราว์เซอร์นี้</p>
             </div>
             <button
               type="submit"
@@ -273,30 +246,23 @@ export function RemoteClient({ defaultRelay, viewerName }: { defaultRelay: strin
           </form>
 
           <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-700">
-            <h2 className="text-sm font-semibold text-slate-900">ติดตั้งครั้งแรก</h2>
+            <h2 className="text-sm font-semibold text-slate-900">ฝั่งเครื่องที่ต้องการให้ช่วย</h2>
             <a
-              href={REMOTE_SETUP.href}
-              download
+              href={REMOTE_APP.href}
               className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-slate-800"
             >
-              <Download className="h-4 w-4" /> ดาวน์โหลดตัวติดตั้ง ({REMOTE_SETUP.label})
+              <Download className="h-4 w-4" /> ดาวน์โหลดโปรแกรม ({REMOTE_APP.label})
             </a>
             <ol className="list-decimal space-y-1.5 pl-5 text-xs leading-relaxed">
-              <li>ใช้ไฟล์เดียวนี้ทั้ง 2 ฝั่ง ดับเบิลคลิกแล้วโปรแกรมจะติดตั้ง Python และส่วนที่ต้องใช้ให้เอง</li>
-              <li>
-                เครื่องที่เปิดตลอด (หรือ VPS) เลือก <b>2</b> เพื่อเป็น Relay server ทำครั้งเดียว
-              </li>
-              <li>
-                เครื่องที่ต้องการให้ช่วย เลือก <b>1</b> ใส่ที่อยู่ relay ครั้งแรกครั้งเดียว จะได้ ID และรหัสผ่าน
-                ครั้งต่อไปกดไอคอน &quot;K Tec Remote Support&quot; บนหน้าจอ
-              </li>
-              <li>ให้ปลายทางบอก ID + รหัสผ่าน แล้วกรอกในฟอร์มด้านซ้าย</li>
+              <li>ส่งไฟล์นี้ให้เครื่องที่ต้องการให้ช่วย ดับเบิลคลิกเปิดได้เลย ไม่ต้องติดตั้ง</li>
+              <li>หน้าต่างโปรแกรมจะแสดง ID 9 หลัก และรหัสผ่าน</li>
+              <li>ให้ปลายทางบอก ID + รหัสผ่าน แล้วกรอกในฟอร์มด้านซ้าย จากนั้นปลายทางกด &quot;อนุญาต&quot;</li>
             </ol>
             <div className="flex gap-2 rounded-lg bg-amber-50 p-3 text-[11px] leading-relaxed text-amber-800">
               <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />
               <span>
-                ระบบนี้เปิดผ่าน https จึงต้องใช้ relay แบบ <b>wss://</b> (มีใบรับรอง TLS) ยกเว้นทดสอบบนเครื่องตัวเอง
-                (localhost) ส่วนภาพหน้าจอวิ่งตรงจาก relay มาที่เบราว์เซอร์ ไม่ผ่านเซิร์ฟเวอร์ของ ERP
+                ครั้งแรกที่เปิด Windows อาจขึ้น &quot;Windows protected your PC&quot; ให้กด <b>More info</b> แล้ว{' '}
+                <b>Run anyway</b> ปิดหน้าต่างโปรแกรมเมื่อไรก็ตัดการเชื่อมต่อทันที
               </span>
             </div>
           </div>

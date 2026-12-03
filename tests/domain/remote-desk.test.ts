@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  builtInRelayUrl,
   formatRemoteId,
   isMixedContent,
   normalizeRemoteId,
@@ -23,6 +24,11 @@ describe('remote desk helpers', () => {
     expect(relayWsUrl('wss://relay.example.com/ws')).toBe('wss://relay.example.com/ws');
     expect(relayWsUrl('http://localhost:8765')).toBe('ws://localhost:8765/ws');
     expect(relayWsUrl('  ')).toBeNull();
+  });
+
+  it('uses the relay built into this site', () => {
+    expect(builtInRelayUrl('https:', 'ktech-erp.onrender.com')).toBe('wss://ktech-erp.onrender.com/kdesk/ws');
+    expect(builtInRelayUrl('http:', 'localhost:3000')).toBe('ws://localhost:3000/kdesk/ws');
   });
 
   it('flags ws:// from an https page except loopback', () => {
