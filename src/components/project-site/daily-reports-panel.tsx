@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState, useTransition } from 'react';
-import { ArrowLeft, Cloud, CloudLightning, CloudRain, CloudSun, Droplets, ImagePlus, Pencil, Plus, Printer, RefreshCw, Send, Sun, Thermometer, Trash2, Wind } from 'lucide-react';
+import { ArrowLeft, Cloud, CloudLightning, CloudRain, CloudSun, Droplets, History, ImagePlus, Pencil, Plus, Printer, RefreshCw, Send, Sun, Thermometer, Trash2, Wind } from 'lucide-react';
 import type { DailyWeather, DailyWorkOutcome } from '@/db/schema';
 import { projectDuration, totalWorkHours } from '@/domain/site-report';
 import type { DailyReportInput } from '@/server/services/project-site';
@@ -9,6 +9,7 @@ import {
   deleteFileAction,
   loadForecastAction,
   loadDailyReportAction,
+  loadDailyReportHistoryAction,
   loadDailyReportsAction,
   saveDailyReportAction,
   setPhotoCaptionAction,
@@ -137,6 +138,96 @@ function EditSelectedButton({ reports, onEdit }: { reports: { id: string; canEdi
   );
 }
 
+/** ประวัติการแก้ไข beside แก้ไข: who changed the one ticked report, when, why, and what */
+function HistorySelectedButton({ reports }: { reports: { id: string; number: string }[] }) {
+  const ids = [...useBulkSelection().keys()];
+  const one = ids.length === 1 ? reports.find((r) => r.id === ids[0]) : undefined;
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        disabled={!one}
+        onClick={() => setOpen(true)}
+        title={one ? undefined : ids.length > 1 ? 'ดูประวัติได้ทีละ 1 ฉบับ' : 'ติ๊กเลือกรายงานที่จะดูประวัติ 1 ฉบับ'}
+        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+      >
+        <History className="h-4 w-4" /> ประวัติการแก้ไข
+      </button>
+      {open && one && <EditHistoryDialog reportId={one.id} number={one.number} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+const stamp = (iso: string) =>
+  new Date(iso).toLocaleString('th-TH', { timeZone: 'Asia/Bangkok', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+
+/** The report's edit history, newest first: who, when, why (เหตุผลการแก้ไข), and each field's old → new value */
+function EditHistoryDialog({ reportId, number, onClose }: { reportId: string; number: string; onClose: () => void }) {
+  const { data, error } = useSiteLoader(() => loadDailyReportHistoryAction(reportId), [reportId]);
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-3" role="dialog" aria-modal="true" aria-label="ประวัติการแก้ไข" onClick={onClose}>
+      <div className="flex max-h-[85vh] w-full max-w-3xl flex-col rounded-xl bg-white text-xs shadow-2xl" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+          <h3 className="text-sm font-semibold text-slate-900">
+            ประวัติการแก้ไข <span className="font-mono text-brand">{number}</span>
+          </h3>
+          <button type="button" onClick={onClose} className="rounded-lg border border-slate-200 px-3 py-1.5 hover:bg-slate-50">
+            ปิด
+          </button>
+        </div>
+        <div className="overflow-y-auto p-4">
+          {error && <p className="text-red-600">{error}</p>}
+          {!data && !error && <p className="py-8 text-center text-slate-400">กำลังโหลด...</p>}
+          {data && data.length === 0 && <p className="py-8 text-center text-slate-500">ยังไม่มีประวัติ</p>}
+          {data && data.length > 0 && (
+            <ol className="space-y-3">
+              {data.map((h) => (
+                <li key={h.id} className="rounded-lg border border-slate-200 p-3">
+                  <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                    <span className="font-semibold text-slate-900">{h.action}</span>
+                    {h.note && <span className="text-slate-500">{h.note}</span>}
+                    <span className="ml-auto text-slate-500">
+                      {stamp(h.at)} · {h.userName}
+                    </span>
+                  </div>
+                  {h.reason && (
+                    <p className="mt-2 rounded-md bg-amber-50 px-2 py-1.5 text-amber-900">
+                      <span className="font-medium">เหตุผลการแก้ไข:</span> {h.reason}
+                    </p>
+                  )}
+                  {h.changes.length > 0 && (
+                    <div className="mt-2 overflow-x-auto">
+                      <table className="w-full min-w-[520px]">
+                        <thead className="text-left text-slate-500">
+                          <tr>
+                            <th className="w-1/4 py-1 pr-2 font-medium">หัวข้อ</th>
+                            <th className="py-1 pr-2 font-medium">เดิม</th>
+                            <th className="py-1 font-medium">ใหม่</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 align-top">
+                          {h.changes.map((c, i) => (
+                            <tr key={i}>
+                              <td className="py-1 pr-2 text-slate-600">{c.label}</td>
+                              <td className="whitespace-pre-wrap py-1 pr-2 text-red-700 line-through decoration-red-300">{c.before || '-'}</td>
+                              <td className="whitespace-pre-wrap py-1 text-emerald-700">{c.after || '-'}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function ReportList({ projectId, canDelete, onOpen, onEdit }: { projectId: string; canDelete: boolean; onOpen: (id: string) => void; onEdit: (id: string) => void }) {
   const { data, error, reload } = useSiteLoader(() => loadDailyReportsAction(projectId), [projectId]);
   // The list is loaded here rather than drawn by the server, so a refresh alone would not drop what was deleted
@@ -154,6 +245,7 @@ function ReportList({ projectId, canDelete, onOpen, onEdit }: { projectId: strin
     <div className="rounded-xl border border-slate-200 bg-white shadow-xs">
       {selectable && (
         <div className="flex justify-end gap-2 border-b border-slate-100 p-2">
+          <HistorySelectedButton reports={data ?? []} />
           <EditSelectedButton reports={data ?? []} onEdit={onEdit} />
           {canDelete && <BulkDeleteBar />}
         </div>
@@ -413,6 +505,9 @@ function ReportEditor({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+  // บันทึกการแก้ไข on a sent report first asks why; the reason goes to the edit history
+  const [askReason, setAskReason] = useState(false);
+  const [reason, setReason] = useState('');
   const photoKey = useRef(0);
 
   // Previews of picked files are released when the form closes
@@ -524,12 +619,12 @@ function ReportEditor({
     return failure;
   };
 
-  const persist = (submit: boolean) => {
+  const persist = (submit: boolean, why = '') => {
     if (!form) return;
     if (submit && !confirm(SUBMIT_CONFIRM)) return;
     setError(null);
     startTransition(async () => {
-      const saved = await saveDailyReportAction(project.id, savedId, { ...form, visitors: hasVisitor ? form.visitors : '' });
+      const saved = await saveDailyReportAction(project.id, savedId, { ...form, visitors: hasVisitor ? form.visitors : '' }, why);
       if (!saved.ok) {
         setError(saved.error);
         return;
@@ -882,6 +977,41 @@ const duration = form ? projectDuration(project.startDate, project.endDate, form
           </form>
         )}
       </div>
+      {askReason && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/50 p-3" role="dialog" aria-modal="true" aria-label="เหตุผลการแก้ไข">
+          <form
+            className="w-full max-w-md space-y-3 rounded-xl bg-white p-4 text-xs shadow-2xl"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!reason.trim()) return;
+              setAskReason(false);
+              persist(false, reason);
+            }}
+          >
+            <h3 className="text-sm font-semibold text-slate-900">เหตุผลการแก้ไข</h3>
+            <p className="text-slate-500">ระบุว่าแก้อะไรและทำไม จะเก็บไว้ในประวัติการแก้ไขของรายงานนี้</p>
+            <textarea
+              autoFocus
+              required
+              rows={3}
+              maxLength={1000}
+              aria-label="เหตุผลการแก้ไข"
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="เช่น กรอก % ผลงานผิด, เพิ่มจำนวนคนงานที่ตกหล่น"
+              className={field}
+            />
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setAskReason(false)} className="rounded-lg border border-slate-200 bg-white px-4 py-2 font-medium hover:bg-slate-50">
+                ยกเลิก
+              </button>
+              <button type="submit" disabled={!reason.trim()} className="rounded-lg bg-brand px-4 py-2 font-semibold text-white hover:bg-blue-700 disabled:opacity-60">
+                บันทึกการแก้ไข
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
       <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 px-3 py-2.5 text-xs">
         {error && (
           <p role="alert" className="mr-auto rounded-lg bg-white px-3 py-2 font-medium text-red-600">
@@ -892,7 +1022,7 @@ const duration = form ? projectDuration(project.startDate, project.endDate, form
           ยกเลิก
         </button>
         {sent ? (
-          <button type="button" disabled={isPending || !form} onClick={() => persist(false)} className="rounded-lg bg-brand px-4 py-2 font-semibold text-white hover:bg-blue-700 disabled:opacity-60">
+          <button type="button" disabled={isPending || !form} onClick={() => setAskReason(true)} className="rounded-lg bg-brand px-4 py-2 font-semibold text-white hover:bg-blue-700 disabled:opacity-60">
             {isPending ? 'กำลังบันทึก...' : 'บันทึกการแก้ไข'}
           </button>
         ) : (
@@ -1176,6 +1306,7 @@ function ReportView({
   const [isPending, startTransition] = useTransition();
   const [actionError, setActionError] = useState<string | null>(null);
   const [replacingPhotoId, setReplacingPhotoId] = useState<string | null>(null);
+  const [showHistory, setShowHistory] = useState(false);
 
   const replacePhoto = async (photoId: string, raw: File) => {
     const file = await shrinkPhoto(raw);
@@ -1204,6 +1335,9 @@ function ReportView({
           <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5">
             <Printer className="h-3.5 w-3.5" /> Export PDF
           </button>
+          <button type="button" onClick={() => setShowHistory(true)} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5">
+            <History className="h-3.5 w-3.5" /> ประวัติการแก้ไข
+          </button>
           {data.canEdit && (
             <button type="button" onClick={onEdit} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5">
               <Pencil className="h-3.5 w-3.5" /> แก้ไข
@@ -1229,6 +1363,7 @@ function ReportView({
         </div>
       </div>
       {actionError && <p className="text-xs text-red-600">{actionError}</p>}
+      {showHistory && <EditHistoryDialog reportId={reportId} number={data.number} onClose={() => setShowHistory(false)} />}
 
       <div className="space-y-4 overflow-x-auto rounded-xl bg-slate-100 p-4">
         <DailySheet data={data} project={project} tasks={tasks} logoUrl={logoUrl} onReplacePhoto={data.canReplacePhotos ? replacePhoto : undefined} replacingPhotoId={replacingPhotoId} />
