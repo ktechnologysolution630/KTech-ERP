@@ -62,6 +62,15 @@ export async function GET(req: Request, { params }: { params: Promise<{ kind: st
       case 'stock-card': {
         const c = await getStockCard(db, actor, { stockItemId: sp.get('item') ?? '', store: sp.get('store') ?? 'all', from, to });
         const TYPE = { RECEIVE: 'รับเข้า', ISSUE: 'จ่ายออก', TRANSFER: 'โอนย้าย', ADJUST: 'ปรับปรุง (AJ)', RETURN: 'รับคืน' };
+        if (!c.showPrices) {
+          // Site staff: quantities only
+          headers = ['วันที่', 'เลขที่', 'อ้างอิง', 'รายการ', 'หมายเหตุ', 'รับเข้า จำนวน', 'จ่ายออก จำนวน', 'คงเหลือ จำนวน'];
+          rows = [
+            [from, '', '', `ยอดยกมา ${c.item.sku} ${c.item.name} (${c.storeName})`, '', '', '', c.opening.qty],
+            ...c.rows.map((r) => [r.date, r.number, r.reference, TYPE[r.type], r.notes, r.qtyIn, r.qtyOut, r.balanceQty]),
+          ];
+          break;
+        }
         headers = ['วันที่', 'เลขที่', 'อ้างอิง', 'รายการ', 'หมายเหตุ', 'รับเข้า จำนวน', 'รับเข้า มูลค่า', 'จ่ายออก จำนวน', 'จ่ายออก มูลค่า', 'ทุน/หน่วย', 'คงเหลือ จำนวน', 'คงเหลือ มูลค่า', 'ทุนเฉลี่ย'];
         rows = [
           [from, '', '', `ยอดยกมา ${c.item.sku} ${c.item.name} (${c.storeName})`, '', '', '', '', '', '', c.opening.qty, c.opening.value, ''],

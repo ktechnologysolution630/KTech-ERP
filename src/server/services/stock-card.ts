@@ -4,7 +4,7 @@ import { projects, stockDocs, stockItems, stockMovements, type SessionUser } fro
 import { DomainError } from '@/domain/errors';
 import { buildStockCard, type CardLocation, type CardMovement } from '@/domain/stock-card';
 import { bangkokDateString } from '@/domain/thai';
-import { isSiteScopedOnly } from '@/server/policy';
+import { can, isSiteScopedOnly } from '@/server/policy';
 import { CENTRAL_STORE } from './stock';
 
 /** A store the card can be read for: the central store (projectId null) or a project's store */
@@ -77,5 +77,16 @@ export async function getStockCard(db: Db, actor: SessionUser, input: { stockIte
     .filter((m) => m.date <= input.to)
     .sort((a, b) => (a.date === b.date ? a.at - b.at : a.date < b.date ? -1 : 1));
   const card = buildStockCard(movements, at, input.from);
-  return { item: { id: item.id, sku: item.sku, name: item.name, unit: item.unit, avgCost: Number(item.unitCost) }, storeName, ...card };
+  if (!can(actor, 'stock.prices')) {
+    // Site staff see quantities only: every value and cost is sent as 0
+    return {
+      item: { id: item.id, sku: item.sku, name: item.name, unit: item.unit, avgCost: 0 },
+      storeName,
+      showPrices: false,
+      opening: { ...card.opening, value: 0 },
+      rows: card.rows.map((r) => ({ ...r, valueIn: 0, valueOut: 0, unitCost: 0, balanceValue: 0, avgCost: 0 })),
+      closing: { ...card.closing, value: 0, avgCost: 0 },
+    };
+  }
+  return { item: { id: item.id, sku: item.sku, name: item.name, unit: item.unit, avgCost: Number(item.unitCost) }, storeName, showPrices: true, ...card };
 }

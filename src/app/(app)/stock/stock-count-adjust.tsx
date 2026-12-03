@@ -410,6 +410,7 @@ export function StockAdjustTab({ data, onCreate, canDelete = false }: { data: St
     if (status !== 'All' && r.status !== status) return false;
     return true;
   });
+  const showPrices = data.permissions.showPrices;
   const valueOf = (r: (typeof rows)[number]) => r.differenceQty * r.unitCost;
   const totalValue = rows.reduce((s, r) => s + valueOf(r), 0);
 
@@ -496,7 +497,7 @@ export function StockAdjustTab({ data, onCreate, canDelete = false }: { data: St
                 <th className="px-3.5 py-2.5 text-left font-medium">คลัง</th>
                 <th className="px-3.5 py-2.5 text-left font-medium">ประเภท</th>
                 <th className="px-3.5 py-2.5 text-left font-medium">รายการ</th>
-                <th className="px-3.5 py-2.5 text-right font-medium">มูลค่าผลต่าง</th>
+                {showPrices && <th className="px-3.5 py-2.5 text-right font-medium">มูลค่าผลต่าง</th>}
                 <th className="px-3.5 py-2.5 text-left font-medium">ผู้จัดทำ</th>
                 <th className="px-3.5 py-2.5 text-left font-medium">สถานะ</th>
                 <th className="px-3.5 py-2.5 text-left font-medium">จัดการ</th>
@@ -505,7 +506,7 @@ export function StockAdjustTab({ data, onCreate, canDelete = false }: { data: St
             <tbody className="divide-y divide-slate-100">
               {rows.length === 0 ? (
                 <tr>
-                  <td colSpan={canDelete ? 10 : 9} className="py-12 text-center text-slate-400">
+                  <td colSpan={(canDelete ? 10 : 9) - (showPrices ? 0 : 1)} className="py-12 text-center text-slate-400">
                     {data.adjustRequests.length === 0 ? 'ยังไม่มีใบปรับปรุงยอด' : 'ไม่พบใบปรับปรุงยอดที่ตรงกับตัวกรอง'}
                   </td>
                 </tr>
@@ -536,10 +537,12 @@ export function StockAdjustTab({ data, onCreate, canDelete = false }: { data: St
                         </div>
                         {r.reason && <div className="mt-0.5 max-w-xs truncate text-[10px] text-slate-400" title={r.reason}>{r.reason}</div>}
                       </td>
-                      <td className={`px-3.5 py-2.5 text-right font-semibold ${diffClass(valueOf(r))}`}>
-                        {valueOf(r) > 0 ? '+' : ''}
-                        {baht(valueOf(r))}
-                      </td>
+                      {showPrices && (
+                        <td className={`px-3.5 py-2.5 text-right font-semibold ${diffClass(valueOf(r))}`}>
+                          {valueOf(r) > 0 ? '+' : ''}
+                          {baht(valueOf(r))}
+                        </td>
+                      )}
                       <td className="px-3.5 py-2.5 text-slate-600">{r.requestedByName}</td>
                       <td className="px-3.5 py-2.5">
                         <span className={`inline-block rounded-full border px-2 py-0.5 text-[10px] font-semibold ${ADJUST_STATUS[r.status].cls}`}>{ADJUST_STATUS[r.status].label}</span>
@@ -568,8 +571,14 @@ export function StockAdjustTab({ data, onCreate, canDelete = false }: { data: St
         </div>
       </div>
       <p className="text-right text-xs text-slate-500">
-        {rows.length.toLocaleString('th-TH')} เอกสาร · มูลค่าผลต่าง {totalValue > 0 ? '+' : ''}
-        {baht(totalValue)} บาท
+        {rows.length.toLocaleString('th-TH')} เอกสาร
+        {showPrices && (
+          <>
+            {' '}
+            · มูลค่าผลต่าง {totalValue > 0 ? '+' : ''}
+            {baht(totalValue)} บาท
+          </>
+        )}
       </p>
     </div>
   );
