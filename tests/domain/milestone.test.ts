@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import {
   computeMilestoneAmounts,
+  findSplitSource,
   milestonesFromBoq,
   summarizeMilestones,
   type BoqSheetForMilestones,
@@ -57,5 +58,21 @@ describe('milestone maths', () => {
     expect(s.paidNet.toNumber()).toBe(38_000);
     expect(s.retentionHeld.toNumber()).toBe(2_000);
     expect(s.plannedPercent).toBe(90);
+  });
+});
+
+describe('findSplitSource', () => {
+  const rows = [
+    { id: 'a', seq: 1, title: 'งานโครงสร้าง', status: 'PLANNED' as const, splitFromId: null },
+    { id: 'b', seq: 2, title: 'งานสถาปัตย์', status: 'PLANNED' as const, splitFromId: null },
+    { id: 'c', seq: 3, title: 'งานโครงสร้าง', status: 'PLANNED' as const, splitFromId: 'a' },
+    { id: 'd', seq: 4, title: 'งานสถาปัตย์', status: 'CLAIMED' as const, splitFromId: null },
+  ];
+  test('matches ignoring spaces and case, prefers the original planned row', () => {
+    expect(findSplitSource(rows, '  งานโครงสร้าง ', null)?.id).toBe('a');
+    expect(findSplitSource(rows, 'งานโครงสร้าง', 'c')?.id).toBe('a');
+    expect(findSplitSource(rows, 'งานโครงสร้าง', 'a')).toBeNull(); // c was split off a
+    expect(findSplitSource(rows, 'งานสถาปัตย์', 'b')).toBeNull(); // d is claimed
+    expect(findSplitSource(rows, 'งานใหม่', null)).toBeNull();
   });
 });

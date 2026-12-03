@@ -121,4 +121,60 @@ describe('milestone service', () => {
       status: 400,
     });
   });
+
+  test('same work name split between two crews: amount carved out of the first row', async () => {
+    const { db, f } = await withBoq();
+    await generateMilestonesFromBoq(db, f.users.pm, f.projectA, 'PAY', 5);
+    const before = await getMilestoneSheet(db, f.users.pm, f.projectA, 'PAY');
+    const src = before.rows[1]; // งานโครงสร้าง 250,000
+
+    const { id } = await createMilestone(db, f.users.pm, f.projectA, 'PAY', {
+      title: ' งานโครงสร้าง ',
+      amount: 100_000,
+      retentionPercent: 5,
+      splitFromId: src.id,
+    });
+    let sheet = await getMilestoneSheet(db, f.users.pm, f.projectA, 'PAY');
+    const row = (seq: number) => sheet.rows.find((r) => r.seq === seq)!;
+    expect([row(2).amount, row(2).retentionAmount, row(2).netAmount]).toEqual([150_000, 7_500, 142_500]);
+    expect(row(2).splitToSeqs).toEqual([3]);
+    expect(row(3).splitFromSeq).toBe(2);
+    expect(sheet.summary.planned).toBe(500_000); // no double count
+
+    // Edit moves only the difference
+    await updateMilestone(db, f.users.pm, id, { title: 'งานโครงสร้าง', amount: 120_000, retentionPercent: 5, splitFromId: src.id });
+    sheet = await getMilestoneSheet(db, f.users.pm, f.projectA, 'PAY');
+    expect([row(2).amount, row(3).amount]).toEqual([130_000, 120_000]);
+
+    // Unlinking gives it back
+    await updateMilestone(db, f.users.pm, id, { title: 'งานโครงสร้าง', amount: 120_000, retentionPercent: 5, splitFromId: null });
+    sheet = await getMilestoneSheet(db, f.users.pm, f.projectA, 'PAY');
+    expect(row(2).amount).toBe(250_000);
+    expect(sheet.summary.planned).toBe(620_000);
+
+    // An existing duplicate row can be linked later; more than the source has is refused
+    await expect(
+      updateMilestone(db, f.users.pm, id, { title: 'งานโครงสร้าง', amount: 250_000, splitFromId: src.id }),
+    ).rejects.toMatchObject({ code: 'SPLIT_TOO_MUCH' });
+    await updateMilestone(db, f.users.pm, id, { title: 'งานโครงสร้าง', amount: 50_000, retentionPercent: 5, splitFromId: src.id });
+    sheet = await getMilestoneSheet(db, f.users.pm, f.projectA, 'PAY');
+    expect(row(2).amount).toBe(200_000);
+
+    // A different work name cannot carve from it
+    await expect(
+      createMilestone(db, f.users.pm, f.projectA, 'PAY', { title: 'งานฐานราก', amount: 1_000, splitFromId: src.id }),
+    ).rejects.toMatchObject({ code: 'INVALID_MILESTONE' });
+
+    // Deleting the split row returns its amount
+    await deleteMilestone(db, f.users.pm, id);
+    sheet = await getMilestoneSheet(db, f.users.pm, f.projectA, 'PAY');
+    expect(row(2).amount).toBe(250_000);
+    expect(row(2).splitToSeqs).toEqual([]);
+
+    // Once the source is claimed its amount is fixed
+    await advanceMilestone(db, f.users.pm, src.id);
+    await expect(
+      createMilestone(db, f.users.pm, f.projectA, 'PAY', { title: 'งานโครงสร้าง', amount: 1_000, splitFromId: src.id }),
+    ).rejects.toMatchObject({ code: 'MILESTONE_LOCKED' });
+  });
 });

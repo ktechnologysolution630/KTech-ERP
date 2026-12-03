@@ -9,6 +9,8 @@ import {
   MILESTONE_STATUS_LABELS,
   canCancelMilestone,
   computeMilestoneAmounts,
+  findSplitSource,
+  normalizeMilestoneTitle,
   type MilestoneStatus,
 } from '@/domain/milestone';
 import type { MilestoneDto, MilestoneSheet } from '@/server/services/milestones';
@@ -65,7 +67,8 @@ export function MilestoneSheetClient({ sheet, contractors }: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<{ id: string | null; form: FormState } | null>(null);
+  // noSplit: the user unticked "หักยอดจากงวดเดิม" for a same-name row
+  const [dialog, setDialog] = useState<{ id: string | null; form: FormState; noSplit?: boolean } | null>(null);
   const [boqDialog, setBoqDialog] = useState<{ retention: number } | null>(null);
 
   const { project, kind, rows, summary, permissions } = sheet;
@@ -110,6 +113,21 @@ export function MilestoneSheetClient({ sheet, contractors }: Props) {
   };
 
   const preview = dialog ? computeMilestoneAmounts(dialog.form.amount || 0, dialog.form.retentionPercent || 0) : null;
+
+  // Same work name as a planned row: the amount is carved out of that row (two contractor crews)
+  const editing = dialog?.id ? (rows.find((r) => r.id === dialog.id) ?? null) : null;
+  const splitSource = (() => {
+    if (!dialog) return null;
+    const key = normalizeMilestoneTitle(dialog.form.title);
+    const linked = editing?.splitFromId ? rows.find((r) => r.id === editing.splitFromId) : undefined;
+    if (linked && linked.status === 'PLANNED' && normalizeMilestoneTitle(linked.title) === key) return linked;
+    return findSplitSource(rows, dialog.form.title, dialog.id);
+  })();
+  const splitOn = !!splitSource && !dialog?.noSplit;
+  const splitAvailable = splitSource
+    ? splitSource.amount + (editing && editing.splitFromId === splitSource.id ? editing.amount : 0)
+    : 0;
+  const splitLeft = splitAvailable - (dialog?.form.amount || 0);
 
   return (
     <div className="p-4 md:p-6 max-w-7xl mx-auto space-y-4">
@@ -232,6 +250,12 @@ export function MilestoneSheetClient({ sheet, contractors }: Props) {
                   <td className="px-3 py-2">
                     <div className="font-medium text-slate-800">{m.title}</div>
                     {m.completionCriteria && <div className="text-[11px] text-slate-500">{m.completionCriteria}</div>}
+                    {m.splitFromSeq !== null && (
+                      <div className="text-[11px] text-amber-700">แบ่งยอดมาจากงวด {m.splitFromSeq} (ช่างอีกชุด)</div>
+                    )}
+                    {m.splitToSeqs.length > 0 && (
+                      <div className="text-[11px] text-amber-700">แบ่งยอดไปงวด {m.splitToSeqs.join(', ')} แล้ว</div>
+                    )}
                     {m.note && <div className="text-[11px] text-slate-400">หมายเหตุ: {m.note}</div>}
                   </td>
                   {isPay && <td className="px-3 py-2 text-slate-700">{m.vendorName ?? '-'}</td>}
@@ -357,7 +381,8 @@ export function MilestoneSheetClient({ sheet, contractors }: Props) {
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              const { id, form } = dialog;
+              const { id } = dialog;
+              const form = { ...dialog.form, splitFromId: splitOn && splitSource ? splitSource.id : null };
               submit(
                 () => (id ? updateMilestoneAction(project.id, id, form) : createMilestoneAction(project.id, kind, form)),
                 () => setDialog(null),
@@ -450,6 +475,25 @@ export function MilestoneSheetClient({ sheet, contractors }: Props) {
                   />
                 </div>
               </div>
+              {splitSource && (
+                <label className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900">
+                  <input
+                    type="checkbox"
+                    checked={splitOn}
+                    onChange={(e) => setDialog((d) => (d ? { ...d, noSplit: !e.target.checked } : d))}
+                    className="mt-0.5"
+                  />
+                  <span>
+                    ชื่องานซ้ำกับงวด {splitSource.seq} · หักยอดจากงวด {splitSource.seq} (แบ่งงานให้ช่างอีกชุด)
+                    {splitOn && (
+                      <span className={`block mt-0.5 ${splitLeft > 0 ? 'text-amber-800' : 'text-red-600 font-semibold'}`}>
+                        งวด {splitSource.seq} จะเหลือ <span className="font-mono">{baht(splitLeft)}</span> บาท
+                        {splitLeft <= 0 && ' · ใส่จำนวนเงินน้อยกว่ายอดงวดเดิม'}
+                      </span>
+                    )}
+                  </span>
+                </label>
+              )}
               {preview && (
                 <p className="text-slate-500">
                   หักประกัน {baht(preview.retention.toNumber())} · คงเหลือ{isPay ? 'จ่าย' : 'รับ'}{' '}

@@ -1,0 +1,2 @@
+ALTER TABLE "milestones" ADD COLUMN "split_from_id" uuid;--> statement-breakpoint
+ALTER TABLE "milestones" ADD CONSTRAINT "milestones_split_from_id_milestones_id_fk" FOREIGN KEY ("split_from_id") REFERENCES "public"."milestones"("id") ON DELETE set null ON UPDATE no action;
