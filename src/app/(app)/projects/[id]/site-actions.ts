@@ -14,6 +14,7 @@ import {
   deleteProjectEvent,
   getDailyReport,
   getProjectTeam,
+  listDailyReportHistory,
   listDailyReports,
   listProjectCalendar,
   listProjectChat,
@@ -129,9 +130,13 @@ export async function loadDailyReportAction(reportId: string) {
   const { actor, db } = await viewCtx();
   return run(() => getDailyReport(db, actor, reportId));
 }
-export async function saveDailyReportAction(projectId: string, reportId: string | null, input: DailyReportInput) {
+export async function loadDailyReportHistoryAction(reportId: string) {
+  const { actor, db } = await viewCtx();
+  return run(() => listDailyReportHistory(db, actor, reportId));
+}
+export async function saveDailyReportAction(projectId: string, reportId: string | null, input: DailyReportInput, reason = '') {
   const { actor, db } = await ctx();
-  return run(() => saveDailyReport(db, actor, projectId, reportId, input));
+  return run(() => saveDailyReport(db, actor, projectId, reportId, input, reason));
 }
 export async function submitDailyReportAction(projectId: string, reportId: string) {
   const { actor, db } = await ctx();

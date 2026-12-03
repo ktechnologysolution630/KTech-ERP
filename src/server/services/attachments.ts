@@ -181,7 +181,17 @@ export async function setAttachmentCaption(db: Db, actor: SessionUser, attachmen
   if (att.uploadedBy !== actor.id && !can(actor, 'project.manage', { projectId })) {
     throw new DomainError('FORBIDDEN', 'แก้ไขได้เฉพาะผู้อัปโหลดหรือผู้ดูแลโครงการ', 403);
   }
-  await db.update(attachments).set({ caption: caption.trim().slice(0, MAX_CAPTION) }).where(eq(attachments.id, attachmentId));
+  const next = caption.trim().slice(0, MAX_CAPTION);
+  if (next === att.caption) return;
+  await db.update(attachments).set({ caption: next }).where(eq(attachments.id, attachmentId));
+  await logActivity(db, {
+    entityType: att.entityType,
+    entityId: att.entityId,
+    action: 'attachment.caption',
+    userId: actor.id,
+    note: att.name,
+    data: { changes: [{ label: `คำบรรยายรูป ${att.name}`, before: att.caption, after: next }] },
+  });
 }
 
 /**

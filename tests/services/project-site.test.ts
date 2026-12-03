@@ -11,6 +11,7 @@ import {
   deleteProjectEvent,
   getDailyReport,
   getProjectTeam,
+  listDailyReportHistory,
   listDailyReports,
   listProjectCalendar,
   listProjectChat,
@@ -169,14 +170,17 @@ describe('project site services', () => {
     expect(await progressOf(wall.id)).toBe(30);
 
     // 30% → 20% on the wall, plus 15% on the roof
-    await saveDailyReport(db, f.users.foreman, f.projectA, r.id, {
+    const fix = {
       reportDate: '2026-11-03',
       summary: 'ก่อผนังชั้น 1 (แก้)',
       progress: [
         { area: 'ชั้น 1', taskId: wall.id, detail: 'ก่ออิฐ', todayPercent: 20 },
         { area: 'หลังคา', taskId: roof.id, todayPercent: 15 },
       ],
-    });
+    };
+    // A sent report needs a reason for the edit
+    await expect(saveDailyReport(db, f.users.foreman, f.projectA, r.id, fix)).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    await saveDailyReport(db, f.users.foreman, f.projectA, r.id, fix, 'กรอก % ผิด');
     expect(await progressOf(wall.id)).toBe(20);
     expect(await progressOf(roof.id)).toBe(15);
     const edited = await getDailyReport(db, f.users.pm, r.id);
@@ -187,8 +191,56 @@ describe('project site services', () => {
     await saveDailyReport(db, f.users.pm, f.projectA, r.id, {
       reportDate: '2026-11-03',
       progress: [{ area: 'ชั้น 1', taskId: wall.id, detail: 'ก่ออิฐ', todayPercent: 20 }],
-    });
+    }, 'ลบแถวหลังคา');
     expect(await progressOf(wall.id)).toBe(20);
     expect(await progressOf(roof.id)).toBe(0);
+  });
+
+  test('daily report: edit history keeps who, why, and old → new for each change', async () => {
+    const db = await createTestDb();
+    const f = await seedBasics(db);
+    const wall = await createTask(db, f.users.pm, f.projectA, { title: 'ก่อผนัง' });
+    const r = await saveDailyReport(db, f.users.foreman, f.projectA, null, {
+      reportDate: '2026-11-03',
+      summary: 'ก่อผนัง',
+      labour: [{ company: 'ช่างเอ', workers: 5, hours: 8 }],
+      progress: [{ taskId: wall.id, todayPercent: 30 }],
+    });
+    // A draft saved without changes adds nothing
+    await saveDailyReport(db, f.users.foreman, f.projectA, r.id, {
+      reportDate: '2026-11-03',
+      summary: 'ก่อผนัง',
+      labour: [{ company: 'ช่างเอ', workers: 5, hours: 8 }],
+      progress: [{ taskId: wall.id, todayPercent: 30 }],
+    });
+    await submitDailyReport(db, f.users.foreman, r.id);
+    await saveDailyReport(
+      db,
+      f.users.pm,
+      f.projectA,
+      r.id,
+      {
+        reportDate: '2026-11-03',
+        weatherAfternoon: 'RAIN',
+        summary: 'ก่อผนังชั้น 1',
+        labour: [{ company: 'ช่างเอ', workers: 6, hours: 8 }],
+        progress: [{ taskId: wall.id, todayPercent: 25 }],
+      },
+      'คนงานมาเพิ่ม 1 คน',
+    );
+
+    const history = await listDailyReportHistory(db, f.users.otherForeman, r.id).catch(() => null);
+    // Anyone who can open the project's reports may read it; otherForeman is not on project A
+    expect(history).toBeNull();
+    const [edit, submit, create] = await listDailyReportHistory(db, f.users.foreman, r.id);
+    expect(create).toMatchObject({ action: 'สร้างรายงาน', changes: [] });
+    expect(submit).toMatchObject({ action: 'ส่งรายงาน' });
+    expect(edit).toMatchObject({ action: 'แก้ไขรายงาน', note: 'แก้ไขรายงานที่ส่งแล้ว', reason: 'คนงานมาเพิ่ม 1 คน' });
+    expect(edit.changes).toEqual([
+      { label: 'สภาพอากาศช่วงบ่าย', before: 'แดด', after: 'ฝนตก' },
+      { label: 'แรงงาน แถว 1', before: 'ช่างเอ · 5 คน · 8 ชม.', after: 'ช่างเอ · 6 คน · 8 ชม.' },
+      { label: "Today's Overall Progress แถว 1", before: 'ก่อผนัง · ผลงานวันนี้ 30%', after: 'ก่อผนัง · ผลงานวันนี้ 25%' },
+      { label: 'สรุปภาพรวม', before: 'ก่อผนัง', after: 'ก่อผนังชั้น 1' },
+    ]);
   });
 });

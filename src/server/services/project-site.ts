@@ -20,10 +20,11 @@ import {
   type Role,
   type SessionUser,
 } from '@/db/schema';
+import { diffDailyReport, type DailyReportChange } from '@/domain/daily-report-diff';
 import { DomainError } from '@/domain/errors';
 import { bangkokDateString } from '@/domain/thai';
 import { assertCan, can } from '@/server/policy';
-import { logActivity } from './activity';
+import { listActivity, logActivity } from './activity';
 import { listAttachments } from './attachments';
 import { notify } from './notifications';
 import { nextDailyReportNumber } from './numbering';
@@ -491,6 +492,8 @@ export async function saveDailyReport(
   projectId: string,
   reportId: string | null,
   input: DailyReportInput,
+  /** Why a sent report was changed; required for a sent report and kept in its edit history */
+  reason = '',
 ): Promise<{ id: string; number: string }> {
   const project = await assertProject(db, actor, projectId);
   const data = cleanReport(parse(dailySchema, input));
@@ -502,20 +505,93 @@ export async function saveDailyReport(
       const [r] = await tx.select().from(dailyReports).where(eq(dailyReports.id, reportId)).for('update');
       if (!r || r.projectId !== projectId) throw new DomainError('NOT_FOUND', 'ไม่พบรายงาน', 404);
       if (!mayEditReport(actor, r)) throw new DomainError('FORBIDDEN', 'แก้ไขได้เฉพาะผู้เขียนรายงานหรือผู้ดูแลโครงการ', 403);
+      const why = reason.trim().slice(0, 1000);
+      if (r.status !== 'DRAFT' && !why) throw new DomainError('INVALID_INPUT', 'กรุณาใส่เหตุผลการแก้ไข');
+      // Each save is kept in the edit history: who, when, why, and old → new per field.
+      // A draft saved without changes adds nothing; a sent report always records its reason (photos may be what changed).
+      const changes = await reportChanges(tx, r, data);
+      const logEdit = async () => {
+        if (changes.length === 0 && !why) return;
+        await logActivity(tx, {
+          entityType: 'DAILY_REPORT',
+          entityId: r.id,
+          action: 'UPDATE',
+          userId: actor.id,
+          note: r.status === 'DRAFT' ? 'แก้ไขร่าง' : 'แก้ไขรายงานที่ส่งแล้ว',
+          data: { changes, reason: why || null },
+        });
+      };
       if (r.status === 'DRAFT') {
         await tx.update(dailyReports).set({ ...data, updatedAt: new Date() }).where(eq(dailyReports.id, reportId));
+        await logEdit();
         return { id: r.id, number: r.number };
       }
       // Sent: the Gantt tasks follow the corrected percentages
       const progress = await applySentProgressEdit(tx, projectId, r.progress, data.progress);
       await tx.update(dailyReports).set({ ...data, progress, updatedAt: new Date() }).where(eq(dailyReports.id, reportId));
-      await logActivity(tx, { entityType: 'DAILY_REPORT', entityId: r.id, action: 'UPDATE', userId: actor.id, note: 'แก้ไขรายงานที่ส่งแล้ว' });
+      await logEdit();
       return { id: r.id, number: r.number };
     }
     const number = await nextDailyReportNumber(tx, data.reportDate);
     const [created] = await tx.insert(dailyReports).values({ ...data, projectId, number, createdBy: actor.id }).returning();
     await logActivity(tx, { entityType: 'DAILY_REPORT', entityId: created.id, action: 'CREATE', userId: actor.id, note: `${project.code} ${data.reportDate}` });
     return { id: created.id, number };
+  });
+}
+
+async function reportChanges(
+  tx: Tx,
+  before: typeof dailyReports.$inferSelect,
+  after: ReturnType<typeof cleanReport>,
+): Promise<DailyReportChange[]> {
+  const ids = [...new Set([...before.work, ...before.progress, ...after.work, ...after.progress].map((l) => l.taskId).filter((x): x is string => !!x))];
+  const names = new Map<string, string>();
+  if (ids.length) {
+    const rows = await tx.select({ id: projectTasks.id, title: projectTasks.title }).from(projectTasks).where(inArray(projectTasks.id, ids));
+    for (const t of rows) names.set(t.id, t.title);
+  }
+  return diffDailyReport(before, after, (id) => names.get(id) ?? 'งานที่ถูกลบแล้ว');
+}
+
+export interface DailyReportHistoryDto {
+  id: string;
+  at: string;
+  userName: string;
+  action: string;
+  note: string | null;
+  reason: string | null;
+  changes: DailyReportChange[];
+}
+
+const HISTORY_ACTIONS: Record<string, string> = {
+  CREATE: 'สร้างรายงาน',
+  UPDATE: 'แก้ไขรายงาน',
+  SUBMIT: 'ส่งรายงาน',
+  'attachment.add': 'เพิ่มรูป',
+  'attachment.delete': 'ลบรูป',
+  'attachment.replace': 'เปลี่ยนรูป',
+  'attachment.caption': 'แก้คำบรรยายรูป',
+};
+
+/** ประวัติการแก้ไข: who changed the report, when, and what (newest first). Anyone who can open the report may read it. */
+export async function listDailyReportHistory(db: Db, actor: SessionUser, reportId: string): Promise<DailyReportHistoryDto[]> {
+  if (!uuid.safeParse(reportId).success) throw new DomainError('NOT_FOUND', 'ไม่พบรายงาน', 404);
+  const [r] = await db.select({ projectId: dailyReports.projectId }).from(dailyReports).where(eq(dailyReports.id, reportId)).limit(1);
+  if (!r) throw new DomainError('NOT_FOUND', 'ไม่พบรายงาน', 404);
+  assertCan(actor, 'project.view', { projectId: r.projectId });
+  const rows = await listActivity(db, 'DAILY_REPORT', reportId);
+  return rows.map((a) => {
+    const data = a.data as { changes?: DailyReportChange[]; reason?: string | null } | null;
+    return {
+      id: a.id,
+      at: a.createdAt.toISOString(),
+      userName: a.userName,
+      action: HISTORY_ACTIONS[a.action] ?? a.action,
+      // The project code + date written on create says nothing new in the history
+      note: a.action === 'CREATE' ? null : a.note,
+      reason: typeof data?.reason === 'string' && data.reason ? data.reason : null,
+      changes: Array.isArray(data?.changes) ? data.changes : [],
+    };
   });
 }
 
