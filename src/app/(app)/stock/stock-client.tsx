@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { ArrowLeft, FileText, FileUp, Package, Plus, Search, History } from 'lucide-react';
+import { FileText, FileUp, Package, Plus, Search, History } from 'lucide-react';
 import { GsapReveal } from '@/components/gsap-animator';
 import type { StockItemDto, StockMovementDto, StockPageData } from '@/server/services/stock';
 import { BulkDeleteBar, BulkDeleteProvider, SelectAllBox, SelectBox } from '@/components/bulk-delete';
@@ -32,6 +32,8 @@ const TYPE_BADGE: Record<string, string> = {
 /** A borrow is stored as a transfer; its document says it was a borrow */
 const shownType = (m: { type: string; docType: string | null }) => (m.docType === 'BORROW' ? 'BORROW' : m.type);
 const CENTRAL = 'CENTRAL';
+const NO_STOCK = 'NO_STOCK';
+const CENTRAL_LABEL = 'คลังกลาง';
 const locKey = (projectId: string | null) => projectId ?? CENTRAL;
 
 const baht = (n: number, digits = 2) => n.toLocaleString('th-TH', { minimumFractionDigits: digits, maximumFractionDigits: digits });
@@ -896,7 +898,8 @@ function AllStockTab({
   onImportPo?: () => void;
 }) {
   const [search, setSearch] = useState('');
-  const [drill, setDrill] = useState<string | null>(null);
+  // ตารางล่างแสดงของในคลังที่เลือก เริ่มที่คลังกลาง · NO_STOCK = วัสดุที่ไม่มีของในคลังไหนเลย (ไว้ลบทิ้ง)
+  const [selected, setSelected] = useState<string>(CENTRAL);
   const q = search.trim().toLowerCase();
 
   const lastReceive = new Map<string, { date: Date; by: string }>();
@@ -921,8 +924,13 @@ function AllStockTab({
     return { key: k, name: l.name, count, qty, value, last: lastReceive.get(k) };
   });
 
-  const drillLocation = drill ? data.locations.find((l) => locKey(l.projectId) === drill) : null;
   const items = data.items.filter((it) => !q || it.name.toLowerCase().includes(q) || it.sku.toLowerCase().includes(q) || it.category.toLowerCase().includes(q));
+  const selectedLocation = data.locations.find((l) => locKey(l.projectId) === selected) ?? null;
+  const noStock = items.filter((it) => it.totalQty <= 0);
+  const listRows =
+    selected === NO_STOCK
+      ? noStock.map((it) => ({ it, qty: 0 }))
+      : items.map((it) => ({ it, qty: it.balances.find((b) => locKey(b.projectId) === selected)?.quantity ?? 0 })).filter((r) => r.qty > 0);
 
   const page = (
     <GsapReveal className="space-y-3">
@@ -967,66 +975,67 @@ function AllStockTab({
         </div>
       </div>
 
-      {drillLocation ? (
+      <>
         <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
-          <div className="px-5 py-3 border-b border-slate-100 flex items-center gap-2">
-            <button type="button" onClick={() => setDrill(null)} className="p-1 rounded hover:bg-slate-100 text-slate-500" title="ย้อนกลับ">
-              <ArrowLeft className="w-4 h-4" />
-            </button>
-            <h2 className="text-sm font-bold text-slate-900">{drillLocation.name}</h2>
-          </div>
-          <ItemTable
-            items={items
-              .map((it) => ({ it, qty: it.balances.find((b) => locKey(b.projectId) === drill)?.quantity ?? 0 }))
-              .filter((r) => r.qty > 0)}
-            onEdit={onEditItem}
-            showPrices={data.permissions.showPrices}
-          />
-        </div>
-      ) : (
-        <>
-          <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[750px] text-xs">
-                <thead className="bg-slate-50 text-slate-500">
-                  <tr>
-                    <th className="px-4 py-2.5 text-left font-medium">คลัง</th>
-                    <th className="px-4 py-2.5 text-right font-medium">จำนวนรายการ</th>
-                    <th className="px-4 py-2.5 text-right font-medium">จำนวนรวม</th>
-                    {data.permissions.showPrices && <th className="px-4 py-2.5 text-right font-medium">มูลค่า</th>}
-                    <th className="px-4 py-2.5 text-left font-medium">วันที่รับเข้าล่าสุด</th>
-                    <th className="px-4 py-2.5 text-left font-medium">ผู้รับเข้าล่าสุด</th>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[750px] text-xs">
+              <thead className="bg-slate-50 text-slate-500">
+                <tr>
+                  <th className="px-4 py-2.5 text-left font-medium">คลัง</th>
+                  <th className="px-4 py-2.5 text-right font-medium">จำนวนรายการ</th>
+                  <th className="px-4 py-2.5 text-right font-medium">จำนวนรวม</th>
+                  {data.permissions.showPrices && <th className="px-4 py-2.5 text-right font-medium">มูลค่า</th>}
+                  <th className="px-4 py-2.5 text-left font-medium">วันที่รับเข้าล่าสุด</th>
+                  <th className="px-4 py-2.5 text-left font-medium">ผู้รับเข้าล่าสุด</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {locationRows.map((l) => (
+                  <tr
+                    key={l.key}
+                    onClick={() => setSelected(l.key)}
+                    aria-selected={selected === l.key}
+                    className={`cursor-pointer ${selected === l.key ? 'bg-emerald-50/70' : 'hover:bg-slate-50'}`}
+                  >
+                    <td className="px-4 py-3 font-semibold text-[#217346]">
+                      <span className="inline-flex items-center gap-2">
+                        <Package className="w-4 h-4 text-slate-400" />
+                        {l.name}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-right">{l.count} รายการ</td>
+                    <td className="px-4 py-3 text-right font-bold">{qtyText(l.qty)}</td>
+                    {data.permissions.showPrices && <td className="px-4 py-3 text-right font-bold text-emerald-700">฿{baht(l.value)}</td>}
+                    <td className="px-4 py-3 text-slate-500">{l.last ? dateText(l.last.date) : '-'}</td>
+                    <td className="px-4 py-3 text-slate-600">{l.last?.by ?? '-'}</td>
                   </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {locationRows.map((l) => (
-                    <tr key={l.key} onClick={() => setDrill(l.key)} className="hover:bg-slate-50 cursor-pointer">
-                      <td className="px-4 py-3 font-semibold text-[#217346]">
-                        <span className="inline-flex items-center gap-2">
-                          <Package className="w-4 h-4 text-slate-400" />
-                          {l.name}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-right">{l.count} รายการ</td>
-                      <td className="px-4 py-3 text-right font-bold">{qtyText(l.qty)}</td>
-                      {data.permissions.showPrices && <td className="px-4 py-3 text-right font-bold text-emerald-700">฿{baht(l.value)}</td>}
-                      <td className="px-4 py-3 text-slate-500">{l.last ? dateText(l.last.date) : '-'}</td>
-                      <td className="px-4 py-3 text-slate-600">{l.last?.by ?? '-'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
+          <div className="px-5 py-3 border-b border-slate-100 flex items-center justify-between gap-3">
+            <h2 className="text-sm font-bold text-slate-900">
+              {selected === NO_STOCK ? 'วัสดุที่ไม่มีของในคลังไหนเลย' : `รายการวัสดุ · ${selectedLocation?.name ?? CENTRAL_LABEL}`}
+              <span className="ml-2 text-[11px] font-normal text-slate-400">{listRows.length} รายการ</span>
+            </h2>
+            <div className="flex items-center gap-2">
+              {canDelete && selected === NO_STOCK && <BulkDeleteBar />}
+              {canDelete && noStock.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setSelected(selected === NO_STOCK ? CENTRAL : NO_STOCK)}
+                  className="px-2.5 py-1 rounded-lg border border-slate-200 text-[11px] text-slate-600 hover:bg-slate-50"
+                >
+                  {selected === NO_STOCK ? 'กลับไปคลังกลาง' : `วัสดุที่ไม่มีของ (${noStock.length})`}
+                </button>
+              )}
             </div>
           </div>
-          <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
-            <div className="px-5 py-3 border-b border-slate-100 flex items-center justify-between gap-3">
-              <h2 className="text-sm font-bold text-slate-900">รายการวัสดุทั้งหมด</h2>
-              {canDelete && <BulkDeleteBar />}
-            </div>
-            <ItemTable items={items.map((it) => ({ it, qty: it.totalQty }))} onEdit={onEditItem} selectable={canDelete} showPrices={data.permissions.showPrices} />
-          </div>
-        </>
-      )}
+          <ItemTable items={listRows} onEdit={onEditItem} selectable={canDelete && selected === NO_STOCK} showPrices={data.permissions.showPrices} />
+        </div>
+      </>
     </GsapReveal>
   );
 
