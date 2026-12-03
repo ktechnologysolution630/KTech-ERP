@@ -197,9 +197,7 @@ export function StockDocDialog({
   const [docDate, setDocDate] = useState(prefill?.date || options.today);
   const [docTime, setDocTime] = useState(() => new Date().toTimeString().slice(0, 5));
   const [source, setSource] = useState(() => toOption((prefill && matchLocation(movable, prefill.project)) ?? movable[0]?.projectId ?? null));
-  const prefillStore = prefill ? (movable.find((l) => toOption(l.projectId) === source)?.name ?? '') : '';
   const [target, setTarget] = useState('');
-  const [warehouseName, setWarehouseName] = useState(prefillStore);
   const [supplier, setSupplier] = useState(() => (prefill ? matchVendor(options.vendors, prefill.vendor) : ''));
   const [poNumber, setPoNumber] = useState(prefill?.poNumber ?? '');
   const [deliveryNoteNo, setDeliveryNoteNo] = useState('');
@@ -310,7 +308,7 @@ export function StockDocDialog({
       docTime,
       projectId: toProjectId(source),
       targetProjectId: kind === 'RECEIVE' ? undefined : target ? toProjectId(target) : undefined,
-      warehouseName,
+      warehouseName: '',
       vendorId: vendor?.id ?? null,
       supplierName: vendor ? vendor.name : supplier.trim(),
       poNumber,
@@ -431,14 +429,11 @@ export function StockDocDialog({
                       ))}
                     </datalist>
                   </Field>
-                  <Field label="คลังปลายทาง" required>
-                    <input value={warehouseName} onChange={(e) => setWarehouseName(e.target.value)} placeholder="กรอกคลังปลายทาง" required className={input} />
-                  </Field>
-                  <Field label="โครงการ / ไซต์งาน">
+                  <Field label="รับเข้าคลัง" required>
                     <select value={source} onChange={(e) => setSource(e.target.value)} className={input}>
                       {movable.map((l) => (
                         <option key={toOption(l.projectId)} value={toOption(l.projectId)}>
-                          {l.projectId ? l.name : 'ไม่ระบุ (คลังกลาง)'}
+                          {l.projectId ? l.name : 'คลังกลาง'}
                         </option>
                       ))}
                     </select>
@@ -833,7 +828,7 @@ function Shell({ kind, onClose, children }: { kind: StockDocKind; onClose: () =>
           <div>
             <h2 className="text-lg font-bold text-slate-900">{kind === 'RECEIVE' ? 'บันทึกรับเข้า' : 'รายการเคลื่อนไหว'}</h2>
             <p className="text-xs text-slate-500">
-              {kind === 'RECEIVE' ? 'บันทึกรับเข้าสินค้า ข้อมูลผู้ขาย ภาษี และคลังปลายทาง' : 'สร้างรายการจ่ายออก โอนย้าย หรือยืมจากฟอร์มนี้ได้โดยตรง'}
+              {kind === 'RECEIVE' ? 'บันทึกรับเข้าสินค้า ข้อมูลผู้ขาย ภาษี และคลังที่รับเข้า' : 'สร้างรายการจ่ายออก โอนย้าย หรือยืมจากฟอร์มนี้ได้โดยตรง'}
             </p>
           </div>
           <div className="flex items-center gap-3">
