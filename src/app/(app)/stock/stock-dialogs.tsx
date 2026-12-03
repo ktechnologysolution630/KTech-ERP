@@ -13,6 +13,8 @@ import { SearchSelect } from '@/components/search-select';
 export type MovementKind = 'RECEIVE' | 'ISSUE' | 'TRANSFER' | 'ADJUST';
 
 const KIND_LABEL: Record<MovementKind, string> = { RECEIVE: 'รับเข้า', ISSUE: 'จ่ายออก', TRANSFER: 'โอนย้าย', ADJUST: 'ปรับยอด' };
+type DialogKind = Exclude<MovementKind, 'RECEIVE'>;
+const DIALOG_KINDS: DialogKind[] = ['ISSUE', 'TRANSFER', 'ADJUST'];
 const inputClass = 'w-full rounded-lg border border-slate-300 p-2 text-xs focus:border-brand focus:outline-none disabled:bg-slate-50';
 /** <select> value for the central store, whose projectId is null */
 const CENTRAL = 'CENTRAL';
@@ -70,27 +72,31 @@ export function MovementDialog({
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
 
+  // รับเข้าทำผ่านฟอร์มรับเข้า (สร้างรายการ › รับเข้า) ไม่อยู่ในหน้าต่างนี้
+  const [kind, setKind] = useState<DialogKind>(initialKind === 'RECEIVE' ? 'ADJUST' : initialKind);
+  // ทุกแท็บ: เฉพาะคลังของโครงการที่ผู้ใช้สังกัด (คลังกลางสำหรับจัดซื้อ/ผู้บริหาร)
   const movable = data.locations.filter((l) =>
-    l.projectId === null ? data.permissions.moveCentral : data.permissions.movableProjectIds.includes(l.projectId),
+    l.projectId === null ? data.permissions.ownStoreCentral : data.permissions.ownStoreProjectIds.includes(l.projectId),
   );
-  const [kind, setKind] = useState<MovementKind>(initialKind);
   const [itemId, setItemId] = useState(initialItemId ?? '');
   const [location, setLocation] = useState(toOption(movable[0]?.projectId ?? null));
   const [target, setTarget] = useState('');
   const [qty, setQty] = useState('');
-  const [unitCost, setUnitCost] = useState('');
-  const [warehouseName, setWarehouseName] = useState('');
-  const [supplierRef, setSupplierRef] = useState('');
   const [locationUsed, setLocationUsed] = useState('');
   const [notes, setNotes] = useState('');
 
   const item = data.items.find((i) => i.id === itemId);
   const balanceHere = item?.balances.find((b) => toOption(b.projectId) === location)?.quantity ?? 0;
 
+  // จ่ายออก / โอนย้าย: เฉพาะวัสดุที่มีของในคลังที่เลือก · ปรับยอด: วัสดุที่มีอยู่ในคลังนั้น (รวมที่เหลือ 0)
+  const qtyAt = (it: StockPageData['items'][number]) => it.balances.find((b) => toOption(b.projectId) === location);
+  const pickable = data.items.filter((it) => (kind === 'ADJUST' ? !!qtyAt(it) : (qtyAt(it)?.quantity ?? 0) > 0));
+  const itemOptions = item && !pickable.some((it) => it.id === item.id) ? [...pickable, item] : pickable;
+
   if (movable.length === 0) {
     return (
       <DialogShell title="บันทึกรายการสต็อกสินค้า" onClose={onClose}>
-        <p className="p-6 text-xs text-slate-600">คุณไม่มีสิทธิ์บันทึกรายการสต็อก (ต้องเป็นฝ่ายจัดซื้อ ผู้บริหาร หรือทีมหน้างานของโครงการ)</p>
+        <p className="p-6 text-xs text-slate-600">ไม่มีคลังที่คุณสังกัด บันทึกจ่ายออก โอนย้าย หรือปรับยอดได้เฉพาะคลังของโครงการที่คุณเป็นสมาชิก (คลังกลางสำหรับฝ่ายจัดซื้อและผู้บริหาร)</p>
       </DialogShell>
     );
   }
@@ -112,10 +118,7 @@ export function MovementDialog({
               projectId: toProjectId(location),
               type: kind,
               quantity,
-              unitCost: kind === 'RECEIVE' && unitCost && Number(unitCost) > 0 ? Number(unitCost) : undefined,
               targetProjectId: kind === 'TRANSFER' ? (target ? toProjectId(target) : undefined) : undefined,
-              warehouseName: kind === 'RECEIVE' ? warehouseName || undefined : undefined,
-              referenceNumber: kind === 'RECEIVE' ? supplierRef || undefined : undefined,
               locationUsed: kind === 'ISSUE' ? locationUsed || undefined : undefined,
               notes: notes || undefined,
             });
@@ -141,7 +144,7 @@ export function MovementDialog({
             setError(null);
             setDone(null);
           }}
-          options={(Object.keys(KIND_LABEL) as MovementKind[]).map((k) => ({ value: k, label: KIND_LABEL[k] }))}
+          options={DIALOG_KINDS.map((k) => ({ value: k, label: KIND_LABEL[k] }))}
         />
       </div>
 
@@ -168,17 +171,13 @@ export function MovementDialog({
               <SearchSelect
                 required
                 value={itemId}
-                onChange={(e) => {
-                  setItemId(e.target.value);
-                  const it = data.items.find((x) => x.id === e.target.value);
-                  if (it) setUnitCost(String(it.unitCost));
-                }}
+                onChange={(e) => setItemId(e.target.value)}
                 className={inputClass}
               >
-                <option value="">-- กรุณาเลือกวัสดุ --</option>
-                {data.items.map((it) => (
+                <option value="">{pickable.length === 0 ? '-- ไม่มีวัสดุในคลังนี้ --' : '-- กรุณาเลือกวัสดุ --'}</option>
+                {itemOptions.map((it) => (
                   <option key={it.id} value={it.id}>
-                    [{it.sku}] {it.name} (รวม {it.totalQty} {it.unit})
+                    {`[${it.sku}] ${it.name} · คงเหลือ ${(qtyAt(it)?.quantity ?? 0).toLocaleString('th-TH')} ${it.unit}`}
                   </option>
                 ))}
               </SearchSelect>
@@ -186,8 +185,8 @@ export function MovementDialog({
 
             <div className="grid grid-cols-2 gap-3">
               <label className="block">
-                <Label required>{kind === 'TRANSFER' ? 'คลังต้นทาง' : kind === 'RECEIVE' ? 'รับเข้าคลัง' : 'คลัง'}</Label>
-                <select value={location} onChange={(e) => setLocation(e.target.value)} className={inputClass}>
+                <Label required>{kind === 'TRANSFER' ? 'คลังต้นทาง' : 'คลัง'}</Label>
+                <select required value={location} onChange={(e) => setLocation(e.target.value)} className={inputClass}>
                   {movable.map((l) => (
                     <option key={toOption(l.projectId)} value={toOption(l.projectId)}>
                       {l.name}
@@ -235,25 +234,6 @@ export function MovementDialog({
                 <Label required>จำนวน</Label>
                 <input type="number" step="any" min={0.001} required value={qty} onChange={(e) => setQty(e.target.value)} className={inputClass} />
               </label>
-            )}
-
-            {kind === 'RECEIVE' && (
-              <div className="grid grid-cols-2 gap-3">
-                {data.permissions.showPrices && (
-                  <label className="block">
-                    <Label>ราคาทุนต่อหน่วย (บาท)</Label>
-                    <input type="number" step="0.01" min={0} value={unitCost} onChange={(e) => setUnitCost(e.target.value)} className={inputClass} />
-                  </label>
-                )}
-                <label className="block">
-                  <Label>ชื่อคลัง / ตำแหน่งจัดเก็บ</Label>
-                  <input value={warehouseName} onChange={(e) => setWarehouseName(e.target.value)} placeholder="เช่น ห้องเก็บของชั้น 1" className={inputClass} />
-                </label>
-                <label className="block col-span-2">
-                  <Label>ผู้ขาย / เลขที่เอกสารอ้างอิง</Label>
-                  <input value={supplierRef} onChange={(e) => setSupplierRef(e.target.value)} placeholder="เช่น ใบส่งของ 12345" className={inputClass} />
-                </label>
-              </div>
             )}
 
             {kind === 'ISSUE' && (

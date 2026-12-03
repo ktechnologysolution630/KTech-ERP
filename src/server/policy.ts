@@ -47,6 +47,7 @@ export type Action =
   | 'prv.approve'
   | 'stock.items'
   | 'stock.move'
+  | 'stock.ownStore'
   | 'stock.approveAdjust'
   /** Prices, costs and values in the stock menus: hidden from site staff, PM and office roles see them */
   | 'stock.prices'
@@ -180,6 +181,11 @@ export function can(u: SessionUser, action: Action, ctx: PolicyContext = {}): bo
       // site staff record receipts/issues/transfers only for projects they belong to
       if (hasRole(u, ['PURCHASING', 'PURCHASING_HEAD', 'OWNER', 'ADMIN'])) return true;
       return hasRole(u, SITE_ROLES) && isProjectMember(u, ctx.projectId);
+    }
+    case 'stock.ownStore': {
+      // จ่ายออก/โอนย้าย/ปรับยอด จากหน้าต่างบันทึกรายการสต็อก: เฉพาะคลังของโครงการที่ตัวเองสังกัด · คลังกลางเฉพาะจัดซื้อและผู้บริหาร
+      if (!can(u, 'stock.move', ctx)) return false;
+      return ctx.projectId ? isProjectMember(u, ctx.projectId) : true;
     }
     case 'stock.prices': {
       return u.roles.some((r) => !STOCK_PRICE_HIDDEN_ROLES.includes(r));

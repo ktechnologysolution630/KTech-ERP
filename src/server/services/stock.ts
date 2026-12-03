@@ -551,7 +551,8 @@ export type StockAdjustInput = z.input<typeof adjustSchema>;
 /** The system quantity is read here, not trusted from the client. */
 export async function requestStockAdjust(db: Db, actor: SessionUser, input: StockAdjustInput) {
   const data = parse(adjustSchema, input);
-  assertCan(actor, 'stock.move', { projectId: data.projectId });
+  if (!can(actor, 'stock.ownStore', { projectId: data.projectId }))
+    throw new DomainError('FORBIDDEN', 'ปรับยอดได้เฉพาะคลังของโครงการที่คุณสังกัดเท่านั้น', 403);
   return db.transaction(async (tx) => {
     await assertProjectExists(tx, data.projectId);
     const [item] = await tx.select().from(stockItems).where(eq(stockItems.id, data.stockItemId)).limit(1);
@@ -754,6 +755,9 @@ export interface StockPageData {
     approveAdjust: boolean;
     movableProjectIds: string[];
     moveCentral: boolean;
+    /** Stores the stock dialog (issue/transfer/adjust) offers: own projects only, central for purchasing/management */
+    ownStoreProjectIds: string[];
+    ownStoreCentral: boolean;
     /** false for site staff: every price, cost and value on the page is sent as 0 and not shown */
     showPrices: boolean;
   };
@@ -967,6 +971,8 @@ export async function getStockPageData(db: Db, actor: SessionUser, opts: { movem
       approveAdjust: can(actor, 'stock.approveAdjust'),
       movableProjectIds: projectRows.filter((p) => can(actor, 'stock.move', { projectId: p.id })).map((p) => p.id),
       moveCentral: can(actor, 'stock.move', { projectId: null }),
+      ownStoreProjectIds: projectRows.filter((p) => can(actor, 'stock.ownStore', { projectId: p.id })).map((p) => p.id),
+      ownStoreCentral: can(actor, 'stock.ownStore', { projectId: null }),
       showPrices,
     },
     poLineOptions: await listPoLinesForStock(db, actor),
