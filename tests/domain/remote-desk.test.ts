@@ -4,9 +4,11 @@ import {
   formatRemoteId,
   isMixedContent,
   normalizeRemoteId,
+  parseRemoteFrame,
   relayWsUrl,
   remoteFailMessage,
   toNormalized,
+  wheelPixels,
 } from '@/domain/remote-desk';
 
 describe('remote desk helpers', () => {
@@ -48,5 +50,42 @@ describe('remote desk helpers', () => {
   it('explains relay failures in Thai', () => {
     expect(remoteFailMessage('bad_password')).toBe('รหัสผ่านไม่ถูกต้อง');
     expect(remoteFailMessage('weird')).toContain('weird');
+  });
+
+  it('reads whole frames and changed-part patches from the host', () => {
+    const full = new Uint8Array([0x46, 0xff, 0xd8, 0xff]);
+    const f = parseRemoteFrame(full.buffer);
+    expect(f?.kind).toBe('full');
+    expect(f?.kind === 'full' && Array.from(f.jpeg)).toEqual([0xff, 0xd8, 0xff]);
+
+    // "P", 2 patches: (16, 32) 2 bytes, (1000, 900) 1 byte
+    const buf = new ArrayBuffer(3 + 8 + 2 + 8 + 1);
+    const v = new DataView(buf);
+    v.setUint8(0, 0x50);
+    v.setUint16(1, 2, true);
+    v.setUint16(3, 16, true);
+    v.setUint16(5, 32, true);
+    v.setUint32(7, 2, true);
+    v.setUint8(11, 0xaa);
+    v.setUint8(12, 0xbb);
+    v.setUint16(13, 1000, true);
+    v.setUint16(15, 900, true);
+    v.setUint32(17, 1, true);
+    v.setUint8(21, 0xcc);
+    const p = parseRemoteFrame(buf);
+    expect(p?.kind).toBe('patch');
+    if (p?.kind !== 'patch') return;
+    expect(p.patches.map((x) => [x.x, x.y, Array.from(x.jpeg)])).toEqual([
+      [16, 32, [0xaa, 0xbb]],
+      [1000, 900, [0xcc]],
+    ]);
+    expect(parseRemoteFrame(buf.slice(0, 15))).toBeNull(); // cut off
+    expect(parseRemoteFrame(new Uint8Array([0x58]).buffer)).toBeNull();
+  });
+
+  it('turns wheel lines and pages into pixels', () => {
+    expect(wheelPixels(100, 0)).toBe(100);
+    expect(wheelPixels(3, 1)).toBe(120);
+    expect(wheelPixels(1, 2)).toBe(800);
   });
 });

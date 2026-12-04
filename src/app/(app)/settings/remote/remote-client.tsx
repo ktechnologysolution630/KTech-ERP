@@ -8,9 +8,11 @@ import {
   formatRemoteId,
   isMixedContent,
   normalizeRemoteId,
+  parseRemoteFrame,
   relayWsUrl,
   remoteFailMessage,
   toNormalized,
+  wheelPixels,
   type RemoteInputEvent,
   type RemoteServerMessage,
 } from '@/domain/remote-desk';
@@ -31,6 +33,10 @@ export function RemoteClient({ relayOverride, viewerName }: { relayOverride: str
   const viewOnlyRef = useRef(false);
   const pendingMove = useRef<RemoteInputEvent | null>(null);
   const endedByUser = useRef(false);
+  const drawChain = useRef<Promise<void>>(Promise.resolve());
+  const cursorRef = useRef<HTMLDivElement | null>(null);
+  const lastPos = useRef({ x: 0, y: 0 });
+  const buttonsDown = useRef(new Set<number>());
 
   useEffect(() => () => wsRef.current?.close(), []);
 
@@ -39,20 +45,49 @@ export function RemoteClient({ relayOverride, viewerName }: { relayOverride: str
     if (ws && ws.readyState === WebSocket.OPEN && !viewOnlyRef.current) ws.send(JSON.stringify(ev));
   }, []);
 
-  const drawFrame = useCallback(async (data: Blob) => {
+  // Frames are drawn strictly in order (a patch only makes sense on top of the frame before it),
+  // then acknowledged so the host sends the next one: frames never pile up on a slow line.
+  const drawFrame = useCallback(async (data: ArrayBuffer, ws: WebSocket) => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    const frame = parseRemoteFrame(data);
     try {
-      const bmp = await createImageBitmap(data.slice(1, data.size, 'image/jpeg')); // strip the 'F' prefix
-      if (canvas.width !== bmp.width || canvas.height !== bmp.height) {
-        canvas.width = bmp.width;
-        canvas.height = bmp.height;
+      if (canvas && frame) {
+        const decode = (jpeg: Uint8Array) =>
+          createImageBitmap(new Blob([jpeg as Uint8Array<ArrayBuffer>], { type: 'image/jpeg' }));
+        if (frame.kind === 'full') {
+          const bmp = await decode(frame.jpeg);
+          if (canvas.width !== bmp.width || canvas.height !== bmp.height) {
+            canvas.width = bmp.width;
+            canvas.height = bmp.height;
+          }
+          canvas.getContext('2d')?.drawImage(bmp, 0, 0);
+          bmp.close();
+        } else {
+          const bmps = await Promise.all(frame.patches.map((p) => decode(p.jpeg)));
+          const ctx = canvas.getContext('2d');
+          bmps.forEach((bmp, i) => {
+            ctx?.drawImage(bmp, frame.patches[i].x, frame.patches[i].y);
+            bmp.close();
+          });
+        }
       }
-      canvas.getContext('2d')?.drawImage(bmp, 0, 0);
-      bmp.close();
     } catch {
-      /* a broken frame: wait for the next one */
+      /* a broken frame: ask for a whole one */
+      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ t: 'refresh' }));
     }
+    if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ t: 'ack' }));
+  }, []);
+
+  const moveCursor = useCallback((x?: number, y?: number, hidden?: boolean) => {
+    const el = cursorRef.current;
+    if (!el) return;
+    if (hidden || x === undefined || y === undefined) {
+      el.style.display = 'none';
+      return;
+    }
+    el.style.display = 'block';
+    el.style.left = `${x * 100}%`;
+    el.style.top = `${y * 100}%`;
   }, []);
 
   function connect(e: React.FormEvent) {
@@ -77,7 +112,8 @@ export function RemoteClient({ relayOverride, viewerName }: { relayOverride: str
       setPhase('idle');
       return setStatus({ text: 'เชื่อมต่อเซิร์ฟเวอร์รีโมตไม่ได้', error: true });
     }
-    ws.binaryType = 'blob';
+    ws.binaryType = 'arraybuffer';
+    drawChain.current = Promise.resolve();
     wsRef.current = ws;
     let opened = false;
     let failed = false;
@@ -88,7 +124,8 @@ export function RemoteClient({ relayOverride, viewerName }: { relayOverride: str
     };
     ws.onmessage = (m) => {
       if (typeof m.data !== 'string') {
-        void drawFrame(m.data as Blob);
+        const data = m.data as ArrayBuffer;
+        drawChain.current = drawChain.current.then(() => drawFrame(data, ws));
         return;
       }
       const msg = JSON.parse(m.data) as RemoteServerMessage;
@@ -110,6 +147,9 @@ export function RemoteClient({ relayOverride, viewerName }: { relayOverride: str
         case 'screen_info':
           viewOnlyRef.current = !!msg.view_only;
           setScreenInfo({ w: msg.w, h: msg.h, viewOnly: !!msg.view_only });
+          break;
+        case 'cursor':
+          moveCursor(msg.x, msg.y, msg.hidden);
           break;
         case 'peer_left':
           failed = true;
@@ -136,6 +176,7 @@ export function RemoteClient({ relayOverride, viewerName }: { relayOverride: str
 
   function hangUp() {
     endedByUser.current = true;
+    send({ t: 'release_all' });
     wsRef.current?.close();
   }
 
@@ -152,6 +193,7 @@ export function RemoteClient({ relayOverride, viewerName }: { relayOverride: str
     toNormalized(e.clientX, e.clientY, canvasRef.current!.getBoundingClientRect());
 
   function onMouseMove(e: React.MouseEvent) {
+    lastPos.current = pos(e);
     if (!pendingMove.current) {
       requestAnimationFrame(() => {
         if (pendingMove.current) send(pendingMove.current);
@@ -167,11 +209,27 @@ export function RemoteClient({ relayOverride, viewerName }: { relayOverride: str
     if (!canvas || phase !== 'live') return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      send({ t: 'wh', dy: e.deltaY });
+      send({ t: 'wh', dy: wheelPixels(e.deltaY, e.deltaMode), dx: wheelPixels(e.deltaX, e.deltaMode) });
+    };
+    // A drag that ends outside the picture still lets go of the button on the remote computer.
+    const onWindowMouseUp = (e: MouseEvent) => {
+      if (e.target === canvas || !buttonsDown.current.has(e.button)) return;
+      buttonsDown.current.delete(e.button);
+      send({ t: 'mu', b: e.button, ...lastPos.current });
     };
     canvas.addEventListener('wheel', onWheel, { passive: false });
-    return () => canvas.removeEventListener('wheel', onWheel);
+    window.addEventListener('mouseup', onWindowMouseUp);
+    return () => {
+      canvas.removeEventListener('wheel', onWheel);
+      window.removeEventListener('mouseup', onWindowMouseUp);
+    };
   }, [phase, send]);
+
+  function onKey(e: React.KeyboardEvent, t: 'kd' | 'ku') {
+    if (e.nativeEvent.isComposing) return;
+    send({ t, k: e.key, c: e.code });
+    e.preventDefault();
+  }
 
   const live = phase === 'live';
   const busy = phase === 'connecting' || phase === 'waiting';
@@ -255,7 +313,7 @@ export function RemoteClient({ relayOverride, viewerName }: { relayOverride: str
             </a>
             <ol className="list-decimal space-y-1.5 pl-5 text-xs leading-relaxed">
               <li>ส่งไฟล์นี้ให้เครื่องที่ต้องการให้ช่วย ดับเบิลคลิกเปิดได้เลย ไม่ต้องติดตั้ง</li>
-              <li>หน้าต่างโปรแกรมจะแสดง ID 9 หลัก และรหัสผ่าน</li>
+              <li>หน้าต่างโปรแกรมจะแสดง ID 9 หลัก และรหัสผ่าน กดปุ่ม &quot;คัดลอก&quot; ข้างแต่ละช่องแล้ววางส่งในแชตได้</li>
               <li>ให้ปลายทางบอก ID + รหัสผ่าน แล้วกรอกในฟอร์มด้านซ้าย จากนั้นปลายทางกด &quot;อนุญาต&quot;</li>
             </ol>
             <div className="flex gap-2 rounded-lg bg-amber-50 p-3 text-[11px] leading-relaxed text-amber-800">
@@ -285,33 +343,43 @@ export function RemoteClient({ relayOverride, viewerName }: { relayOverride: str
           </button>
         </div>
         <div className="flex flex-1 items-center justify-center" style={{ minHeight: 'calc(100dvh - 220px)' }}>
-          <canvas
-            ref={canvasRef}
-            tabIndex={0}
-            width={1280}
-            height={720}
-            aria-label="หน้าจอเครื่องปลายทาง"
-            className="max-h-[calc(100dvh-220px)] max-w-full outline-none"
-            onMouseMove={onMouseMove}
-            onMouseDown={(e) => {
-              canvasRef.current?.focus();
-              send({ t: 'md', b: e.button, ...pos(e) });
-              e.preventDefault();
-            }}
-            onMouseUp={(e) => {
-              send({ t: 'mu', b: e.button, ...pos(e) });
-              e.preventDefault();
-            }}
-            onContextMenu={(e) => e.preventDefault()}
-            onKeyDown={(e) => {
-              send({ t: 'kd', k: e.key });
-              e.preventDefault();
-            }}
-            onKeyUp={(e) => {
-              send({ t: 'ku', k: e.key });
-              e.preventDefault();
-            }}
-          />
+          <div className="relative max-w-full">
+            <canvas
+              ref={canvasRef}
+              tabIndex={0}
+              width={1280}
+              height={720}
+              aria-label="หน้าจอเครื่องปลายทาง"
+              className="block max-h-[calc(100dvh-220px)] max-w-full cursor-default outline-none"
+              onMouseMove={onMouseMove}
+              onMouseDown={(e) => {
+                canvasRef.current?.focus();
+                buttonsDown.current.add(e.button);
+                pendingMove.current = null; // the press carries its own position
+                send({ t: 'md', b: e.button, ...pos(e) });
+                e.preventDefault();
+              }}
+              onMouseUp={(e) => {
+                buttonsDown.current.delete(e.button);
+                pendingMove.current = null;
+                send({ t: 'mu', b: e.button, ...pos(e) });
+                e.preventDefault();
+              }}
+              onContextMenu={(e) => e.preventDefault()}
+              onKeyDown={(e) => onKey(e, 'kd')}
+              onKeyUp={(e) => onKey(e, 'ku')}
+              onBlur={() => {
+                buttonsDown.current.clear();
+                send({ t: 'release_all' });
+              }}
+            />
+            {/* The remote computer's mouse pointer (the screen capture itself has none) */}
+            <div ref={cursorRef} aria-hidden className="pointer-events-none absolute hidden" style={{ left: 0, top: 0 }}>
+              <svg width="18" height="24" viewBox="0 0 18 24" className="drop-shadow">
+                <path d="M1 1 L1 19 L5.5 14.8 L8.6 22 L11.6 20.7 L8.6 13.6 L14.6 13.6 Z" fill="#fff" stroke="#000" strokeWidth="1.4" strokeLinejoin="round" />
+              </svg>
+            </div>
+          </div>
         </div>
       </div>
     </div>

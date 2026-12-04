@@ -94,12 +94,55 @@ export type RemoteServerMessage =
   | { type: 'auth_ok' }
   | { type: 'auth_fail'; reason?: string }
   | { type: 'screen_info'; w: number; h: number; view_only?: boolean }
-  | { type: 'peer_left'; reason?: string };
+  | { type: 'peer_left'; reason?: string }
+  | { type: 'cursor'; x?: number; y?: number; hidden?: boolean };
 
-/** Input events the viewer sends to the host (coordinates normalised 0..1). */
+/**
+ * Input events the viewer sends to the host (coordinates normalised 0..1).
+ * k = KeyboardEvent.key (what was typed), c = KeyboardEvent.code (which physical key, used for
+ * shortcuts like Ctrl+C whatever the keyboard language). ack = "drew that frame, send the next".
+ */
 export type RemoteInputEvent =
   | { t: 'mm'; x: number; y: number }
   | { t: 'md' | 'mu'; b: number; x: number; y: number }
-  | { t: 'wh'; dy: number }
-  | { t: 'kd' | 'ku'; k: string }
-  | { t: 'refresh' };
+  | { t: 'wh'; dy: number; dx?: number }
+  | { t: 'kd' | 'ku'; k: string; c: string }
+  | { t: 'release_all' }
+  | { t: 'refresh' }
+  | { t: 'ack' };
+
+export type RemoteFrame =
+  | { kind: 'full'; jpeg: Uint8Array }
+  | { kind: 'patch'; patches: { x: number; y: number; jpeg: Uint8Array }[] };
+
+/**
+ * Binary screen messages from KTec-Remote: "F" + jpeg = the whole screen; "P" + count (u16 LE)
+ * then per patch x, y (u16 LE) + length (u32 LE) + jpeg = only the parts that changed.
+ * Returns null for anything else or a cut-off message.
+ */
+export function parseRemoteFrame(buf: ArrayBuffer): RemoteFrame | null {
+  const bytes = new Uint8Array(buf);
+  if (bytes.length < 1) return null;
+  if (bytes[0] === 0x46) return { kind: 'full', jpeg: bytes.subarray(1) };
+  if (bytes[0] !== 0x50 || bytes.length < 3) return null;
+  const view = new DataView(buf);
+  const count = view.getUint16(1, true);
+  const patches: { x: number; y: number; jpeg: Uint8Array }[] = [];
+  let off = 3;
+  for (let i = 0; i < count; i++) {
+    if (off + 8 > bytes.length) return null;
+    const x = view.getUint16(off, true);
+    const y = view.getUint16(off + 2, true);
+    const len = view.getUint32(off + 4, true);
+    off += 8;
+    if (off + len > bytes.length) return null;
+    patches.push({ x, y, jpeg: bytes.subarray(off, off + len) });
+    off += len;
+  }
+  return { kind: 'patch', patches };
+}
+
+/** Browser wheel delta in pixels (deltaMode 1 = lines, 2 = pages). */
+export function wheelPixels(delta: number, deltaMode: number): number {
+  return deltaMode === 1 ? delta * 40 : deltaMode === 2 ? delta * 800 : delta;
+}
