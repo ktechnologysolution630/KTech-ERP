@@ -4,7 +4,7 @@
 - shows a 9-digit ID and a password in a small window
 - checks the viewer's password itself, then ASKS THE LOCAL USER before allowing access
 - streams the screen as JPEG: a full frame first, then only the parts that changed ("patches"),
-  never more than 2 frames ahead of the viewer (it acks each one) so the picture stays live
+  never more than 3 frames ahead of the viewer (it acks each one) so the picture stays live
 - sends the mouse pointer position separately, so the viewer sees it move smoothly
 - applies mouse / keyboard events (Windows: SendInput, so Thai text and shortcuts work)
 
@@ -554,7 +554,7 @@ class Screen:
             # Patches leave faint JPEG edges behind; once the screen is still, send one sharp frame.
             if self.patched_at and time.monotonic() - self.patched_at > 0.8:
                 self.patched_at = 0.0
-                return b"F" + self._jpeg(img, min(90, self.quality + 20))
+                return b"F" + self._jpeg(img, min(85, self.quality + 10))
             return None
         self.patched_at = time.monotonic()
         area = sum((x1 - x0) * (y1 - y0) for x0, y0, x1, y1 in boxes)
@@ -580,6 +580,7 @@ class Agent:
         self.screen = Screen(args.max_width, args.quality, args.monitor)
         self.injector = None
         self.inflight = 0  # frames sent that the viewer has not drawn yet
+        self.helper_moved_at = 0.0  # the viewer draws its own arrow while the helper moves the mouse
         self.loop: asyncio.AbstractEventLoop | None = None
         self.ws = None
 
@@ -641,6 +642,8 @@ class Agent:
                 elif e["t"] == "refresh":
                     self.screen.reset()
                 elif not self.a.view_only:
+                    if e["t"] in ("mm", "md", "mu"):
+                        self.helper_moved_at = time.monotonic()
                     try:
                         if self.injector is None:
                             self.injector = make_injector(self.screen.mon)
@@ -675,7 +678,7 @@ class Agent:
             self.cursor_task = asyncio.create_task(self.cursor(ws))
 
     async def stream(self, ws) -> None:
-        """Send a frame only when the viewer has drawn the one before last, so frames never pile
+        """Keep at most 3 frames on the way to the viewer (it acks each one drawn), so frames never pile
         up on a slow line (that pile-up is what makes remote control feel laggy)."""
         interval = 1.0 / self.a.fps
         self.inflight = 0
@@ -683,7 +686,7 @@ class Agent:
             while self.session:
                 t0 = time.monotonic()
                 waited = 0.0
-                while self.inflight >= 2 and waited < 1.0:
+                while self.inflight >= 3 and waited < 1.0:
                     await asyncio.sleep(0.005)
                     waited += 0.005
                 if waited >= 1.0:  # viewer that never acks (old page): carry on slowly
@@ -704,6 +707,10 @@ class Agent:
             while self.session:
                 p = cursor_pos()
                 mon = self.screen.mon
+                # The helper is moving the mouse: their page already shows the arrow, so keep the
+                # line free for the picture.
+                if time.monotonic() - self.helper_moved_at < 0.5:
+                    p = None
                 if p is not None:
                     x = (p[0] - mon["left"]) / max(1, mon["width"] - 1)
                     y = (p[1] - mon["top"]) / max(1, mon["height"] - 1)
