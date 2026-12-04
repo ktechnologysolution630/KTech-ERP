@@ -36,6 +36,9 @@ export function RemoteClient({ relayOverride, viewerName }: { relayOverride: str
   const drawChain = useRef<Promise<void>>(Promise.resolve());
   const cursorRef = useRef<HTMLDivElement | null>(null);
   const lastPos = useRef({ x: 0, y: 0 });
+  // While the helper moves the mouse, the arrow follows their hand right away instead of waiting
+  // for the remote computer to report back (that round trip is what made it feel slow and jumpy).
+  const localPointerUntil = useRef(0);
   const buttonsDown = useRef(new Set<number>());
 
   useEffect(() => () => wsRef.current?.close(), []);
@@ -149,7 +152,7 @@ export function RemoteClient({ relayOverride, viewerName }: { relayOverride: str
           setScreenInfo({ w: msg.w, h: msg.h, viewOnly: !!msg.view_only });
           break;
         case 'cursor':
-          moveCursor(msg.x, msg.y, msg.hidden);
+          if (Date.now() >= localPointerUntil.current) moveCursor(msg.x, msg.y, msg.hidden);
           break;
         case 'peer_left':
           failed = true;
@@ -194,6 +197,10 @@ export function RemoteClient({ relayOverride, viewerName }: { relayOverride: str
 
   function onMouseMove(e: React.MouseEvent) {
     lastPos.current = pos(e);
+    if (!viewOnlyRef.current) {
+      localPointerUntil.current = Date.now() + 700;
+      moveCursor(lastPos.current.x, lastPos.current.y);
+    }
     if (!pendingMove.current) {
       requestAnimationFrame(() => {
         if (pendingMove.current) send(pendingMove.current);
@@ -350,8 +357,9 @@ export function RemoteClient({ relayOverride, viewerName }: { relayOverride: str
               width={1280}
               height={720}
               aria-label="หน้าจอเครื่องปลายทาง"
-              className="block max-h-[calc(100dvh-220px)] max-w-full cursor-default outline-none"
+              className={`block max-h-[calc(100dvh-220px)] max-w-full outline-none ${screenInfo?.viewOnly ? 'cursor-default' : 'cursor-none'}`}
               onMouseMove={onMouseMove}
+              onMouseLeave={() => (localPointerUntil.current = 0)}
               onMouseDown={(e) => {
                 canvasRef.current?.focus();
                 buttonsDown.current.add(e.button);
