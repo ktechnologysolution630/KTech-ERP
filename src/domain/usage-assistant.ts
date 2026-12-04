@@ -134,7 +134,7 @@ export function parseGuide(html: string): GuideTopic[] {
 
 /** Words people type that the manual writes another way */
 const SYNONYMS: [RegExp, string][] = [
-  [/รีโมท|remote|anydesk|teamviewer|ควบคุมเครื่อง|ช่วยเครื่อง/i, 'รีโมตช่วยเหลือ'],
+  [/รีโมท|remote|anydesk|teamviewer|ควบคุมเครื่อง|ช่วยเครื่อง|คัดลอก ?(id|รหัส)/i, 'รีโมตช่วยเหลือ'],
   [/\bpo\b/i, 'ใบสั่งซื้อ'],
   [/\bpr\b/i, 'ใบขอซื้อ'],
   [/\bprv\b/i, 'ใบขอเบิกเงิน ใบสั่งจ่ายเงิน'],
