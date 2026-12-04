@@ -1,0 +1,93 @@
+# KTech ERP on a NAS (QNAP Container Station) or a VPS. Step-by-step guide: deploy/nas/README.md
+#
+# Before starting, change every value marked  # <-- เปลี่ยน
+# KTECH_DIR is where the database and backups live:
+#   QNAP: /share/Container/ktech   (the default below)
+#   VPS:  set KTECH_DIR=/opt/ktech in a .env file next to this file
+#
+# Memory caps fit a 2 GB NAS (QNAP TS-332X): app 900 MB, database 400 MB, tunnel 128 MB, backup 128 MB.
+version: "2.4"
+
+services:
+  db:
+    image: ghcr.io/ktechnologysolution630/ktech-erp-db:latest
+    container_name: ktech-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ktech
+      POSTGRES_USER: ktech
+      POSTGRES_PASSWORD: change-this-db-password          # <-- เปลี่ยน (ต้องตรงกับใน DATABASE_URL และ backup)
+      TZ: Asia/Bangkok
+    command:
+      - postgres
+      - -c
+      - shared_buffers=64MB
+      - -c
+      - effective_cache_size=192MB
+      - -c
+      - work_mem=4MB
+      - -c
+      - maintenance_work_mem=32MB
+      - -c
+      - max_connections=40
+    volumes:
+      - ${KTECH_DIR:-/share/Container/ktech}/postgres:/var/lib/postgresql
+      - ${KTECH_DIR:-/share/Container/ktech}/backups:/backups
+    mem_limit: 400m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ktech -d ktech"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  app:
+    image: ghcr.io/ktechnologysolution630/ktech-erp:latest
+    container_name: ktech-app
+    restart: unless-stopped
+    depends_on:
+      - db
+    ports:
+      - "3000:3000"   # เปิดในออฟฟิศที่ http://<IP ของ NAS>:3000
+    environment:
+      DATABASE_URL: postgres://ktech:change-this-db-password@db:5432/ktech   # <-- เปลี่ยนรหัสให้ตรงกับข้างบน
+      AUTH_SECRET: change-this-to-a-random-secret-of-at-least-32-chars        # <-- เปลี่ยน (ใช้ค่าเดิมจาก Render ได้)
+      VAULT_SECRET: ""                 # <-- ถ้าบน Render ตั้งไว้ ต้องใส่ค่าเดิม ไม่งั้นคลังรหัสผ่านอ่านไม่ได้
+      ANTHROPIC_API_KEY: ""            # ใส่ถ้าใช้ AI ถอดแบบ (ค่าเดิมจาก Render)
+      BLOB_READ_WRITE_TOKEN: ""        # ปล่อยว่าง = เก็บไฟล์แนบในฐานข้อมูล (ถ้าบน Render ตั้งไว้ ใส่ค่าเดิม)
+      SEED_ADMIN_EMAIL: admin@ktec.local
+      SEED_ADMIN_PASSWORD: change-this-admin-password   # ใช้เฉพาะตอนฐานข้อมูลว่าง (ติดตั้งใหม่)
+      NODE_OPTIONS: --max-old-space-size=512
+      TZ: Asia/Bangkok
+    mem_limit: 900m
+
+  backup:
+    image: ghcr.io/ktechnologysolution630/ktech-erp-db:latest
+    container_name: ktech-backup
+    restart: unless-stopped
+    depends_on:
+      - db
+    entrypoint: ["ktech-backup-loop"]
+    environment:
+      PGHOST: db
+      POSTGRES_DB: ktech
+      POSTGRES_USER: ktech
+      PGPASSWORD: change-this-db-password   # <-- เปลี่ยนให้ตรงกับข้างบน
+      BACKUP_HOUR: "2"                      # สำรองทุกวันตอนตี 2
+      BACKUP_KEEP_DAYS: "14"                # เก็บย้อนหลัง 14 วัน
+      TZ: Asia/Bangkok
+    volumes:
+      - ${KTECH_DIR:-/share/Container/ktech}/backups:/backups
+    mem_limit: 128m
+
+  # Access from outside the office through Cloudflare Tunnel (no port forwarding, works with websockets).
+  # Paste the tunnel token from Cloudflare Zero Trust. Leave this service out if you only use it in the office.
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    container_name: ktech-tunnel
+    restart: unless-stopped
+    depends_on:
+      - app
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: paste-cloudflare-tunnel-token-here   # <-- เปลี่ยน
+    mem_limit: 128m
