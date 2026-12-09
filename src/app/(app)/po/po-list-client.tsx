@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { Search, Folder, ChevronDown, ChevronRight, FileText } from 'lucide-react';
+import { Search, Folder, ChevronDown, ChevronRight, FileText, Plus } from 'lucide-react';
 import { DocStatusBadge } from '@/components/doc-status-badge';
 import type { PoStatus } from '@/db/schema';
 import { BulkDeleteBar, BulkDeleteProvider, SelectAllBox, SelectBox } from '@/components/bulk-delete';
@@ -21,6 +21,18 @@ interface PoItem {
   createdAt: Date;
 }
 
+export interface PrAwaitingPo {
+  id: string;
+  number: string;
+  projectId: string;
+  projectCode: string;
+  projectName: string;
+  requesterName: string;
+  typeLabel: string;
+  linesLeft: number;
+  date: string;
+}
+
 interface ProjectStat {
   projectId: string;
   projectCode: string;
@@ -35,10 +47,13 @@ interface ProjectStat {
 export function PoListClient({
   projectStats,
   allPos,
+  prsAwaitingPo = [],
   canDelete = false,
 }: {
   projectStats: ProjectStat[];
   allPos: PoItem[];
+  /** Approved PRs with lines not yet on a PO (purchasing only) */
+  prsAwaitingPo?: PrAwaitingPo[];
   /** Admin only: a PO nothing depends on can be removed for good */
   canDelete?: boolean;
 }) {
@@ -63,6 +78,16 @@ export function PoListClient({
       p.number.toLowerCase().includes(q) ||
       p.projectName.toLowerCase().includes(q) ||
       p.vendorName.toLowerCase().includes(q)
+    );
+  });
+
+  const filteredAwaiting = prsAwaitingPo.filter((pr) => {
+    if (!searchTerm) return true;
+    const q = searchTerm.toLowerCase();
+    return (
+      pr.number.toLowerCase().includes(q) ||
+      pr.projectName.toLowerCase().includes(q) ||
+      pr.projectCode.toLowerCase().includes(q)
     );
   });
 
@@ -103,6 +128,63 @@ export function PoListClient({
 
         </div>
       </div>
+
+      {prsAwaitingPo.length > 0 && (
+        <div className="bg-white rounded-xl border border-amber-200 overflow-hidden shadow-xs">
+          <div className="px-4 py-3 bg-amber-50 border-b border-amber-200 text-xs font-semibold text-amber-800">
+            ใบขอซื้ออนุมัติแล้ว รอเปิด PO ({prsAwaitingPo.length})
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[700px] text-xs">
+              <thead className="bg-slate-50 text-xs text-slate-500">
+                <tr>
+                  <th className="px-4 py-2 text-left font-medium">เลขที่ PR</th>
+                  <th className="px-4 py-2 text-left font-medium">โครงการ</th>
+                  <th className="px-4 py-2 text-left font-medium">ประเภท</th>
+                  <th className="px-4 py-2 text-left font-medium">ผู้ขอ</th>
+                  <th className="px-4 py-2 text-center font-medium">รายการที่ยังไม่เปิด PO</th>
+                  <th className="px-4 py-2 text-left font-medium">วันที่</th>
+                  <th className="px-4 py-2" />
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredAwaiting.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-6 text-center text-slate-400">ไม่พบใบขอซื้อที่ค้นหา</td>
+                  </tr>
+                ) : (
+                  filteredAwaiting.map((pr) => (
+                    <tr key={pr.id} className="hover:bg-slate-50">
+                      <td className="px-4 py-2.5">
+                        <Link href={`/pr/${pr.id}`} className="font-mono font-bold text-brand hover:underline">
+                          {pr.number}
+                        </Link>
+                      </td>
+                      <td className="px-4 py-2.5 text-slate-700">
+                        {pr.projectName}
+                        <span className="ml-1.5 font-mono text-[10px] text-slate-400">({pr.projectCode})</span>
+                      </td>
+                      <td className="px-4 py-2.5 text-slate-600">{pr.typeLabel}</td>
+                      <td className="px-4 py-2.5 text-slate-600">{pr.requesterName}</td>
+                      <td className="px-4 py-2.5 text-center font-semibold text-slate-800">{pr.linesLeft}</td>
+                      <td className="px-4 py-2.5 text-slate-500">{pr.date}</td>
+                      <td className="px-4 py-2.5 text-right">
+                        <Link
+                          href={`/po/new?projectId=${pr.projectId}&prId=${pr.id}`}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-brand hover:bg-brand-hover text-white text-xs font-semibold shadow-sm transition active:scale-[0.98]"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          เปิด PO
+                        </Link>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {/* Main Table Area (Image 2) */}
       <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
