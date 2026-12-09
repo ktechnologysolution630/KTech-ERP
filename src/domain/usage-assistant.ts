@@ -136,6 +136,7 @@ export function parseGuide(html: string): GuideTopic[] {
 const SYNONYMS: [RegExp, string][] = [
   [/รีโมท|remote|anydesk|teamviewer|ควบคุมเครื่อง|ช่วยเครื่อง|คัดลอก ?(id|รหัส)/i, 'รีโมตช่วยเหลือ'],
   [/เครดิต\s*\d+\s*วัน|ครบกำหนด(จ่าย)?|ยังไม่ครบเครดิต/i, 'PO ค่าของแบบเครดิต รอครบกำหนด รอทำจ่าย'],
+  [/((pr|ใบขอซื้อ).*(อนุมัติแล้ว|ไปอยู่ไหน|ไปไหน|หาไม่เจอ))|รอเปิด ?po/i, 'ใบขอซื้ออนุมัติแล้วขึ้นในหน้าใบสั่งซื้อ PO ทันที กล่องรอเปิด PO'],
   [/\bpo\b/i, 'ใบสั่งซื้อ'],
   [/\bpr\b/i, 'ใบขอซื้อ'],
   [/\bprv\b/i, 'ใบขอเบิกเงิน ใบสั่งจ่ายเงิน'],
@@ -284,7 +285,7 @@ export function starterQuestions(roles: Role[]): string[] {
   const out: string[] = [];
   if (has('FOREMAN', 'ENGINEER', 'ARCHITECT', 'PROJECT_CLERK')) out.push('เปิดใบขอซื้อยังไง', 'รับของหน้างานยังไง', 'เบิกงวดค่าแรงช่าง', 'แก้รายงานประจำวันที่ส่งแล้ว');
   if (has('PM')) out.push('PM ตรวจใบขอเบิก PRV', 'จ้างช่าง 2 ชุดงานเดียวกัน', 'PM อนุมัติใบขอซื้อ');
-  if (has('PURCHASING', 'PURCHASING_HEAD')) out.push('เปิดใบสั่งซื้อ PO', 'แก้ PO ที่อนุมัติแล้ว', 'PO เกินงบ BOQ ใครอนุมัติ');
+  if (has('PURCHASING', 'PURCHASING_HEAD')) out.push('ใบขอซื้ออนุมัติแล้วรอเปิด PO', 'แก้ PO ที่อนุมัติแล้ว', 'PO เกินงบ BOQ ใครอนุมัติ');
   if (has('FINANCE')) out.push('จ่ายเงินค่าของตาม PO', 'PO เครดิต 30 วันจ่ายเมื่อไหร่', 'แบ่งงวดจ่าย PO', 'เงินสดย่อย', 'ทำใบสำคัญจ่าย');
   if (has('OWNER', 'GENERAL_MANAGER')) out.push('อนุมัติเอกสารที่ K Tec Approve', 'PO เกินงบ BOQ ใครอนุมัติ');
   if (has('ADMIN')) out.push('เพิ่มผู้ใช้งานใหม่', 'รีโมตช่วยเหลือเครื่องพนักงาน', 'ล้างข้อมูลทั้งระบบ');
