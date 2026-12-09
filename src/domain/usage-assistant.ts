@@ -175,6 +175,7 @@ const SYNONYMS: [RegExp, string][] = [
   [/(po|ใบสั่งซื้อ).*(เก่า|เดิม)|นำเข้า.*pdf|pdf.*(po|ใบสั่งซื้อ)/i, 'นำเข้า PDF ใบสั่งซื้อเดิมเข้าสต็อก'],
   [/รอใคร|ค้างที่|กล่องงาน|งานค้าง|ส่งต่อ/i, 'งานส่งต่อไปรอที่แผนกถัดไป กล่องงาน'],
   [/เกินงบ/i, 'PO ไม่ต้องรอเจ้าของแล้ว ยกเว้นหมวด BOQ เกินงบ'],
+  [/แก้.*(po|ใบสั่งซื้อ)|(po|ใบสั่งซื้อ).*แก้|ยอด.*(po|สั่งซื้อ).*(ไม่|เปลี่ยน|อัปเดต|อัพเดต)|ฉบับแก้ไข/i, 'แก้ PO ที่อนุมัติแล้ว ยอดเปลี่ยนทันที ใช้ฉบับแก้ไขนี้'],
 ];
 
 /** Question words in Thai that would match everywhere; removed before matching */
@@ -282,7 +283,7 @@ export function starterQuestions(roles: Role[]): string[] {
   const out: string[] = [];
   if (has('FOREMAN', 'ENGINEER', 'ARCHITECT', 'PROJECT_CLERK')) out.push('เปิดใบขอซื้อยังไง', 'รับของหน้างานยังไง', 'เบิกงวดค่าแรงช่าง', 'แก้รายงานประจำวันที่ส่งแล้ว');
   if (has('PM')) out.push('PM ตรวจใบขอเบิก PRV', 'จ้างช่าง 2 ชุดงานเดียวกัน', 'PM อนุมัติใบขอซื้อ');
-  if (has('PURCHASING', 'PURCHASING_HEAD')) out.push('เปิดใบสั่งซื้อ PO', 'นำเข้า PDF ใบสั่งซื้อเก่า', 'PO เกินงบ BOQ ใครอนุมัติ');
+  if (has('PURCHASING', 'PURCHASING_HEAD')) out.push('เปิดใบสั่งซื้อ PO', 'แก้ PO ที่อนุมัติแล้ว', 'PO เกินงบ BOQ ใครอนุมัติ');
   if (has('FINANCE')) out.push('จ่ายเงินค่าของตาม PO', 'แบ่งงวดจ่าย PO', 'เงินสดย่อย', 'ทำใบสำคัญจ่าย');
   if (has('OWNER', 'GENERAL_MANAGER')) out.push('อนุมัติเอกสารที่ K Tec Approve', 'PO เกินงบ BOQ ใครอนุมัติ');
   if (has('ADMIN')) out.push('เพิ่มผู้ใช้งานใหม่', 'รีโมตช่วยเหลือเครื่องพนักงาน', 'ล้างข้อมูลทั้งระบบ');

@@ -236,6 +236,11 @@ export default async function PoDetailPage({
             </strong>
             <span>ยอดใหม่: ฿{formatMoneyDisplay(targetGross.toFixed(2))}</span>
           </div>
+          <p className="text-amber-800">
+            {pendingPayload.submittedForApproval
+              ? 'ฉบับนี้ทำให้หมวด BOQ เกินงบ จึงรออนุมัติ (ต้องมีใบ AP จากเจ้าของ) ยอด PO จะเปลี่ยนเมื่ออนุมัติแล้ว'
+              : 'ยังไม่ได้ใช้ฉบับนี้ กด "ใช้ฉบับแก้ไขนี้" ท้ายหน้าเพื่ออัปเดตยอด PO งวดเงิน และยอดคงเหลือ'}
+          </p>
           <ul className="list-disc pl-5 text-amber-800">
             {pendingPayload.lines.map((nl, idx) => (
               <li key={idx}>
@@ -546,7 +551,7 @@ export default async function PoDetailPage({
                 type="submit"
                 className="rounded-lg bg-blue-600 text-white px-4 py-2 text-xs font-medium"
               >
-                ส่งขออนุมัติ PO
+                {pendingPayload ? 'ใช้ฉบับแก้ไขนี้ (อัปเดตยอด PO)' : 'ส่งขออนุมัติ PO'}
               </button>
             </form>
           )}

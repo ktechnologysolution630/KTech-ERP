@@ -175,7 +175,7 @@ describe('BOQ usage alerts', () => {
     expect(await boqAlerts(db, f.users.owner.id)).toEqual(['NOTICE', 'NOTICE', 'NOTICE']);
   });
 
-  test('an approved revision that raises the amount alerts at the new level', async () => {
+  test('an edit that raises the amount takes effect at once and alerts at the new level', async () => {
     const { db, f, pileLine } = await setup();
     const po = await createPo(db, f.users.buyer, poInput(f.projectA, f.vendorCo, pileLine.id, 6)); // 60%
     await submitPo(db, f.users.buyer, po.id);
@@ -189,11 +189,9 @@ describe('BOQ usage alerts', () => {
       reason: 'เพิ่มจำนวนตามหน้างาน',
       lines: revised.lines.map((l) => ({ ...l, id: line.id })),
     });
-    await submitPo(db, f.users.buyer, po.id);
-    // The revision only commits once approved
-    expect(await boqAlerts(db, f.users.owner.id)).toEqual(['NOTICE']);
-    await approvePo(db, f.users.owner, po.id);
+    // Within the category budget, the edit is applied as soon as it is saved
     expect(await boqAlerts(db, f.users.owner.id)).toEqual(['NOTICE', 'WARNING']);
+    expect((await getPo(db, f.users.buyer, po.id)).pendingRevision).toBeNull();
   });
 
   test('the owner hears when one category nears its material budget, even while the project is far from it', async () => {

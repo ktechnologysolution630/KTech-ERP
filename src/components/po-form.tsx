@@ -718,6 +718,9 @@ export function PoForm({
               placeholder="ระบุเหตุผลที่ต้องแก้ไข PO..."
               className={`${footInput} border-amber-300 bg-amber-50/40`}
             />
+            <span className="mt-1 block text-xs font-normal text-slate-500">
+              บันทึกแล้วยอด PO งวดเงินที่ยังไม่เบิก และยอดคงเหลือต้องจ่ายเปลี่ยนทันที (ถ้าหมวด BOQ เกินงบ จะรอเจ้าของอนุมัติใบ AP ก่อน)
+            </span>
           </label>
         )}
 
