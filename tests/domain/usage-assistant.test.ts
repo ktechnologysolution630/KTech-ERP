@@ -61,6 +61,8 @@ describe('usage assistant', () => {
     expect(best('แก้ PO แล้วยอดไม่เปลี่ยน', ['PURCHASING'])).toBe('แก้ PO ที่อนุมัติแล้ว (ปรับราคา / จำนวน)');
     const noPoButton = searchGuide(index, 'ปุ่มสร้าง PO หายไปไหน', ['PURCHASING']).slice(0, 3).map((r) => r.topic.title);
     expect(noPoButton).toContain('เปิด PO จากใบขอซื้อเท่านั้น (หน้าใบสั่งซื้อ PO)');
+    expect(best('เอกสารค้างอยู่ที่ฝ่ายไหน', ['FOREMAN'])).toBe('ป้ายสถานะบอกว่าเอกสารรอฝ่ายไหน');
+    expect(best('PR อนุมัติแล้วถึงไหนแล้ว', ['PM'])).toBe('ป้ายสถานะบอกว่าเอกสารรอฝ่ายไหน');
     expect(searchGuide(index, 'แมว')).toEqual([]);
     expect(searchGuide(index, '   ')).toEqual([]);
   });

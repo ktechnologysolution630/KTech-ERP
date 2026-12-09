@@ -134,6 +134,7 @@ export function parseGuide(html: string): GuideTopic[] {
 
 /** Words people type that the manual writes another way */
 const SYNONYMS: [RegExp, string][] = [
+  [/รอฝ่ายไหน|ค้าง(อยู่)?ที่(ใคร|ฝ่ายไหน)|อยู่ที่(ใคร|ฝ่ายไหน)|ถึงไหนแล้ว|ป้ายสถานะ|สีป้าย|สถานะ.*(ฝ่าย|สี)/i, 'ป้ายสถานะบอกว่าเอกสารรอฝ่ายไหน'],
   [/รีโมท|remote|anydesk|teamviewer|ควบคุมเครื่อง|ช่วยเครื่อง|คัดลอก ?(id|รหัส)/i, 'รีโมตช่วยเหลือ'],
   [/เครดิต\s*\d+\s*วัน|ครบกำหนด(จ่าย)?|ยังไม่ครบเครดิต/i, 'PO ค่าของแบบเครดิต รอครบกำหนด รอทำจ่าย'],
   [/\bpo\b/i, 'ใบสั่งซื้อ'],
@@ -281,7 +282,7 @@ export const ROLE_TITLES: Record<string, string> = {
 /** Starter questions shown when the chat opens, by the asker's position */
 export function starterQuestions(roles: Role[]): string[] {
   const has = (...r: Role[]) => r.some((x) => roles.includes(x));
-  const out: string[] = [];
+  const out: string[] = ['เอกสารค้างอยู่ที่ฝ่ายไหน'];
   if (has('FOREMAN', 'ENGINEER', 'ARCHITECT', 'PROJECT_CLERK')) out.push('เปิดใบขอซื้อยังไง', 'รับของหน้างานยังไง', 'เบิกงวดค่าแรงช่าง', 'แก้รายงานประจำวันที่ส่งแล้ว');
   if (has('PM')) out.push('PM ตรวจใบขอเบิก PRV', 'จ้างช่าง 2 ชุดงานเดียวกัน', 'PM อนุมัติใบขอซื้อ');
   if (has('PURCHASING', 'PURCHASING_HEAD')) out.push('เปิดใบสั่งซื้อ PO', 'แก้ PO ที่อนุมัติแล้ว', 'PO เกินงบ BOQ ใครอนุมัติ');
