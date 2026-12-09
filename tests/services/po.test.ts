@@ -17,7 +17,7 @@ import { receiveDirect } from '../helpers/fixtures';
 import { D } from '@/domain/money';
 import { DomainError } from '@/domain/errors';
 import { and, eq } from 'drizzle-orm';
-import { activityLogs, notifications } from '@/db/schema';
+import { activityLogs, notifications, poInstallments, pos } from '@/db/schema';
 import { getInbox } from '@/server/services/inbox';
 
 describe('PO service', () => {
@@ -314,7 +314,7 @@ describe('PO service', () => {
       }),
     ).rejects.toThrow(DomainError);
 
-    // Valid revision to 80 stores pendingRevision, then approvePo applies it
+    // A valid revision to 80 takes effect as soon as it is saved, no second approval
     await updatePo(db, f.users.buyer, po.id, {
       projectId: f.projectA,
       vendorId: f.vendorCo,
@@ -334,12 +334,6 @@ describe('PO service', () => {
         },
       ],
     });
-    await submitPo(db, f.users.buyer, po.id);
-    const withPending = await getPo(db, f.users.buyer, po.id);
-    expect(withPending.pendingRevision).toBeTruthy();
-    expect(withPending.lines[0].qty).toBe('100.000'); // Live still 100 until approved
-
-    await approvePo(db, f.users.buyerHead, po.id);
     const afterRev = await getPo(db, f.users.buyer, po.id);
     expect(afterRev.pendingRevision).toBeNull();
     expect(afterRev.lines[0].qty).toBe('80.000');
@@ -381,8 +375,6 @@ describe('PO document header', () => {
       reason: 'แก้รายละเอียด',
       lines: [{ id: doc.lines[0]!.id, description: 'ทราย', detail: 'ทรายละเอียด', unitName: 'คิว', qty: D(2), unitPrice: D(500), discount: D(0) }],
     });
-    await submitPo(db, f.users.buyer, po.id);
-    await approvePo(db, f.users.buyerHead, po.id);
     doc = await getPo(db, f.users.buyer, po.id);
     expect(doc).toMatchObject({ department: 'ฝ่ายก่อสร้าง', requesterName: 'นายช่าง', docDate: '2026-11-10' });
     expect(doc.lines[0]!.detail).toBe('ทรายละเอียด');
@@ -488,5 +480,69 @@ describe('the purchasing head checks a PO before the owner', () => {
       .from(activityLogs)
       .where(and(eq(activityLogs.entityId, po.id), eq(activityLogs.action, 'cancel')));
     expect(cancels).toHaveLength(1);
+  });
+});
+
+describe('editing an approved PO updates its amount at once', () => {
+  test('a lower price changes the PO total, its lines and the unclaimed installments right away', async () => {
+    const db = await createTestDb();
+    const f = await seedBasics(db);
+    const job = (price: number) => ({
+      projectId: null,
+      vendorId: f.vendorCo,
+      paymentType: 'INSTALLMENT' as const,
+      vatMode: 'NONE' as const,
+      billDiscount: D(0),
+      shipping: D(0),
+      lines: [{ description: 'งานติดตั้งระบบไฟฟ้า', unitName: 'งาน', qty: D(1), unitPrice: D(price), discount: D(0) }],
+      installments: [
+        { name: 'งวด 1', percent: D(15), condition: 'BEFORE_PRODUCTION' as const },
+        { name: 'งวด 2', percent: D(15), condition: 'AFTER_DELIVERY' as const },
+        { name: 'งวด 3', percent: D(70), condition: 'AFTER_DELIVERY' as const },
+      ],
+    });
+    const po = await createPo(db, f.users.buyer, job(830000));
+    await submitPo(db, f.users.buyer, po.id);
+    await reviewPo(db, f.users.buyerHead, po.id);
+    await approvePo(db, f.users.buyerHead, po.id);
+    const lineId = (await getPo(db, f.users.buyer, po.id)).lines[0]!.id;
+
+    const revised = job(820000);
+    await updatePo(db, f.users.buyer, po.id, { ...revised, reason: 'ปรับราคา', lines: revised.lines.map((l) => ({ ...l, id: lineId })) });
+
+    const doc = await getPo(db, f.users.buyer, po.id);
+    expect(doc).toMatchObject({ status: 'APPROVED', gross: '820000.00', pendingRevision: null, approvedRevision: 1, approvedBy: f.users.buyerHead.id });
+    expect(doc.lines[0]).toMatchObject({ unitPrice: '820000.00', gross: '820000.00' });
+    const inst = await db.select().from(poInstallments).where(eq(poInstallments.poId, po.id)).orderBy(poInstallments.seq);
+    expect(inst.map((i) => i.amount)).toEqual(['123000.00', '123000.00', '574000.00']);
+  });
+
+  test('a revision left waiting from before is applied when the buyer presses the button', async () => {
+    const db = await createTestDb();
+    const f = await seedBasics(db);
+    const po = await createPo(db, f.users.buyer, {
+      projectId: null,
+      vendorId: f.vendorCo,
+      paymentType: 'CREDIT',
+      vatMode: 'NONE',
+      billDiscount: D(0),
+      shipping: D(0),
+      lines: [{ description: 'ทราย', unitName: 'คิว', qty: D(2), unitPrice: D(500), discount: D(0) }],
+    });
+    await submitPo(db, f.users.buyer, po.id);
+    await reviewPo(db, f.users.buyerHead, po.id);
+    await approvePo(db, f.users.buyerHead, po.id);
+    const doc = await getPo(db, f.users.buyer, po.id);
+    // As the old edit screen left it: a saved revision, not yet sent
+    const payload = {
+      projectId: null, vendorId: f.vendorCo, paymentType: 'CREDIT', creditDays: doc.creditDays, vatMode: 'NONE',
+      billDiscount: '0.00', shipping: '0.00', deliveryDate: null, deliveryAddress: '', note: '', reason: 'ปรับราคา',
+      submittedForApproval: false,
+      lines: [{ id: doc.lines[0]!.id, prLineId: null, itemId: null, boqLineId: null, description: 'ทราย', detail: '', unitName: 'คิว', qty: '2.000', unitPrice: '450.00', discount: '0.00' }],
+    };
+    await db.update(pos).set({ pendingRevision: payload, currentRevision: 1 }).where(eq(pos.id, po.id));
+
+    await submitPo(db, f.users.buyer, po.id);
+    expect(await getPo(db, f.users.buyer, po.id)).toMatchObject({ gross: '900.00', pendingRevision: null, approvedRevision: 1 });
   });
 });

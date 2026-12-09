@@ -681,6 +681,7 @@ export async function updatePo(
         userId: actor.id, actor,
         note: `สร้างฉบับแก้ไขครั้งที่ ${nextRev}: ${payload.reason}`,
       });
+      await applyOrSubmitRevision(tx, actor, { ...po, currentRevision: nextRev, pendingRevision: payload }, payload, totals);
       return;
     }
 
@@ -690,6 +691,64 @@ export async function updatePo(
 
 const dearerNote = (count: number) => (count > 0 ? ` — มี ${count} รายการราคาสูงกว่ารอบที่แล้ว` : '');
 
+/**
+ * An edit to an approved PO takes effect at once: lines, totals and unclaimed installments change
+ * as soon as it is saved. Only an edit that puts a BOQ category over budget without the owner's AP
+ * still waits, sent to the approvers as before, so the owner's budget rule holds.
+ */
+async function applyOrSubmitRevision(
+  tx: Db,
+  actor: SessionUser,
+  po: typeof pos.$inferSelect,
+  payload: SerializedPoRevisionPayload,
+  totals: Awaited<ReturnType<typeof validateAndComputePo>>['totals'],
+): Promise<'applied' | 'submitted'> {
+  try {
+    await assertOverrunApproved(
+      tx,
+      po,
+      payload.lines.map((l, i) => ({ boqLineId: l.boqLineId ?? null, netBeforeVat: totals.lines[i].allocatedBeforeVat })),
+    );
+  } catch (e) {
+    if (!(e instanceof DomainError) || e.code !== 'BOQ_OVERRUN') throw e;
+    if (!payload.submittedForApproval) await submitPoRevision(tx, actor, po, payload);
+    return 'submitted';
+  }
+  await applyPoRevision(tx, actor, po, payload, totals, { auto: true });
+  return 'applied';
+}
+
+async function submitPoRevision(
+  tx: Db,
+  actor: SessionUser,
+  po: typeof pos.$inferSelect,
+  payload: SerializedPoRevisionPayload,
+): Promise<void> {
+  const id = po.id;
+  payload.submittedForApproval = true;
+  await tx
+    .update(pos)
+    .set({ pendingRevision: payload, updatedAt: new Date() })
+    .where(eq(pos.id, id));
+
+  const approvers = await poApproversFor(tx, po.createdBy);
+  const dearer = await listPoPriceIncreases(tx, { id, vatMode: payload.vatMode, createdAt: po.createdAt, lines: payload.lines });
+  await notify(tx, approvers, {
+    title: `PO ${po.number} (แก้ไขครั้งที่ ${po.currentRevision}) รออนุมัติ${dearerNote(dearer.length)}`,
+    href: `/po/${po.id}`,
+    category: 'PO',
+    level: dearer.length > 0 ? 'WARNING' : undefined,
+    projectId: payload.projectId ?? po.projectId,
+  });
+  await logActivity(tx, {
+    entityType: 'PO',
+    entityId: id,
+    action: 'submit',
+    userId: actor.id, actor,
+    note: `ส่งขออนุมัติฉบับแก้ไขครั้งที่ ${po.currentRevision} (หมวด BOQ เกินงบ ต้องมีใบ AP)`,
+  });
+}
+
 export async function submitPo(db: Db, actor: SessionUser, id: string): Promise<void> {
   assertCan(actor, 'po.manage');
   await db.transaction(async (tx) => {
@@ -697,7 +756,7 @@ export async function submitPo(db: Db, actor: SessionUser, id: string): Promise<
 
     if (po.pendingRevision) {
       const payload = po.pendingRevision as SerializedPoRevisionPayload;
-      await validateAndComputePo(
+      const { totals } = await validateAndComputePo(
         tx,
         {
           ...payload,
@@ -706,28 +765,8 @@ export async function submitPo(db: Db, actor: SessionUser, id: string): Promise<
         },
         id,
       );
-      payload.submittedForApproval = true;
-      await tx
-        .update(pos)
-        .set({ pendingRevision: payload, updatedAt: new Date() })
-        .where(eq(pos.id, id));
-
-      const approvers = await poApproversFor(tx, po.createdBy);
-      const dearer = await listPoPriceIncreases(tx, { id, vatMode: payload.vatMode, createdAt: po.createdAt, lines: payload.lines });
-      await notify(tx, approvers, {
-        title: `PO ${po.number} (แก้ไขครั้งที่ ${po.currentRevision}) รออนุมัติ${dearerNote(dearer.length)}`,
-        href: `/po/${po.id}`,
-        category: 'PO',
-        level: dearer.length > 0 ? 'WARNING' : undefined,
-        projectId: payload.projectId ?? po.projectId,
-      });
-      await logActivity(tx, {
-        entityType: 'PO',
-        entityId: id,
-        action: 'submit',
-        userId: actor.id, actor,
-        note: `ส่งขออนุมัติฉบับแก้ไขครั้งที่ ${po.currentRevision}`,
-      });
+      // A revision saved before edits took effect at once (or one held for a BOQ AP) is applied now
+      await applyOrSubmitRevision(tx, actor, po, payload, totals);
       return;
     }
 
@@ -837,6 +876,156 @@ async function boqLineIdsOfPo(tx: Db, poId: string): Promise<(string | null)[]> 
   return rows.map((r) => r.boqLineId);
 }
 
+/**
+ * Writes an approved PO's revision onto the PO: lines, totals, header and the amounts of installments
+ * not yet claimed. Everything read from the PO afterwards (summary, PRV/PV caps, reports) uses it.
+ */
+async function applyPoRevision(
+  tx: Db,
+  actor: SessionUser,
+  po: typeof pos.$inferSelect,
+  payload: SerializedPoRevisionPayload,
+  totals: Awaited<ReturnType<typeof validateAndComputePo>>['totals'],
+  opts: { auto: boolean },
+): Promise<void> {
+  const id = po.id;
+  const existingLines = await tx
+    .select()
+    .from(poLines)
+    .where(eq(poLines.poId, id))
+    .orderBy(asc(poLines.sort));
+  const existingIds = new Set(existingLines.map((l) => l.id));
+  const keptIds = new Set<string>();
+  // BOQ lines whose committed amount this revision changes: those it leaves and those it adds
+  const touchedBoqLineIds = [
+    ...existingLines.map((l) => l.boqLineId),
+    ...payload.lines.map((l) => l.boqLineId ?? null),
+  ];
+
+  for (let idx = 0; idx < payload.lines.length; idx++) {
+    const nl = payload.lines[idx];
+    const cl = totals.lines[idx];
+    if (nl.id && existingIds.has(nl.id)) {
+      keptIds.add(nl.id);
+      await tx
+        .update(poLines)
+        .set({
+          prLineId: nl.prLineId,
+          itemId: nl.itemId,
+          boqLineId: nl.boqLineId ?? null,
+          description: nl.description,
+          detail: nl.detail ?? '',
+          unitName: nl.unitName,
+          qty: nl.qty,
+          unitPrice: nl.unitPrice,
+          discount: nl.discount,
+          sort: idx,
+          allocatedBeforeVat: cl.allocatedBeforeVat.toFixed(2),
+          vat: cl.vat.toFixed(2),
+          gross: cl.gross.toFixed(2),
+          unitGross: cl.unitGross.toDecimalPlaces(6).toFixed(6),
+          updatedAt: new Date(),
+        })
+        .where(eq(poLines.id, nl.id));
+    } else {
+      await tx.insert(poLines).values({
+        poId: id,
+        prLineId: nl.prLineId,
+        itemId: nl.itemId,
+        boqLineId: nl.boqLineId ?? null,
+        description: nl.description,
+          detail: nl.detail ?? '',
+        unitName: nl.unitName,
+        qty: nl.qty,
+        unitPrice: nl.unitPrice,
+        discount: nl.discount,
+        sort: idx,
+        allocatedBeforeVat: cl.allocatedBeforeVat.toFixed(2),
+        vat: cl.vat.toFixed(2),
+        gross: cl.gross.toFixed(2),
+        unitGross: cl.unitGross.toDecimalPlaces(6).toFixed(6),
+      });
+    }
+  }
+
+  for (const el of existingLines) {
+    if (!keptIds.has(el.id)) {
+      await tx.delete(poLines).where(eq(poLines.id, el.id));
+    }
+  }
+
+  // Re-split PENDING installments if INSTALLMENT PO
+  if (payload.paymentType === 'INSTALLMENT') {
+    const curInst = await tx
+      .select()
+      .from(poInstallments)
+      .where(eq(poInstallments.poId, id))
+      .orderBy(asc(poInstallments.seq));
+    const nonPending = curInst.filter((i) => i.status !== 'PENDING');
+    const pending = curInst.filter((i) => i.status === 'PENDING');
+    const lockedAmt = sum(nonPending.map((i) => D(i.amount)));
+    const remForPending = totals.gross.minus(lockedAmt);
+
+    if (pending.length > 0 && remForPending.gt(0)) {
+      const weights = pending.map((p) => D(p.percent ?? p.amount));
+      const newAmounts = allocate(remForPending, weights);
+      for (let i = 0; i < pending.length; i++) {
+        await tx
+          .update(poInstallments)
+          .set({ amount: newAmounts[i].toFixed(2), updatedAt: new Date() })
+          .where(eq(poInstallments.id, pending[i].id));
+      }
+    }
+  }
+
+  await tx.insert(poRevisions).values({
+    poId: id,
+    revision: po.currentRevision,
+    payload,
+    createdBy: po.createdBy,
+    approvedBy: actor.id,
+    approvedAt: new Date(),
+    reason: payload.reason,
+  });
+
+  await tx
+    .update(pos)
+    .set({
+      projectId: payload.projectId,
+      vendorId: payload.vendorId,
+      paymentType: payload.paymentType,
+      creditDays: payload.creditDays,
+      ...(payload.terms ?? {}),
+      ...headerOf(payload.header),
+      vatMode: payload.vatMode,
+      billDiscount: totals.billDiscount.toFixed(2),
+      shipping: totals.shipping.toFixed(2),
+      beforeVat: totals.beforeVat.toFixed(2),
+      vat: totals.vat.toFixed(2),
+      gross: totals.gross.toFixed(2),
+      deliveryDate: payload.deliveryDate,
+      deliveryAddress: payload.deliveryAddress,
+      note: payload.note,
+      approvedRevision: po.currentRevision,
+      pendingRevision: null,
+      // A revision that only lowers the order keeps the original approver on the PO
+      ...(opts.auto ? {} : { approvedBy: actor.id, approvedAt: new Date() }),
+      updatedAt: new Date(),
+    })
+    .where(eq(pos.id, id));
+
+  await logActivity(tx, {
+    entityType: 'PO',
+    entityId: id,
+    action: opts.auto ? 'update' : 'approve',
+    userId: actor.id, actor,
+    note: opts.auto
+      ? `ใช้ฉบับแก้ไขครั้งที่ ${po.currentRevision} ทันที (ยอดไม่เพิ่ม ไม่ต้องอนุมัติซ้ำ)`
+      : `อนุมัติฉบับแก้ไขครั้งที่ ${po.currentRevision}`,
+  });
+  await checkBoqUsageAlerts(tx, touchedBoqLineIds);
+}
+
 export async function approvePo(db: Db, actor: SessionUser, id: string): Promise<void> {
   await db.transaction(async (tx) => {
     const po = await lockPo(tx, id);
@@ -860,139 +1049,7 @@ export async function approvePo(db: Db, actor: SessionUser, id: string): Promise
         payload.lines.map((l, i) => ({ boqLineId: l.boqLineId ?? null, netBeforeVat: totals.lines[i].allocatedBeforeVat })),
       );
 
-      const existingLines = await tx
-        .select()
-        .from(poLines)
-        .where(eq(poLines.poId, id))
-        .orderBy(asc(poLines.sort));
-      const existingIds = new Set(existingLines.map((l) => l.id));
-      const keptIds = new Set<string>();
-      // BOQ lines whose committed amount this revision changes: those it leaves and those it adds
-      const touchedBoqLineIds = [
-        ...existingLines.map((l) => l.boqLineId),
-        ...payload.lines.map((l) => l.boqLineId ?? null),
-      ];
-
-      for (let idx = 0; idx < payload.lines.length; idx++) {
-        const nl = payload.lines[idx];
-        const cl = totals.lines[idx];
-        if (nl.id && existingIds.has(nl.id)) {
-          keptIds.add(nl.id);
-          await tx
-            .update(poLines)
-            .set({
-              prLineId: nl.prLineId,
-              itemId: nl.itemId,
-              boqLineId: nl.boqLineId ?? null,
-              description: nl.description,
-              detail: nl.detail ?? '',
-              unitName: nl.unitName,
-              qty: nl.qty,
-              unitPrice: nl.unitPrice,
-              discount: nl.discount,
-              sort: idx,
-              allocatedBeforeVat: cl.allocatedBeforeVat.toFixed(2),
-              vat: cl.vat.toFixed(2),
-              gross: cl.gross.toFixed(2),
-              unitGross: cl.unitGross.toDecimalPlaces(6).toFixed(6),
-              updatedAt: new Date(),
-            })
-            .where(eq(poLines.id, nl.id));
-        } else {
-          await tx.insert(poLines).values({
-            poId: id,
-            prLineId: nl.prLineId,
-            itemId: nl.itemId,
-            boqLineId: nl.boqLineId ?? null,
-            description: nl.description,
-              detail: nl.detail ?? '',
-            unitName: nl.unitName,
-            qty: nl.qty,
-            unitPrice: nl.unitPrice,
-            discount: nl.discount,
-            sort: idx,
-            allocatedBeforeVat: cl.allocatedBeforeVat.toFixed(2),
-            vat: cl.vat.toFixed(2),
-            gross: cl.gross.toFixed(2),
-            unitGross: cl.unitGross.toDecimalPlaces(6).toFixed(6),
-          });
-        }
-      }
-
-      for (const el of existingLines) {
-        if (!keptIds.has(el.id)) {
-          await tx.delete(poLines).where(eq(poLines.id, el.id));
-        }
-      }
-
-      // Re-split PENDING installments if INSTALLMENT PO
-      if (payload.paymentType === 'INSTALLMENT') {
-        const curInst = await tx
-          .select()
-          .from(poInstallments)
-          .where(eq(poInstallments.poId, id))
-          .orderBy(asc(poInstallments.seq));
-        const nonPending = curInst.filter((i) => i.status !== 'PENDING');
-        const pending = curInst.filter((i) => i.status === 'PENDING');
-        const lockedAmt = sum(nonPending.map((i) => D(i.amount)));
-        const remForPending = totals.gross.minus(lockedAmt);
-
-        if (pending.length > 0 && remForPending.gt(0)) {
-          const weights = pending.map((p) => D(p.percent ?? p.amount));
-          const newAmounts = allocate(remForPending, weights);
-          for (let i = 0; i < pending.length; i++) {
-            await tx
-              .update(poInstallments)
-              .set({ amount: newAmounts[i].toFixed(2), updatedAt: new Date() })
-              .where(eq(poInstallments.id, pending[i].id));
-          }
-        }
-      }
-
-      await tx.insert(poRevisions).values({
-        poId: id,
-        revision: po.currentRevision,
-        payload,
-        createdBy: po.createdBy,
-        approvedBy: actor.id,
-        approvedAt: new Date(),
-        reason: payload.reason,
-      });
-
-      await tx
-        .update(pos)
-        .set({
-          projectId: payload.projectId,
-          vendorId: payload.vendorId,
-          paymentType: payload.paymentType,
-          creditDays: payload.creditDays,
-          ...(payload.terms ?? {}),
-          ...headerOf(payload.header),
-          vatMode: payload.vatMode,
-          billDiscount: totals.billDiscount.toFixed(2),
-          shipping: totals.shipping.toFixed(2),
-          beforeVat: totals.beforeVat.toFixed(2),
-          vat: totals.vat.toFixed(2),
-          gross: totals.gross.toFixed(2),
-          deliveryDate: payload.deliveryDate,
-          deliveryAddress: payload.deliveryAddress,
-          note: payload.note,
-          approvedRevision: po.currentRevision,
-          pendingRevision: null,
-          approvedBy: actor.id,
-          approvedAt: new Date(),
-          updatedAt: new Date(),
-        })
-        .where(eq(pos.id, id));
-
-      await logActivity(tx, {
-        entityType: 'PO',
-        entityId: id,
-        action: 'approve',
-        userId: actor.id, actor,
-        note: `อนุมัติฉบับแก้ไขครั้งที่ ${po.currentRevision}`,
-      });
-      await checkBoqUsageAlerts(tx, touchedBoqLineIds);
+      await applyPoRevision(tx, actor, po, payload, totals, { auto: false });
       return;
     }
 
