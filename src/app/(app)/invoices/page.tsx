@@ -2,16 +2,23 @@ import Link from 'next/link';
 import { getDb } from '@/db/client';
 import { requireUser } from '@/server/auth/current-user';
 import { listInvoices } from '@/server/services/invoice';
-import { DocStatusBadge } from '@/components/doc-status-badge';
+import { DeptFilterLinks, DeptStageBadge } from '@/components/dept-stage-badge';
+import { resolveDeptParam } from '@/domain/dept-stage';
+import { invoiceStagesFor } from '@/server/services/dept-stage';
 import { formatMoneyDisplay } from '@/domain/money';
 import { can } from '@/server/policy';
 import { BulkDeleteBar, BulkDeleteProvider, SelectAllBox, SelectBox } from '@/components/bulk-delete';
 import { deleteApInvoicesAction } from '@/app/(app)/accounting/delete-actions';
 
-export default async function InvoicesPage() {
+export default async function InvoicesPage({ searchParams }: { searchParams: Promise<{ dept?: string | string[] }> }) {
+  const sp = await searchParams;
   const actor = await requireUser();
   const db = await getDb();
-  const items = await listInvoices(db, actor);
+  const allItems = await listInvoices(db, actor);
+  const stageMap = await invoiceStagesFor(db, allItems.map((i) => i.id));
+  const allStages = allItems.map((i) => stageMap.get(i.id)!);
+  const dept = resolveDeptParam(sp.dept, actor.roles, allStages.map((x) => x.dept));
+  const items = allItems.filter((i) => dept === 'ALL' || stageMap.get(i.id)!.dept === dept);
   // Owner and admin: a cancelled bill can be removed for good
   const canDelete = can(actor, 'accounting.delete');
 
@@ -37,6 +44,8 @@ export default async function InvoicesPage() {
         </div>
       </div>
 
+      {allItems.length > 0 && <DeptFilterLinks stages={allStages} selected={dept} basePath="/invoices" />}
+
       <div className="rounded-xl border border-slate-200 bg-white overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="bg-slate-50 text-slate-600 text-xs">
@@ -54,14 +63,14 @@ export default async function InvoicesPage() {
               <th className="px-4 py-3 text-right">VAT</th>
               <th className="px-4 py-3 text-right">ยอดรวม</th>
               <th className="px-4 py-3 text-left">ครบกำหนด</th>
-              <th className="px-4 py-3 text-left">สถานะ</th>
+              <th className="px-4 py-3 text-left">อยู่ที่ฝ่าย</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {items.length === 0 ? (
               <tr>
                 <td colSpan={canDelete ? 10 : 9} className="px-4 py-8 text-center text-slate-500">
-                  ยังไม่มีรายการใบแจ้งหนี้
+                  {allItems.length === 0 ? 'ยังไม่มีรายการใบแจ้งหนี้' : 'ไม่มีใบแจ้งหนี้ที่รอฝ่ายนี้'}
                 </td>
               </tr>
             ) : (
@@ -101,7 +110,7 @@ export default async function InvoicesPage() {
                   </td>
                   <td className="px-4 py-3 text-xs">{inv.dueDate ?? '-'}</td>
                   <td className="px-4 py-3">
-                    <DocStatusBadge status={inv.status} />
+                    <DeptStageBadge stage={stageMap.get(inv.id)!} />
                   </td>
                 </tr>
               ))

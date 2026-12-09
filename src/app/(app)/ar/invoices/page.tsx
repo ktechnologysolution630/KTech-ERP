@@ -1,5 +1,7 @@
+import { DeptStageBadge } from '@/components/dept-stage-badge';
+import { arInvoiceStage } from '@/domain/dept-stage';
+import { bangkokDateString } from '@/domain/thai';
 import Link from 'next/link';
-import { AR_INVOICE_STATUS_LABELS } from '@/domain/ar';
 import { listArInvoices } from '@/server/services/ar';
 import { can } from '@/server/policy';
 import { BulkDeleteBar, BulkDeleteProvider, SelectAllBox, SelectBox } from '@/components/bulk-delete';
@@ -73,7 +75,7 @@ export default async function ArInvoicesPage() {
                 <td className="px-3 py-2">{r.projectName ?? '-'}</td>
                 <td className="px-3 py-2 text-right font-mono">{baht(r.gross)}</td>
                 <td className="px-3 py-2 text-right font-mono font-semibold">{baht(r.balance)}</td>
-                <td className="px-3 py-2">{AR_INVOICE_STATUS_LABELS[r.status]}</td>
+                <td className="px-3 py-2"><DeptStageBadge stage={arInvoiceStage(r.status, r.dueDate, bangkokDateString())} /></td>
               </tr>
             ))}
           </tbody>

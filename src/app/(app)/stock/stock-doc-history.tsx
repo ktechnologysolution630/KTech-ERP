@@ -1,5 +1,6 @@
 'use client';
 
+import { DeptStageBadge } from '@/components/dept-stage-badge';
 import { useState } from 'react';
 import { ArrowLeft, History, Search } from 'lucide-react';
 import type { StockDocRow } from '@/server/services/stock-docs';
@@ -135,6 +136,7 @@ export function StockDocHistoryView({
                   </td>
                   <td className="px-3 py-2.5">
                     <span className={`inline-block rounded-full border px-2 py-0.5 text-[10px] font-semibold ${TYPE_BADGE[d.type]}`}>{TYPE_LABEL[d.type]}</span>
+                    {d.stage && <div className="mt-1"><DeptStageBadge stage={d.stage} /></div>}
                   </td>
                   <td className="px-3 py-2.5 text-slate-800">
                     {d.itemsSummary || '-'}

@@ -3,7 +3,9 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { ShoppingCart, Search, Folder, ChevronDown, ChevronRight, FileText } from 'lucide-react';
-import { DocStatusBadge } from '@/components/doc-status-badge';
+import { DeptFilterChips, DeptStageBadge } from '@/components/dept-stage-badge';
+import { defaultDeptFilter, type Dept, type DeptStage } from '@/domain/dept-stage';
+import type { Role } from '@/db/schema';
 import type { PoStatus } from '@/db/schema';
 import { BulkDeleteBar, BulkDeleteProvider, SelectAllBox, SelectBox } from '@/components/bulk-delete';
 import { deletePosAction } from '@/app/(app)/delete-actions';
@@ -19,6 +21,7 @@ interface PoItem {
   status: PoStatus;
   gross: string;
   createdAt: Date;
+  stage: DeptStage;
 }
 
 interface ProjectStat {
@@ -36,7 +39,9 @@ export function PoListClient({
   projectStats,
   allPos,
   canDelete = false,
+  roles = [],
 }: {
+  roles?: Role[];
   projectStats: ProjectStat[];
   allPos: PoItem[];
   /** Admin only: a PO nothing depends on can be removed for good */
@@ -50,13 +55,19 @@ export function PoListClient({
     setExpandedProjects((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
-  const filteredProjects = projectStats.filter((p) => {
+  const [dept, setDept] = useState<Dept | 'ALL'>(() => defaultDeptFilter(roles, allPos.map((p) => p.stage.dept)));
+  const inDept = (p: PoItem) => dept === 'ALL' || p.stage.dept === dept;
+
+  const filteredProjects = projectStats
+    .map((p) => ({ ...p, pos: p.pos.filter(inDept) }))
+    .filter((p) => p.pos.length > 0)
+    .filter((p) => {
     if (!searchTerm) return true;
     const q = searchTerm.toLowerCase();
     return p.projectName.toLowerCase().includes(q) || p.projectCode.toLowerCase().includes(q);
   });
 
-  const filteredAllPos = allPos.filter((p) => {
+  const filteredAllPos = allPos.filter(inDept).filter((p) => {
     if (!searchTerm) return true;
     const q = searchTerm.toLowerCase();
     return (
@@ -110,6 +121,8 @@ export function PoListClient({
           </Link>
         </div>
       </div>
+
+      {allPos.length > 0 && <DeptFilterChips stages={allPos.map((p) => p.stage)} value={dept} onChange={setDept} />}
 
       {/* Main Table Area (Image 2) */}
       <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
@@ -192,7 +205,7 @@ export function PoListClient({
                                           <span className="font-bold text-slate-900 text-xs">
                                             ฿{Number(po.gross).toLocaleString('th-TH', { minimumFractionDigits: 2 })}
                                           </span>
-                                          <DocStatusBadge status={po.status} />
+                                          <DeptStageBadge stage={po.stage} />
                                         </div>
                                       </Link>
                                     </div>
@@ -225,7 +238,7 @@ export function PoListClient({
                   <th className="px-4 py-3 text-left font-medium">ผู้ขาย</th>
                   <th className="px-4 py-3 text-right font-medium">มูลค่ารวม</th>
                   <th className="px-4 py-3 text-left font-medium">วันที่</th>
-                  <th className="px-4 py-3 text-center font-medium">สถานะ</th>
+                  <th className="px-4 py-3 text-center font-medium">อยู่ที่ฝ่าย</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -261,7 +274,7 @@ export function PoListClient({
                         })}
                       </td>
                       <td className="px-4 py-3 text-center">
-                        <DocStatusBadge status={po.status} />
+                        <DeptStageBadge stage={po.stage} />
                       </td>
                     </tr>
                   ))

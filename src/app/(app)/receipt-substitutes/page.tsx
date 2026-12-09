@@ -1,6 +1,7 @@
+import { DeptStageBadge } from '@/components/dept-stage-badge';
+import { receiptSubstituteStage } from '@/domain/dept-stage';
 import Link from 'next/link';
 import { getDb } from '@/db/client';
-import { RECEIPT_SUBSTITUTE_STATUS_LABELS } from '@/domain/advance';
 import { requireUser } from '@/server/auth/current-user';
 import { listReceiptSubstitutes } from '@/server/services/advances';
 import { can } from '@/server/policy';
@@ -72,7 +73,7 @@ export default async function ReceiptSubstitutesPage() {
                 <td className="px-3 py-2">{r.projectName ?? '-'}</td>
                 <td className="px-3 py-2 font-mono">{r.advanceNumber ?? '-'}</td>
                 <td className="px-3 py-2 text-right font-mono">{baht(r.total)}</td>
-                <td className="px-3 py-2">{RECEIPT_SUBSTITUTE_STATUS_LABELS[r.status]}</td>
+                <td className="px-3 py-2"><DeptStageBadge stage={receiptSubstituteStage(r.status)} /></td>
               </tr>
             ))}
           </tbody>

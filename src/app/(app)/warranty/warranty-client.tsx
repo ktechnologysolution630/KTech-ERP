@@ -1,5 +1,7 @@
 'use client';
 
+import { DeptStageBadge } from '@/components/dept-stage-badge';
+import { defectStage } from '@/domain/dept-stage';
 import React, { useCallback, useEffect, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -175,7 +177,7 @@ function DefectsPanel({ warranty, today, canDelete }: { warranty: WarrantyRow; t
                       ))}
                     </select>
                   ) : (
-                    <span className={`px-2 py-0.5 rounded text-[11px] font-medium ${DEFECT_BADGE[d.status]}`}>{DEFECT_STATUS_LABELS[d.status]}</span>
+                    <DeptStageBadge stage={defectStage(d.status)} />
                   )}
                 </td>
                 <td className="py-2.5 px-4 text-slate-600">

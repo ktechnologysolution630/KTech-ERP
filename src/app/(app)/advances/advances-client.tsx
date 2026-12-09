@@ -1,5 +1,7 @@
 'use client';
 
+import { DeptStageBadge } from '@/components/dept-stage-badge';
+import { advanceStage } from '@/domain/dept-stage';
 import React, { useState, useTransition } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -167,7 +169,7 @@ export function AdvancesClient({
                 <td className="px-3 py-2 text-right font-mono">{baht(r.amount)}</td>
                 <td className="px-3 py-2 text-right font-mono">{baht(r.spent)}</td>
                 <td className="px-3 py-2 text-right font-mono font-semibold">{baht(r.outstanding)}</td>
-                <td className="px-3 py-2">{ADVANCE_STATUS_LABELS[r.status]}</td>
+                <td className="px-3 py-2"><DeptStageBadge stage={advanceStage(r.status)} /></td>
               </tr>
             ))}
           </tbody>

@@ -4,17 +4,20 @@ import { can } from '@/server/policy';
 import { listProjects } from '@/server/services/master';
 import { listPrs } from '@/server/services/pr';
 import { listPos } from '@/server/services/po';
+import { poStagesFor } from '@/server/services/dept-stage';
 import { PoListClient } from './po-list-client';
 
 export default async function PoListPage() {
   const actor = await requireUser();
   const db = await getDb();
 
-  const [prs, pos, projects] = await Promise.all([
+  const [prs, rawPos, projects] = await Promise.all([
     listPrs(db, actor, {}),
     listPos(db, actor, {}),
     listProjects(db, actor),
   ]);
+  const stageMap = await poStagesFor(db, rawPos.map((p) => p.id));
+  const pos = rawPos.map((p) => ({ ...p, stage: stageMap.get(p.id)! }));
 
   // Group by project
   const projectStats = projects.map((prj) => {
@@ -38,6 +41,7 @@ export default async function PoListPage() {
     <PoListClient
       projectStats={projectStats}
       allPos={pos}
+      roles={actor.roles}
       canDelete={can(actor, 'po.delete')}
     />
   );

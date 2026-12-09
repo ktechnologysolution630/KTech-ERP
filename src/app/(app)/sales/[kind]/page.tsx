@@ -8,6 +8,9 @@ import { formatThaiDate } from '@/domain/thai';
 import { requireUser } from '@/server/auth/current-user';
 import { can } from '@/server/policy';
 import { listSalesDocs } from '@/server/services/sales-docs';
+import { convertedSalesDocIds } from '@/server/services/dept-stage';
+import { salesDocStage } from '@/domain/dept-stage';
+import { DeptStageBadge } from '@/components/dept-stage-badge';
 import { BulkDeleteBar, BulkDeleteProvider, SelectAllBox, SelectBox } from '@/components/bulk-delete';
 import { deleteSalesDocsAction } from '@/app/(app)/accounting/delete-actions';
 
@@ -21,6 +24,7 @@ export default async function SalesDocListPage({ params, searchParams }: { param
   const db = await getDb();
   const showCancelled = sp.cancelled === '1';
   const docs = await listSalesDocs(db, actor, kind, { includeCancelled: showCancelled });
+  const converted = kind === 'QT' || kind === 'SO' ? await convertedSalesDocIds(db, docs.map((d) => d.id)) : new Set<string>();
   // Owner and admin: tick and permanently delete, e.g. test data; an issued one must be cancelled first
   const canDelete = can(actor, 'accounting.delete');
 
@@ -94,9 +98,16 @@ export default async function SalesDocListPage({ params, searchParams }: { param
                   <td className="px-3 py-2.5 text-right">฿{formatMoneyDisplay(d.total)}</td>
                   <td className="px-3 py-2.5 text-right font-semibold">฿{formatMoneyDisplay(d.payable)}</td>
                   <td className="px-3 py-2.5">
-                    <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${d.status === 'ISSUED' ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'}`}>
-                      {d.status === 'ISSUED' ? 'ออกแล้ว' : 'ยกเลิก'}
-                    </span>
+                    {(() => {
+                      const stage = salesDocStage(kind, d.status === 'CANCELLED', converted.has(d.id));
+                      return stage ? (
+                        <DeptStageBadge stage={stage} />
+                      ) : (
+                        <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${d.status === 'ISSUED' ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'}`}>
+                          {d.status === 'ISSUED' ? 'ออกแล้ว' : 'ยกเลิก'}
+                        </span>
+                      );
+                    })()}
                   </td>
                 </tr>
               ))

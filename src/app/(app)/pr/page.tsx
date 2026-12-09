@@ -5,6 +5,7 @@ import { listPrs } from '@/server/services/pr';
 import { listOutstandingPrLines } from '@/server/services/pr-outstanding';
 import { can } from '@/server/policy';
 import { listPos } from '@/server/services/po';
+import { prStagesFor } from '@/server/services/dept-stage';
 import { PrListClient } from './pr-list-client';
 
 export default async function PrListPage() {
@@ -17,10 +18,13 @@ export default async function PrListPage() {
     listProjects(db, actor),
     listOutstandingPrLines(db, actor),
   ]);
+  const stageMap = await prStagesFor(db, prs.map((p) => p.id));
+  const withStage = <T extends { id: string }>(p: T) => ({ ...p, stage: stageMap.get(p.id)! });
+  const prsWithStage = prs.map(withStage);
 
   // Group by project
   const projectStats = projects.map((prj) => {
-    const prList = prs.filter((p) => p.projectId === prj.id);
+    const prList = prsWithStage.filter((p) => p.projectId === prj.id);
     const poList = pos.filter((p) => p.projectId === prj.id);
     const totalValue = poList.reduce((sum, p) => sum + Number(p.gross || 0), 0);
 
@@ -39,7 +43,8 @@ export default async function PrListPage() {
   return (
     <PrListClient
       projectStats={projectStats}
-      allPrs={prs}
+      allPrs={prsWithStage}
+      roles={actor.roles}
       outstanding={outstanding}
       canDelete={can(actor, 'pr.delete')}
     />

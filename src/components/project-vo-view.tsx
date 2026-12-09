@@ -1,5 +1,7 @@
 'use client';
 
+import { DeptStageBadge } from '@/components/dept-stage-badge';
+import { voStage } from '@/domain/dept-stage';
 import React, { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { Eye, FileSpreadsheet, Pencil, Plus } from 'lucide-react';
@@ -21,14 +23,6 @@ interface Props {
   /** Owner and admin: a VO not approved can be removed for good, with its BOQ */
   canDelete?: boolean;
 }
-
-const STATUS_BADGE: Record<VoStatus, string> = {
-  DRAFT: 'bg-slate-100 text-slate-700',
-  PENDING: 'bg-amber-50 text-amber-700',
-  APPROVED: 'bg-emerald-50 text-emerald-700',
-  REJECTED: 'bg-red-50 text-red-700',
-  CANCELLED: 'bg-slate-100 text-slate-400 line-through',
-};
 
 const baht = (n: number) => n.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -182,9 +176,7 @@ export function ProjectVoView({ data, location = '', canDelete = false }: Props)
                     <td className="px-3 py-2 text-right font-mono font-semibold">{baht(v.netAmount)}</td>
                     <td className="px-3 py-2 text-right font-mono">{v.daysImpact}</td>
                     <td className="px-3 py-2">
-                      <span className={`px-2 py-0.5 rounded text-[11px] font-semibold ${STATUS_BADGE[v.status]}`}>
-                        {VO_STATUS_LABELS[v.status]}
-                      </span>
+                      <DeptStageBadge stage={voStage(v.status)} />
                     </td>
                     <td className="px-3 py-2">
                       <div className="flex flex-wrap justify-end gap-1">
