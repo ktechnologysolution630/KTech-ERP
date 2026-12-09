@@ -1,6 +1,6 @@
-import { and, eq, inArray, ne } from 'drizzle-orm';
+import { and, asc, eq, inArray, ne } from 'drizzle-orm';
 import { type Db } from '@/db/client';
-import { payables, poInstallments, poLines, pos, prLines, prs, prvs, projects, vendors, type SessionUser } from '@/db/schema';
+import { invoices, payables, poInstallments, poLines, pos, prLines, prs, prvs, projects, vendors, type SessionUser } from '@/db/schema';
 import { DomainError } from '@/domain/errors';
 import { allocate, D, Decimal, round2 } from '@/domain/money';
 import { bangkokDateString } from '@/domain/thai';
@@ -35,6 +35,14 @@ export async function goodsPoIds(db: Db, poIds: string[]): Promise<Set<string>> 
   return out;
 }
 
+/**
+ * A PO bought on credit (เครดิต N วัน): finance pays it only after the goods arrive, the vendor's bill is
+ * recorded, and the credit days run out. It never sits on the PV menu straight after approval.
+ */
+export function isOnCredit(po: { paymentType: string; creditDays: number | null }): boolean {
+  return po.paymentType === 'CREDIT' && (po.creditDays ?? 0) > 0;
+}
+
 export async function isGoodsPo(db: Db, poId: string): Promise<boolean> {
   return (await goodsPoIds(db, [poId])).has(poId);
 }
@@ -65,6 +73,8 @@ export async function listGoodsPosToPay(db: Db, actor: SessionUser) {
   }[] = [];
   for (const r of approved) {
     if (!goods.has(r.po.id)) continue;
+    // On credit: waits for the bill and its due date (see listCreditBillsToPay)
+    if (isOnCredit(r.po)) continue;
     const base = { poId: r.po.id, poNumber: r.po.number, vendorId: r.po.vendorId, vendorName: r.vendorName, projectName: r.projectName };
     if (r.po.paymentType === 'INSTALLMENT') {
       const insts = await db
@@ -85,6 +95,35 @@ export async function listGoodsPosToPay(db: Db, actor: SessionUser) {
 export type GoodsPoToPay = Awaited<ReturnType<typeof listGoodsPosToPay>>[number];
 
 /**
+ * Vendor bills on credit POs, split by whether the credit has run out (today in Bangkok). Due bills wait
+ * for finance on the PV menu; the rest are listed with their due date only.
+ */
+export async function listCreditBillsToPay(db: Db, actor: SessionUser, today: string = bangkokDateString()) {
+  if (!can(actor, 'pv.manage')) return { due: [], upcoming: [] };
+  const rows = await db
+    .select({ payable: payables, vendorName: vendors.name, poNumber: pos.number, projectName: projects.name, invoiceNo: invoices.invoiceNo })
+    .from(payables)
+    .innerJoin(vendors, eq(vendors.id, payables.vendorId))
+    .leftJoin(pos, eq(pos.id, payables.poId))
+    .leftJoin(projects, eq(projects.id, payables.projectId))
+    .leftJoin(invoices, eq(invoices.id, payables.invoiceId))
+    .where(and(eq(payables.status, 'OPEN'), eq(payables.sourceType, 'CREDIT_INVOICE')))
+    .orderBy(asc(payables.dueDate), asc(payables.createdAt));
+  const list = rows.map((r) => ({
+    id: r.payable.id,
+    vendorId: r.payable.vendorId,
+    vendorName: r.vendorName,
+    poId: r.payable.poId,
+    poNumber: r.poNumber ?? null,
+    projectName: r.projectName ?? null,
+    invoiceNo: r.invoiceNo ?? null,
+    dueDate: r.payable.dueDate,
+    gross: r.payable.gross,
+  }));
+  return { due: list.filter((b) => b.dueDate <= today), upcoming: list.filter((b) => b.dueDate > today) };
+}
+
+/**
  * Finance takes up a goods PO on the PV menu: the PO's remaining amount (or one pending installment)
  * becomes a debt ready to tick on a new PV. The debt clears เจ้าหนี้การค้า, and the vendor's bill
  * recorded later is set against it, so the same goods are never paid twice.
@@ -98,6 +137,13 @@ export async function requestGoodsPoPayment(db: Db, actor: SessionUser, poId: st
     const po = await lockPo(tx, poId);
     if (!(PAYABLE_PO_STATUSES as readonly string[]).includes(po.status)) {
       throw new DomainError('INVALID_STATUS', `${po.number} ยังไม่ได้รับอนุมัติหรือถูกยกเลิกแล้ว`, 409);
+    }
+    if (isOnCredit(po)) {
+      throw new DomainError(
+        'PO_ON_CREDIT',
+        `${po.number} เป็น PO เครดิต ${po.creditDays} วัน ให้รับของและบันทึกใบวางบิลก่อน ระบบจะขึ้นรอทำจ่ายเมื่อครบกำหนด`,
+        409,
+      );
     }
     const split = (gross: Decimal) => {
       if (D(po.vat).lte(0)) return { beforeVat: gross, vat: D(0) };

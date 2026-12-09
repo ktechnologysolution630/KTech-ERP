@@ -34,6 +34,8 @@ describe('usage assistant', () => {
     expect(best('จ้างช่าง 2 ชุดงานเดียวกัน')).toMatch(/ช่าง 2 ชุด/);
     expect(best('จ่ายเงินค่าของตาม PO', ['FINANCE'])).toMatch(/ค่าของไปที่ PV/);
     expect(best('แบ่งงวดจ่าย PO', ['FINANCE'])).toMatch(/แบ่งงวดจ่าย/);
+    expect(best('PO เครดิต 30 วันจ่ายเมื่อไหร่', ['FINANCE'])).toMatch(/เครดิต รอครบกำหนด/);
+    expect(best('สินค้าเครดิต 30 อยู่ตรงไหน', ['OWNER'])).toMatch(/เครดิต/);
     expect(best('นำเข้า PDF ใบสั่งซื้อเก่า', ['PURCHASING'])).toMatch(/นำเข้า PDF ใบสั่งซื้อ/);
     expect(best('PO เกินงบ BOQ ใครอนุมัติ', ['PURCHASING'])).toMatch(/เกินงบ/);
     expect(best('แก้รายงานประจำวันที่ส่งแล้ว', ['FOREMAN'])).toBe('รายงานประจำวัน');

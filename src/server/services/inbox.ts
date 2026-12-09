@@ -16,13 +16,13 @@ import {
   type SessionUser,
 } from '@/db/schema';
 import { computeDocTotals, D, type Decimal } from '@/domain/money';
-import { formatThaiDate } from '@/domain/thai';
+import { bangkokDateString, formatThaiDate } from '@/domain/thai';
 import { PO_APPROVER_ROLES, poApprovalWaitsOn } from '@/domain/po-approval';
 import { approvalRoles, can } from '@/server/policy';
 import { usersWithRole } from './notifications';
 import { type SerializedPoRevisionPayload } from './po';
 import { orderedQtyByPrLine, projectIdsWithPm } from './pr';
-import { listGoodsPosToPay } from './po-pay-route';
+import { goodsPoIds, listGoodsPosToPay } from './po-pay-route';
 import { listPosToSplit } from './po-installments';
 import { canActOnOwnClaim, listClaimableInstallments, listClaimableReceivedPos, prvNextStep } from './prv';
 import { listReceivablePos } from './receipt';
@@ -342,14 +342,19 @@ export async function getInbox(db: Db, actor: SessionUser): Promise<InboxGroup[]
     });
   }
 
-  // 5e. PO_TO_BILL: credit POs outside a project, received, with no vendor bill yet
+  // 5e. PO_TO_BILL: credit POs outside a project, or goods POs bought on credit days, received, with no vendor bill yet
   if (can(actor, 'invoice.manage')) {
+    const creditGoodsRows = await db
+      .select({ id: pos.id })
+      .from(pos)
+      .where(and(isNotNull(pos.projectId), eq(pos.paymentType, 'CREDIT'), gt(pos.creditDays, 0), inArray(pos.status, ['APPROVED', 'ORDERED', 'COMPLETED'])));
+    const creditGoodsIds = [...(await goodsPoIds(db, creditGoodsRows.map((r) => r.id)))];
     const toBill = await db
       .select({ id: pos.id, number: pos.number, vendorId: pos.vendorId, gross: pos.gross, createdAt: pos.createdAt })
       .from(pos)
       .where(
         and(
-          isNull(pos.projectId),
+          creditGoodsIds.length > 0 ? or(isNull(pos.projectId), inArray(pos.id, creditGoodsIds)) : isNull(pos.projectId),
           eq(pos.paymentType, 'CREDIT'),
           inArray(pos.status, ['APPROVED', 'ORDERED', 'COMPLETED']),
           sql`exists (select 1 from ${receipts} where ${receipts.poId} = ${pos.id} and ${receipts.status} = 'CONFIRMED')`,
@@ -377,11 +382,13 @@ export async function getInbox(db: Db, actor: SessionUser): Promise<InboxGroup[]
 
   // 6. PAYABLES_OPEN
   if (can(actor, 'pv.manage')) {
-    const openPayables = await db
+    // A vendor bill on credit waits here only once its credit days have run out
+    const today = bangkokDateString();
+    const openPayables = (await db
       .select()
       .from(payables)
       .where(eq(payables.status, 'OPEN'))
-      .orderBy(asc(payables.dueDate));
+      .orderBy(asc(payables.dueDate))).filter((p) => p.sourceType !== 'CREDIT_INVOICE' || p.dueDate <= today);
 
     if (openPayables.length > 0) {
       groups.push({
