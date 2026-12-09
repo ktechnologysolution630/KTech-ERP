@@ -10,7 +10,8 @@ import { createReceipt } from '@/server/services/receipt';
 import { getPo } from '@/server/services/po';
 import { createPrv, getPrvPoPrefill, listClaimableInstallments } from '@/server/services/prv';
 import { listOpenPayables } from '@/server/services/payable';
-import { isGoodsPo, listGoodsPosToPay, listHiredWorkPos, requestGoodsPoPayment } from '@/server/services/po-pay-route';
+import { isGoodsPo, listCreditBillsToPay, listGoodsPosToPay, listHiredWorkPos, requestGoodsPoPayment } from '@/server/services/po-pay-route';
+import { getInbox } from '@/server/services/inbox';
 import { seedBasics, type SeededBasics } from '../helpers/fixtures';
 import { createTestDb } from '../helpers/test-db';
 import type { Db } from '@/db/client';
@@ -32,12 +33,12 @@ describe('goods PRs are paid on the PV menu; hired work goes through a PRV', () 
     return getPr(db, f.users.buyer, pr.id);
   }
 
-  async function approvedPoFrom(prLineId: string, paymentType: 'CREDIT' | 'INSTALLMENT' = 'CREDIT') {
+  async function approvedPoFrom(prLineId: string, paymentType: 'CREDIT' | 'INSTALLMENT' = 'CREDIT', creditDays = 0) {
     const po = await createPo(db, f.users.buyer, {
       projectId: f.projectA,
       vendorId: f.vendorCo,
       paymentType,
-      creditDays: 0,
+      creditDays,
       vatMode: 'EXCLUSIVE',
       billDiscount: D(0),
       shipping: D(0),
@@ -86,6 +87,36 @@ describe('goods PRs are paid on the PV menu; hired work goes through a PRV', () 
     await createInvoice(db, f.users.finance, { poId, invoiceNo: 'INV-1', invoiceDate: '2026-11-03', beforeVat: D(15000), vat: D(1050) });
     const debts = await db.select().from(payables).where(eq(payables.poId, poId));
     expect(debts.map((d) => [d.sourceType, d.gross])).toEqual([['PREPAID_REQUEST', '16050.00']]);
+  });
+
+  it('a goods PO on 30 days credit waits for the goods, the bill and the due date before the PV menu', async () => {
+    const pr = await approvedPr({ projectId: f.projectA, prType: 'GOODS', lines: [{ itemId: f.itemCement, description: 'ปูนซีเมนต์', unitName: 'ถุง', qty: D(100) }] });
+    const poId = await approvedPoFrom(pr.lines[0]!.id, 'CREDIT', 30);
+
+    // Not on the PV menu straight after approval, and cannot be paid ahead from it
+    expect(await listGoodsPosToPay(db, f.users.finance)).toEqual([]);
+    await expect(requestGoodsPoPayment(db, f.users.finance, poId)).rejects.toMatchObject({ code: 'PO_ON_CREDIT' });
+
+    // Goods arrive: finance is asked for the vendor's bill
+    const poLineId = (await getPo(db, f.users.buyer, poId)).lines[0]!.id;
+    await createReceipt(db, f.users.foreman, { poId, receivedAt: '2026-11-02', lines: [{ poLineId, qty: D(100) }] });
+    const toBill = (await getInbox(db, f.users.finance)).find((g) => g.key === 'PO_TO_BILL');
+    expect(toBill?.items.map((i) => i.id)).toContain(poId);
+
+    // The bill is due 30 days after its date
+    await createInvoice(db, f.users.finance, { poId, invoiceNo: 'INV-30', invoiceDate: '2026-11-03', beforeVat: D(15000), vat: D(1050) });
+    const [debt] = await db.select().from(payables).where(eq(payables.poId, poId));
+    expect(debt).toMatchObject({ sourceType: 'CREDIT_INVOICE', gross: '16050.00' });
+    const dueDate = debt!.dueDate;
+    expect(dueDate > '2026-11-03').toBe(true);
+
+    // Before the due date it is only listed as upcoming; from the due date it waits for a PV
+    const before = await listCreditBillsToPay(db, f.users.finance, '2026-11-10');
+    expect(before.due).toEqual([]);
+    expect(before.upcoming).toEqual([expect.objectContaining({ id: debt!.id, poId, dueDate })]);
+    const onDay = await listCreditBillsToPay(db, f.users.finance, dueDate);
+    expect(onDay.due).toEqual([expect.objectContaining({ id: debt!.id, gross: '16050.00' })]);
+    expect(await listCreditBillsToPay(db, f.users.foreman, dueDate)).toEqual({ due: [], upcoming: [] });
   });
 
   it('a goods PO in installments is paid one installment at a time', async () => {

@@ -10,7 +10,7 @@ import { BulkDeleteBar, BulkDeleteProvider, SelectAllBox, SelectBox } from '@/co
 import { deletePvsAction } from '@/app/(app)/accounting/delete-actions';
 import { returnOnRefusal } from '@/lib/action-outcome';
 import { ActionErrorBanner } from '@/components/action-error-banner';
-import { listGoodsPosToPay } from '@/server/services/po-pay-route';
+import { listCreditBillsToPay, listGoodsPosToPay } from '@/server/services/po-pay-route';
 import { listOpenPayables } from '@/server/services/payable';
 import { payGoodsPoAction } from './actions';
 
@@ -19,10 +19,11 @@ export default async function PvListPage({ searchParams }: { searchParams: Promi
   const actor = await requireUser();
   const db = await getDb();
   const canPay = can(actor, 'pv.manage');
-  const [items, goodsPos, openPayables] = await Promise.all([
+  const [items, goodsPos, openPayables, creditBills] = await Promise.all([
     listPvs(db, actor),
     listGoodsPosToPay(db, actor),
     canPay ? listOpenPayables(db, actor, {}) : Promise.resolve([]),
+    listCreditBillsToPay(db, actor),
   ]);
   // Approved PRVs (ขอจ้างช่าง / ขอจ้างแจ้งค่าแรง ค่าของ) whose debt is waiting for a PV
   const prvPayables = openPayables.filter((p) => p.prvId);
@@ -53,7 +54,7 @@ export default async function PvListPage({ searchParams }: { searchParams: Promi
 
       <ActionErrorBanner message={sp.error} clearHref="/pv" />
 
-      {canPay && (goodsPos.length > 0 || prvPayables.length > 0) && (
+      {canPay && (goodsPos.length > 0 || prvPayables.length > 0 || creditBills.due.length > 0 || creditBills.upcoming.length > 0) && (
         <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-4 space-y-4">
           <h2 className="text-sm font-semibold text-slate-900">รายการรอทำจ่าย</h2>
           {goodsPos.length > 0 && (
@@ -92,6 +93,52 @@ export default async function PvListPage({ searchParams }: { searchParams: Promi
                               ทำจ่าย (PV)
                             </button>
                           </form>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+          {(creditBills.due.length > 0 || creditBills.upcoming.length > 0) && (
+            <div className="space-y-2">
+              <h3 className="text-xs font-semibold text-slate-700">PO เครดิต: บิลผู้ขายครบกำหนดจ่าย</h3>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[640px] text-xs">
+                  <thead className="text-slate-500">
+                    <tr>
+                      <th className="px-3 py-2 text-left">PO</th>
+                      <th className="px-3 py-2 text-left">ผู้ขาย</th>
+                      <th className="px-3 py-2 text-left">โครงการ</th>
+                      <th className="px-3 py-2 text-left">ใบแจ้งหนี้</th>
+                      <th className="px-3 py-2 text-left">ครบกำหนด</th>
+                      <th className="px-3 py-2 text-right">ยอดรวม VAT</th>
+                      <th className="px-3 py-2" />
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-amber-100">
+                    {[...creditBills.due.map((b) => ({ ...b, isDue: true })), ...creditBills.upcoming.map((b) => ({ ...b, isDue: false }))].map((b) => (
+                      <tr key={b.id} className={b.isDue ? '' : 'text-slate-500'}>
+                        <td className="px-3 py-2 font-medium">
+                          {b.poId ? <Link href={`/po/${b.poId}`} className="text-blue-600 hover:underline">{b.poNumber}</Link> : '-'}
+                        </td>
+                        <td className="px-3 py-2">{b.vendorName}</td>
+                        <td className="px-3 py-2">{b.projectName ?? '-'}</td>
+                        <td className="px-3 py-2">{b.invoiceNo ?? '-'}</td>
+                        <td className="px-3 py-2">{formatThaiDate(b.dueDate)}</td>
+                        <td className="px-3 py-2 text-right font-semibold">฿{formatMoneyDisplay(b.gross)}</td>
+                        <td className="px-3 py-2 text-right">
+                          {b.isDue ? (
+                            <Link
+                              href={`/pv/new?vendorId=${encodeURIComponent(b.vendorId)}&payableId=${encodeURIComponent(b.id)}`}
+                              className="rounded bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 text-[11px] font-medium"
+                            >
+                              ทำจ่าย (PV)
+                            </Link>
+                          ) : (
+                            <span className="text-[11px]">ยังไม่ครบเครดิต</span>
+                          )}
                         </td>
                       </tr>
                     ))}
