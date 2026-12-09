@@ -6,6 +6,7 @@ import { listOrderablePrLines, listPrs } from '@/server/services/pr';
 import { PR_TYPE_META } from '@/domain/pr-type';
 import { formatThaiDate } from '@/domain/thai';
 import { listPos } from '@/server/services/po';
+import { poStagesFor } from '@/server/services/dept-stage';
 import { PoListClient } from './po-list-client';
 
 export default async function PoListPage() {
@@ -13,12 +14,14 @@ export default async function PoListPage() {
   const db = await getDb();
 
   const canOrder = can(actor, 'po.manage');
-  const [prs, pos, projects, orderable] = await Promise.all([
+  const [prs, rawPos, projects, orderable] = await Promise.all([
     listPrs(db, actor, {}),
     listPos(db, actor, {}),
     listProjects(db, actor),
     canOrder ? listOrderablePrLines(db, actor) : Promise.resolve([]),
   ]);
+  const stageMap = await poStagesFor(db, rawPos.map((p) => p.id));
+  const pos = rawPos.map((p) => ({ ...p, stage: stageMap.get(p.id)! }));
 
   // Approved PRs that still have lines without a PO: purchasing opens POs from here
   const linesLeft = new Map<string, number>();
@@ -59,6 +62,7 @@ export default async function PoListPage() {
     <PoListClient
       projectStats={projectStats}
       allPos={pos}
+      roles={actor.roles}
       prsAwaitingPo={prsAwaitingPo}
       canDelete={can(actor, 'po.delete')}
     />

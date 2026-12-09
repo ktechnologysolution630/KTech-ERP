@@ -1,3 +1,5 @@
+import { DeptStageBadge } from '@/components/dept-stage-badge';
+import { pettyCashClaimStage } from '@/domain/dept-stage';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { getDb } from '@/db/client';
@@ -90,7 +92,7 @@ export default async function PettyCashFundPage({ params }: { params: Promise<{ 
           <div key={c.id} id={`claim-${c.id}`} className="flex flex-wrap items-center gap-2 border-b border-slate-50 py-2 scroll-mt-20">
             <span className="font-mono font-semibold">{c.number}</span>
             <span className="text-slate-500">{c.requestDate} · {c.requestedByName}</span>
-            <span className="px-2 py-0.5 rounded bg-slate-100">{PETTY_CASH_CLAIM_STATUS_LABELS[c.status]}</span>
+            <DeptStageBadge stage={pettyCashClaimStage(c.status)} />
             {c.paidOn && (
               <span className="text-slate-500">
                 จ่ายคืน {c.paidOn} ({c.payMethod ? PETTY_CASH_PAY_METHOD_LABELS[c.payMethod] : ''})

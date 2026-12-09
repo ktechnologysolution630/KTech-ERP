@@ -1,5 +1,7 @@
 'use client';
 
+import { DeptStageBadge } from '@/components/dept-stage-badge';
+import { stockAdjustStage } from '@/domain/dept-stage';
 import React, { useMemo, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { CheckCircle2, ChevronDown, ChevronRight, ClipboardCheck, Plus, Search, X, XCircle } from 'lucide-react';
@@ -545,7 +547,7 @@ export function StockAdjustTab({ data, onCreate, canDelete = false }: { data: St
                       )}
                       <td className="px-3.5 py-2.5 text-slate-600">{r.requestedByName}</td>
                       <td className="px-3.5 py-2.5">
-                        <span className={`inline-block rounded-full border px-2 py-0.5 text-[10px] font-semibold ${ADJUST_STATUS[r.status].cls}`}>{ADJUST_STATUS[r.status].label}</span>
+                        <DeptStageBadge stage={stockAdjustStage(r.status)} />
                         {r.approvedByName && <div className="mt-0.5 text-[10px] text-slate-400">โดย {r.approvedByName}</div>}
                       </td>
                       <td className="px-3.5 py-2.5">

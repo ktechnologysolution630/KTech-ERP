@@ -1,9 +1,11 @@
 'use client';
 
+import { DeptStageBadge } from '@/components/dept-stage-badge';
+import { handoverStage } from '@/domain/dept-stage';
 import React, { useState, useTransition } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { CheckCircle2, ClipboardCheck, Search, X } from 'lucide-react';
+import { ClipboardCheck, Search, X } from 'lucide-react';
 import { HANDOVER_STATUSES, HANDOVER_STATUS_LABELS, type HandoverStatus } from '@/domain/handover';
 import { PROJECT_STATUS_LABELS } from '@/domain/project';
 import type { HandoverRow } from '@/server/services/handover';
@@ -225,10 +227,11 @@ export function HandoverClient({
                     <td className="py-3 px-4 text-slate-600">{r.customer}</td>
                     <td className="py-3 px-4 text-slate-600 font-mono">{r.handover ? thaiDate(r.handover.handoverDate) : '-'}</td>
                     <td className="py-3 px-4">
-                      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium ${BADGE[s]}`}>
-                        {s === 'ACCEPTED' && <CheckCircle2 className="w-3 h-3" />}
-                        {s === 'NONE' ? 'ยังไม่นัดส่งมอบ' : HANDOVER_STATUS_LABELS[s]}
-                      </span>
+                      {s === 'NONE' ? (
+                        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium ${BADGE[s]}`}>ยังไม่นัดส่งมอบ</span>
+                      ) : (
+                        <DeptStageBadge stage={handoverStage(s)} />
+                      )}
                       {r.handover?.warrantyNumber && <div className="text-[10px] text-slate-400 font-mono mt-0.5">{r.handover.warrantyNumber}</div>}
                     </td>
                     <td className="py-3 px-4 text-slate-600">{r.handover?.receivedBy || '-'}</td>

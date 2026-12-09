@@ -1,4 +1,6 @@
-import { prvWaitingFor } from '@/domain/prv';
+import { resolveDeptParam } from '@/domain/dept-stage';
+import { DeptFilterLinks, DeptStageBadge } from '@/components/dept-stage-badge';
+import { prvStagesFor } from '@/server/services/dept-stage';
 import Link from 'next/link';
 import { getDb } from '@/db/client';
 import { requireUser } from '@/server/auth/current-user';
@@ -9,7 +11,8 @@ import { Receipt, Plus, FileText, CheckCircle2, Clock } from 'lucide-react';
 import { GsapReveal } from '@/components/gsap-animator';
 import { PRV_CATEGORY_LABELS } from '@/domain/prv';
 
-export default async function PrvListPage() {
+export default async function PrvListPage({ searchParams }: { searchParams: Promise<{ dept?: string | string[] }> }) {
+  const sp = await searchParams;
   const actor = await requireUser();
   const db = await getDb();
   const [prvsList, dueInstallments, receivedPos] = await Promise.all([
@@ -17,6 +20,10 @@ export default async function PrvListPage() {
     listClaimableInstallments(db, actor),
     listClaimableReceivedPos(db, actor),
   ]);
+  const stageMap = await prvStagesFor(db, prvsList.map((p) => p.id));
+  const allStages = prvsList.map((p) => stageMap.get(p.id)!);
+  const dept = resolveDeptParam(sp.dept, actor.roles, allStages.map((s) => s.dept));
+  const shownPrvs = prvsList.filter((p) => dept === 'ALL' || stageMap.get(p.id)!.dept === dept);
   const dueCount = dueInstallments.length + receivedPos.length;
   const canDelete = can(actor, 'prv.delete');
 
@@ -27,16 +34,6 @@ export default async function PrvListPage() {
   const totalAmount = prvsList.reduce((sum, p) => sum + Number(p.netAmount), 0);
 
   const categoryLabels = PRV_CATEGORY_LABELS;
-
-  const statusLabels: Record<string, { label: string; color: string }> = {
-    DRAFT: { label: 'ร่างเอกสาร', color: 'bg-slate-100 text-slate-700' },
-    SUBMITTED: { label: 'ส่งขอเบิก (รอ PM ตรวจ)', color: 'bg-blue-100 text-blue-800' },
-    PM_VERIFIED: { label: 'PM ตรวจแล้ว', color: 'bg-amber-100 text-amber-800' },
-    PURCHASING_REVIEWED: { label: 'จัดซื้อตรวจแล้ว (รอเจ้าของอนุมัติ)', color: 'bg-indigo-100 text-indigo-800' },
-    APPROVED: { label: 'อนุมัติแล้ว (ส่งการเงิน)', color: 'bg-emerald-100 text-emerald-800' },
-    PV_CREATED: { label: 'ออก PV แล้ว', color: 'bg-purple-100 text-purple-800' },
-    REJECTED: { label: 'ไม่อนุมัติ', color: 'bg-rose-100 text-rose-800' },
-  };
 
   return (
     <div className="space-y-6">
@@ -163,6 +160,8 @@ export default async function PrvListPage() {
         </div>
       </GsapReveal>
 
+      {prvsList.length > 0 && <DeptFilterLinks stages={allStages} selected={dept} basePath="/prv" />}
+
       {/* List Table */}
       <div className="rounded-xl bg-white border border-slate-200 overflow-hidden shadow-xs">
         <div className="overflow-x-auto">
@@ -176,22 +175,19 @@ export default async function PrvListPage() {
                 <th className="px-3.5 py-2.5 text-left font-medium">โครงการ</th>
                 <th className="px-3.5 py-2.5 text-right font-medium">ยอดขอเบิก</th>
                 <th className="px-3.5 py-2.5 text-right font-medium">ยอดจ่ายสุทธิ</th>
-                <th className="px-3.5 py-2.5 text-center font-medium">สถานะ</th>
+                <th className="px-3.5 py-2.5 text-center font-medium">อยู่ที่ฝ่าย</th>
                 <th className="px-3.5 py-2.5 text-center font-medium">{canDelete ? 'ดูเอกสาร / ลบ' : 'ดูเอกสาร'}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {prvsList.length === 0 ? (
+              {shownPrvs.length === 0 ? (
                 <tr>
                   <td colSpan={9} className="py-10 text-center text-slate-400">
-                    ยังไม่มีรายการใบขอเบิกเงิน (PRV) ในระบบ
+                    {prvsList.length === 0 ? 'ยังไม่มีรายการใบขอเบิกเงิน (PRV) ในระบบ' : 'ไม่มีใบขอเบิกที่รอฝ่ายนี้'}
                   </td>
                 </tr>
               ) : (
-                prvsList.map((p) => {
-                  const base = statusLabels[p.status] || { label: p.status, color: 'bg-slate-100' };
-                  // After the PM, a claim on a PO goes to purchasing before the owner
-                  const st = p.status === 'PM_VERIFIED' ? { ...base, label: `PM ตรวจแล้ว (${prvWaitingFor(p)})` } : base;
+                shownPrvs.map((p) => {
                   return (
                     <tr key={p.id} className="hover:bg-slate-50/80 transition">
                       <td className="px-3.5 py-2.5 font-mono font-semibold text-blue-700">
@@ -213,9 +209,7 @@ export default async function PrvListPage() {
                         ฿{Number(p.netAmount).toLocaleString('th-TH', { minimumFractionDigits: 2 })}
                       </td>
                       <td className="px-3.5 py-2.5 text-center">
-                        <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold ${st.color}`}>
-                          {st.label}
-                        </span>
+                        <DeptStageBadge stage={stageMap.get(p.id)!} />
                       </td>
                       <td className="px-3.5 py-2.5 text-center">
                         <Link

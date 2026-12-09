@@ -12,6 +12,8 @@ import { getFormTemplates } from '@/server/services/form-templates';
 import { contactLine } from '@/domain/form-templates';
 import { PrintRoot } from '@/components/project-site/report-sheet';
 import { PrvActions } from './prv-actions';
+import { DeptStageBadge } from '@/components/dept-stage-badge';
+import { prvStagesFor } from '@/server/services/dept-stage';
 
 export default async function PrvDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const actor = await requireUser();
@@ -20,6 +22,7 @@ export default async function PrvDetailPage({ params }: { params: Promise<{ id: 
   const [prv, settings, forms] = await Promise.all([getPrvById(db, actor, id), getSettings(db), getFormTemplates(db)]);
   if (!prv) notFound();
   const waiting = prvWaitingFor(prv);
+  const deptStage = (await prvStagesFor(db, [id])).get(id);
   // The person who opened a claim cannot take its next check; say who will instead of showing nothing
   const ownClaimWaiting = prv.requestedBy === actor.id && !prv.allowed.verify && !prv.allowed.review && !prv.allowed.approve;
   const [requesterSign, verifierSign, approverSign] = await prvSigners(db, prv);
@@ -253,6 +256,7 @@ export default async function PrvDetailPage({ params }: { params: Promise<{ id: 
           <ArrowLeft className="h-4 w-4" />
           กลับไปหน้ารายการ PRV
         </Link>
+        {deptStage && <DeptStageBadge stage={deptStage} />}
 
         <PrvActions id={prv.id} vendorId={prv.vendorId} allowed={prv.allowed} payment={prv.payment} onPo={!!prv.poId} />
       </div>

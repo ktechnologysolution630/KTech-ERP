@@ -63,6 +63,8 @@ describe('usage assistant', () => {
     expect(noPoButton).toContain('ใบขอซื้ออนุมัติแล้วขึ้นในหน้าใบสั่งซื้อ PO ทันที');
     const awaiting = searchGuide(index, 'PR อนุมัติแล้วไปอยู่ไหน', ['PURCHASING']).slice(0, 3).map((r) => r.topic.title);
     expect(awaiting).toContain('ใบขอซื้ออนุมัติแล้วขึ้นในหน้าใบสั่งซื้อ PO ทันที');
+    expect(best('เอกสารค้างอยู่ที่ฝ่ายไหน', ['FOREMAN'])).toBe('ป้ายสถานะบอกว่าเอกสารรอฝ่ายไหน');
+    expect(best('PR อนุมัติแล้วถึงไหนแล้ว', ['PM'])).toBe('ป้ายสถานะบอกว่าเอกสารรอฝ่ายไหน');
     expect(searchGuide(index, 'แมว')).toEqual([]);
     expect(searchGuide(index, '   ')).toEqual([]);
   });

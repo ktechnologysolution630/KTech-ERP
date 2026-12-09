@@ -1,5 +1,7 @@
 'use client';
 
+import { DeptStageBadge } from '@/components/dept-stage-badge';
+import { dailyReportStage } from '@/domain/dept-stage';
 import React, { useEffect, useRef, useState, useTransition } from 'react';
 import { ArrowLeft, Cloud, CloudLightning, CloudRain, CloudSun, Droplets, History, ImagePlus, Pencil, Plus, Printer, RefreshCw, Send, Sun, Thermometer, Trash2, Wind } from 'lucide-react';
 import type { DailyWeather, DailyWorkOutcome } from '@/db/schema';
@@ -304,9 +306,7 @@ function ReportList({ projectId, canDelete, onOpen, onEdit }: { projectId: strin
                   </td>
                   <td className="px-3 py-2">{r.createdByName}</td>
                   <td className="px-3 py-2">
-                    <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${r.status === 'SUBMITTED' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>
-                      {r.status === 'SUBMITTED' ? 'ส่งแล้ว' : 'ร่าง'}
-                    </span>
+                    <DeptStageBadge stage={dailyReportStage(r.status)} />
                   </td>
                 </tr>
               ))

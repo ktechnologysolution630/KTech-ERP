@@ -1,12 +1,13 @@
 'use client';
 
+import { DeptStageBadge } from '@/components/dept-stage-badge';
+import { milestoneStage } from '@/domain/dept-stage';
 import React, { useState, useTransition } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, FileSpreadsheet, Pencil, Plus, Printer, Trash2, X } from 'lucide-react';
 import {
   MILESTONE_KIND_LABELS,
-  MILESTONE_STATUS_LABELS,
   canCancelMilestone,
   computeMilestoneAmounts,
   findSplitSource,
@@ -52,14 +53,6 @@ const EMPTY: FormState = {
   note: '',
 };
 
-const STATUS_BADGE: Record<MilestoneStatus, string> = {
-  PLANNED: 'bg-slate-100 text-slate-700',
-  CLAIMED: 'bg-amber-50 text-amber-700',
-  APPROVED: 'bg-blue-50 text-blue-700',
-  PAID: 'bg-emerald-50 text-emerald-700',
-  CANCELLED: 'bg-red-50 text-red-600 line-through',
-};
-
 const baht = (n: number) => n.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const inputClass = 'w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-hidden focus:border-brand';
 
@@ -73,7 +66,6 @@ export function MilestoneSheetClient({ sheet, contractors }: Props) {
 
   const { project, kind, rows, summary, permissions } = sheet;
   const isPay = kind === 'PAY';
-  const labels = MILESTONE_STATUS_LABELS[kind];
   const live = rows.filter((r) => r.status !== 'CANCELLED');
 
   const submit = (fn: () => Promise<MilestoneActionResult>, onOk?: () => void) => {
@@ -267,9 +259,7 @@ export function MilestoneSheetClient({ sheet, contractors }: Props) {
                   </td>
                   <td className="px-3 py-2 text-right font-mono font-semibold">{baht(m.netAmount)}</td>
                   <td className="px-3 py-2">
-                    <span className={`px-2 py-0.5 rounded text-[11px] font-semibold ${STATUS_BADGE[m.status]}`}>
-                      {labels[m.status]}
-                    </span>
+                    <DeptStageBadge stage={milestoneStage(kind, m.status)} />
                   </td>
                   <td className="px-3 py-2 font-mono text-slate-600">{m.paidAt ?? '-'}</td>
                   <td className="px-3 py-2 print:hidden">

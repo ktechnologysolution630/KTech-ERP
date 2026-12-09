@@ -1,3 +1,4 @@
+import { stockReceiveStage, type DeptStage } from '@/domain/dept-stage';
 import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { type Db } from '@/db/client';
@@ -302,6 +303,8 @@ export interface StockDocRow {
   /** Stores the document touches (null = central store), for filtering */
   storeIds: (string | null)[];
   storeName: string;
+  /** A receipt's accounting side: who it waits on (none for issues and transfers) */
+  stage: DeptStage | null;
 }
 
 /** Saved stock documents, newest first, limited to the stores the actor can see */
@@ -348,5 +351,6 @@ export async function listStockDocs(db: Db, actor: SessionUser, limit = 300): Pr
       d.type === 'TRANSFER' || d.type === 'BORROW'
         ? `${store(d.projectId)} → ${store(d.targetProjectId)}`
         : [store(d.projectId), d.type === 'RECEIVE' ? d.warehouseName : ''].filter(Boolean).join(' · '),
+    stage: d.type === 'RECEIVE' ? stockReceiveStage(d.accountingStatus) : null,
   }));
 }

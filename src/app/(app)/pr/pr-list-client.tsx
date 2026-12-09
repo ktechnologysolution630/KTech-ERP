@@ -6,7 +6,9 @@ import Link from 'next/link';
 import { Plus, Folder, ChevronDown, ChevronRight, FileText, Trash2, X } from 'lucide-react';
 import { deletePrsAction } from './actions';
 import type { PrDeleteResult } from '@/server/services/pr-delete';
-import { DocStatusBadge } from '@/components/doc-status-badge';
+import { DeptFilterChips, DeptStageBadge } from '@/components/dept-stage-badge';
+import { defaultDeptFilter, type Dept, type DeptStage } from '@/domain/dept-stage';
+import type { Role } from '@/db/schema';
 import type { PrStatus } from '@/db/schema';
 import { PR_TYPE_META, type PrType } from '@/domain/pr-type';
 import type { OutstandingPrLine } from '@/domain/pr-outstanding';
@@ -24,6 +26,8 @@ interface PrItem {
   prType: PrType;
   note: string;
   createdAt: Date;
+  /** Which department the PR waits on now */
+  stage: DeptStage;
 }
 
 interface ProjectStat {
@@ -42,7 +46,9 @@ export function PrListClient({
   allPrs,
   outstanding = [],
   canDelete = false,
+  roles = [],
 }: {
+  roles?: Role[];
   projectStats: ProjectStat[];
   allPrs: PrItem[];
   /** Requested lines not received in full, for the alert above the list */
@@ -51,6 +57,12 @@ export function PrListClient({
   canDelete?: boolean;
 }) {
   const router = useRouter();
+  const [dept, setDept] = useState<Dept | 'ALL'>(() => defaultDeptFilter(roles, allPrs.map((p) => p.stage.dept)));
+  const shown = (p: PrItem) => dept === 'ALL' || p.stage.dept === dept;
+  const visibleStats = projectStats
+    .map((s) => ({ ...s, prs: s.prs.filter(shown) }))
+    .filter((s) => s.prs.length > 0);
+  const visiblePrs = allPrs.filter(shown);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [confirming, setConfirming] = useState(false);
   const [result, setResult] = useState<PrDeleteResult | null>(null);
@@ -130,6 +142,8 @@ export function PrListClient({
 
       <OutstandingPanel outstanding={outstanding} />
 
+      {allPrs.length > 0 && <DeptFilterChips stages={allPrs.map((p) => p.stage)} value={dept} onChange={setDept} />}
+
       {result && (
         <div role="status" className="flex items-start justify-between gap-3 rounded-lg border border-slate-200 bg-white px-4 py-3 text-xs text-slate-700">
           <div>
@@ -163,14 +177,14 @@ export function PrListClient({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {projectStats.length === 0 ? (
+                {visibleStats.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="py-14 text-center text-slate-400 text-xs">
-                      ยังไม่มีโครงการที่มีใบขอซื้อ PR
+                      {dept === 'ALL' ? 'ยังไม่มีโครงการที่มีใบขอซื้อ PR' : 'ไม่มีใบขอซื้อที่รอฝ่ายนี้'}
                     </td>
                   </tr>
                 ) : (
-                  projectStats.map((p) => {
+                  visibleStats.map((p) => {
                     const isExpanded = !!expandedProjects[p.projectId];
                     return (
                       <React.Fragment key={p.projectId}>
@@ -236,7 +250,7 @@ export function PrListClient({
                                         <span className="text-slate-400 text-[11px]">
                                           ผู้ขอ: {pr.requesterName}
                                         </span>
-                                        <DocStatusBadge status={pr.status} />
+                                        <DeptStageBadge stage={pr.stage} />
                                       </div>
                                     </Link>
                                     </div>
@@ -261,7 +275,7 @@ export function PrListClient({
                 <tr>
                   {canDelete && (
                     <th className="w-10 px-4 py-3">
-                      <input type="checkbox" checked={allPrs.length > 0 && allPrs.every((x) => selected.has(x.id))} onChange={() => toggleMany(allPrs.map((x) => x.id))} aria-label="เลือกทั้งหมด" />
+                      <input type="checkbox" checked={visiblePrs.length > 0 && visiblePrs.every((x) => selected.has(x.id))} onChange={() => toggleMany(visiblePrs.map((x) => x.id))} aria-label="เลือกทั้งหมด" />
                     </th>
                   )}
                   <th className="px-4 py-3 text-left font-medium">เลขที่ PR</th>
@@ -269,18 +283,18 @@ export function PrListClient({
                   <th className="px-4 py-3 text-left font-medium">โครงการ</th>
                   <th className="px-4 py-3 text-left font-medium">ผู้ขอซื้อ</th>
                   <th className="px-4 py-3 text-left font-medium">วันที่</th>
-                  <th className="px-4 py-3 text-center font-medium">สถานะ</th>
+                  <th className="px-4 py-3 text-center font-medium">อยู่ที่ฝ่าย</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {allPrs.length === 0 ? (
+                {visiblePrs.length === 0 ? (
                   <tr>
                     <td colSpan={canDelete ? 7 : 6} className="py-12 text-center text-slate-400 text-xs">
                       ยังไม่มีรายการใบขอซื้อ PR
                     </td>
                   </tr>
                 ) : (
-                  allPrs.map((pr) => (
+                  visiblePrs.map((pr) => (
                     <tr key={pr.id} className={`hover:bg-slate-50 transition ${selected.has(pr.id) ? 'bg-red-50/50' : ''}`}>
                       {canDelete && <td className="px-4 py-3">{tick(pr.id, pr.number)}</td>}
                       <td className="px-4 py-3 font-mono font-bold text-brand">
@@ -299,7 +313,7 @@ export function PrListClient({
                         })}
                       </td>
                       <td className="px-4 py-3 text-center">
-                        <DocStatusBadge status={pr.status} />
+                        <DeptStageBadge stage={pr.stage} />
                       </td>
                     </tr>
                   ))

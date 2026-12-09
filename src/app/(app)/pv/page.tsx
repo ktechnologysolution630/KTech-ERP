@@ -3,7 +3,9 @@ import { getDb } from '@/db/client';
 import { formatThaiDate } from '@/domain/thai';
 import { requireUser } from '@/server/auth/current-user';
 import { listPvs } from '@/server/services/pv';
-import { DocStatusBadge } from '@/components/doc-status-badge';
+import { DeptFilterLinks, DeptStageBadge } from '@/components/dept-stage-badge';
+import { resolveDeptParam } from '@/domain/dept-stage';
+import { pvStagesFor } from '@/server/services/dept-stage';
 import { formatMoneyDisplay } from '@/domain/money';
 import { can } from '@/server/policy';
 import { BulkDeleteBar, BulkDeleteProvider, SelectAllBox, SelectBox } from '@/components/bulk-delete';
@@ -14,17 +16,21 @@ import { listCreditBillsToPay, listGoodsPosToPay } from '@/server/services/po-pa
 import { listOpenPayables } from '@/server/services/payable';
 import { payGoodsPoAction } from './actions';
 
-export default async function PvListPage({ searchParams }: { searchParams: Promise<{ error?: string | string[] }> }) {
+export default async function PvListPage({ searchParams }: { searchParams: Promise<{ error?: string | string[]; dept?: string | string[] }> }) {
   const sp = await searchParams;
   const actor = await requireUser();
   const db = await getDb();
   const canPay = can(actor, 'pv.manage');
-  const [items, goodsPos, openPayables, creditBills] = await Promise.all([
+  const [allPvs, goodsPos, openPayables, creditBills] = await Promise.all([
     listPvs(db, actor),
     listGoodsPosToPay(db, actor),
     canPay ? listOpenPayables(db, actor, {}) : Promise.resolve([]),
     listCreditBillsToPay(db, actor),
   ]);
+  const stageMap = await pvStagesFor(db, allPvs.map((pv) => pv.id));
+  const allStages = allPvs.map((pv) => stageMap.get(pv.id)!);
+  const dept = resolveDeptParam(sp.dept, actor.roles, allStages.map((x) => x.dept));
+  const items = allPvs.filter((pv) => dept === 'ALL' || stageMap.get(pv.id)!.dept === dept);
   // Approved PRVs (ขอจ้างช่าง / ขอจ้างแจ้งค่าแรง ค่าของ) whose debt is waiting for a PV
   const prvPayables = openPayables.filter((p) => p.prvId);
   // Owner and admin: a voucher not yet approved, or a cancelled one, can be removed for good
@@ -190,6 +196,8 @@ export default async function PvListPage({ searchParams }: { searchParams: Promi
         </div>
       )}
 
+      {allPvs.length > 0 && <DeptFilterLinks stages={allStages} selected={dept} basePath="/pv" />}
+
       <div className="rounded-xl border border-slate-200 bg-white overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="bg-slate-50 text-slate-600 text-xs">
@@ -204,7 +212,7 @@ export default async function PvListPage({ searchParams }: { searchParams: Promi
               <th className="px-4 py-3 text-right">ยอดรวม</th>
               <th className="px-4 py-3 text-right">หัก ณ ที่จ่าย</th>
               <th className="px-4 py-3 text-right">ยอดจ่ายสุทธิ</th>
-              <th className="px-4 py-3 text-left">สถานะ</th>
+              <th className="px-4 py-3 text-left">อยู่ที่ฝ่าย</th>
               <th className="px-4 py-3 text-left">วันที่จ่าย</th>
             </tr>
           </thead>
@@ -212,7 +220,7 @@ export default async function PvListPage({ searchParams }: { searchParams: Promi
             {items.length === 0 ? (
               <tr>
                 <td colSpan={canDelete ? 8 : 7} className="px-4 py-8 text-center text-slate-500">
-                  ยังไม่มีใบสำคัญจ่าย
+                  {allPvs.length === 0 ? 'ยังไม่มีใบสำคัญจ่าย' : 'ไม่มีใบสำคัญจ่ายที่รอฝ่ายนี้'}
                 </td>
               </tr>
             ) : (
@@ -242,7 +250,7 @@ export default async function PvListPage({ searchParams }: { searchParams: Promi
                     ฿{formatMoneyDisplay(pv.net)}
                   </td>
                   <td className="px-4 py-3">
-                    <DocStatusBadge status={pv.status} />
+                    <DeptStageBadge stage={stageMap.get(pv.id)!} />
                   </td>
                   <td className="px-4 py-3 text-xs text-slate-600">
                     {pv.paidAt ? pv.paidAt : formatThaiDate(pv.createdAt)}

@@ -16,6 +16,8 @@ import { SignedRow } from '@/components/signed-row';
 import { pvSigners } from '@/server/services/doc-signers';
 import { CommentBox } from '@/components/comment-box';
 import { DocStatusBadge } from '@/components/doc-status-badge';
+import { DeptStageBadge } from '@/components/dept-stage-badge';
+import { pvStagesFor } from '@/server/services/dept-stage';
 import { formatMoneyDisplay } from '@/domain/money';
 import {
   addPvCommentAction,
@@ -54,6 +56,7 @@ export default async function PvDetailPage({
   const earliestDue = pv.lines.map((l) => l.dueDate).sort()[0];
   const paysEarly = !!earliestDue && earliestDue > today;
 
+  const deptStage = (await pvStagesFor(db, [id])).get(id);
   return (
     <div className="space-y-6">
       <ActionErrorBanner message={actionError} clearHref={`/pv/${id}`} />
@@ -62,6 +65,7 @@ export default async function PvDetailPage({
           <div className="flex items-center gap-2">
             <h1 className="text-xl font-bold text-slate-900">{pv.number}</h1>
             <DocStatusBadge status={pv.status} />
+            {deptStage && <DeptStageBadge stage={deptStage} />}
           </div>
           <p className="text-xs text-slate-600 mt-1">
             ผู้ขาย: {pv.vendorName}

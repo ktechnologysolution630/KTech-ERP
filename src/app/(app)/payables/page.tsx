@@ -2,6 +2,8 @@ import Link from 'next/link';
 import { getDb } from '@/db/client';
 import { requireUser } from '@/server/auth/current-user';
 import { listOpenPayables } from '@/server/services/payable';
+import { payableStagesFor } from '@/server/services/dept-stage';
+import { DeptStageBadge } from '@/components/dept-stage-badge';
 import { formatMoneyDisplay } from '@/domain/money';
 import { can } from '@/server/policy';
 import { BulkDeleteBar, BulkDeleteProvider, SelectAllBox, SelectBox } from '@/components/bulk-delete';
@@ -22,6 +24,7 @@ export default async function PayablesPage() {
   const actor = await requireUser();
   const db = await getDb();
   const payables = await listOpenPayables(db, actor, {});
+  const stageMap = await payableStagesFor(db, payables.map((p) => p.id));
   // Owner and admin: a prepaid or instalment request no voucher took can be removed for good
   const canDelete = can(actor, 'data.delete');
   const label = (p: (typeof payables)[number]) =>
@@ -65,12 +68,13 @@ export default async function PayablesPage() {
               <th className="px-4 py-3 text-right">ก่อน VAT</th>
               <th className="px-4 py-3 text-right">VAT</th>
               <th className="px-4 py-3 text-right">ยอดรวม</th>
+              <th className="px-4 py-3 text-left">อยู่ที่ฝ่าย</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {payables.length === 0 ? (
               <tr>
-                <td colSpan={canDelete ? 8 : 7} className="px-4 py-8 text-center text-slate-500">
+                <td colSpan={canDelete ? 9 : 8} className="px-4 py-8 text-center text-slate-500">
                   ไม่มีรายการตั้งหนี้ค้างทำจ่าย
                 </td>
               </tr>
@@ -104,6 +108,9 @@ export default async function PayablesPage() {
                   <td className="px-4 py-3 text-right">฿{formatMoneyDisplay(p.vat)}</td>
                   <td className="px-4 py-3 text-right font-semibold">
                     ฿{formatMoneyDisplay(p.gross)}
+                  </td>
+                  <td className="px-4 py-3">
+                    <DeptStageBadge stage={stageMap.get(p.id)!} />
                   </td>
                 </tr>
               ))

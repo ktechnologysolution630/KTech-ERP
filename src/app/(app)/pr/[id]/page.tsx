@@ -22,6 +22,8 @@ import { getFormTemplates } from '@/server/services/form-templates';
 import { labelSigners, prFormKind } from '@/domain/form-templates';
 import { CommentBox } from '@/components/comment-box';
 import { DocStatusBadge } from '@/components/doc-status-badge';
+import { DeptStageBadge } from '@/components/dept-stage-badge';
+import { prStagesFor } from '@/server/services/dept-stage';
 import { canEditPr } from '../edit-rule';
 import { loadOrNotFound } from '@/app/(app)/or-not-found';
 import {
@@ -89,6 +91,7 @@ export default async function PrDetailPage({
       : 'เจ้าของอนุมัติให้ซื้อเกิน BOQ แล้ว';
   const canEdit = canEditPr(actor, pr);
 
+  const deptStage = (await prStagesFor(db, [id])).get(id);
   return (
     <div className="space-y-6">
       <ActionErrorBanner message={actionError} clearHref={`/pr/${id}`} />
@@ -97,6 +100,7 @@ export default async function PrDetailPage({
           <div className="flex items-center gap-2">
             <h1 className="text-xl font-bold text-slate-900">{pr.number}</h1>
             <DocStatusBadge status={pr.status} />
+            {deptStage && <DeptStageBadge stage={deptStage} />}
             <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-brand">{PR_TYPE_META[pr.prType].label}</span>
             {pr.status === 'APPROVED' && (
               <DocStatusBadge

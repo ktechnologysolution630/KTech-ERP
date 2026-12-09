@@ -25,6 +25,8 @@ import { PriceIncreasePanel } from '@/components/price-increase';
 import { listPoPriceIncreases } from '@/server/services/price-history';
 import { CommentBox } from '@/components/comment-box';
 import { DocStatusBadge } from '@/components/doc-status-badge';
+import { DeptStageBadge } from '@/components/dept-stage-badge';
+import { poStagesFor } from '@/server/services/dept-stage';
 import { formatMoneyDisplay } from '@/domain/money';
 import { PoSummaryCard } from '@/components/po-summary-card';
 import { BoqOverrunPanel } from '@/components/boq-overrun-panel';
@@ -122,6 +124,7 @@ export default async function PoDetailPage({
     isWaitingApproval &&
     can(actor, 'po.approve', { createdBy: po.createdBy });
 
+  const deptStage = (await poStagesFor(db, [id])).get(id);
   return (
     <div className="space-y-6">
       <ActionErrorBanner message={actionError} clearHref={`/po/${id}`} />
@@ -130,6 +133,7 @@ export default async function PoDetailPage({
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-xl font-bold text-slate-900">{po.number}</h1>
             <DocStatusBadge status={po.status} />
+            {deptStage && <DeptStageBadge stage={deptStage} />}
             {po.closedShort && (
               <DocStatusBadge status="CLOSED" customLabel="ปิดยอดค้างรับแล้ว" />
             )}

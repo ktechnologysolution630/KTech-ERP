@@ -4,13 +4,14 @@ import { requireUser } from '@/server/auth/current-user';
 import { can } from '@/server/policy';
 import { listBoqOverrunRequests } from '@/server/services/boq-overrun';
 import { apAmount } from '@/domain/boq-overrun';
+import { ownerRequestStage } from '@/domain/dept-stage';
+import { DeptStageBadge } from '@/components/dept-stage-badge';
 import { ApDecisionButtons } from '@/components/boq-overrun-panel';
 import { BulkDeleteBar, BulkDeleteProvider, SelectAllBox, SelectBox } from '@/components/bulk-delete';
 import { deleteBoqOverrunRequestsAction } from '@/app/(app)/delete-actions';
 
 const baht = (n: number) => n.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-const STATUS_LABEL = { PENDING: 'รออนุมัติ', APPROVED: 'อนุมัติแล้ว', REJECTED: 'ไม่อนุมัติ', CANCELLED: 'ยกเลิก' } as const;
 
 export default async function PurchasingApPage() {
   const actor = await requireUser();
@@ -145,7 +146,7 @@ export default async function PurchasingApPage() {
                       {canDecide && r.status === 'PENDING' ? (
                         <ApDecisionButtons request={r} />
                       ) : (
-                        <span className="font-medium">{STATUS_LABEL[r.status]}</span>
+                        <DeptStageBadge stage={ownerRequestStage(r.status)} />
                       )}
                     </td>
                   </tr>

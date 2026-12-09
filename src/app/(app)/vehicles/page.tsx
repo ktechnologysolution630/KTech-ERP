@@ -1,7 +1,9 @@
+import { DeptStageBadge } from '@/components/dept-stage-badge';
+import { tripStage } from '@/domain/dept-stage';
 import Link from 'next/link';
 import { AlertTriangle, Plus } from 'lucide-react';
 import { getDb } from '@/db/client';
-import { formatThaiDateTime, TRIP_STATUS_LABEL, TRIP_STATUS_TONE, type TripStatus } from '@/domain/vehicle';
+import { formatThaiDateTime, type TripStatus } from '@/domain/vehicle';
 import { requireUser } from '@/server/auth/current-user';
 import { can } from '@/server/policy';
 import { listTrips } from '@/server/services/vehicles';
@@ -82,7 +84,7 @@ export default async function VehicleTripsPage({ searchParams }: { searchParams:
                     <p className="text-sm font-bold text-slate-900">{t.plateNo || t.vehicleCode}</p>
                     <p className="text-slate-500">{t.vehicleName}</p>
                   </div>
-                  <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${TRIP_STATUS_TONE[t.status]}`}>{TRIP_STATUS_LABEL[t.status]}</span>
+                  <span className="shrink-0"><DeptStageBadge stage={tripStage(t.status)} /></span>
                 </div>
                 <p className="mt-2 line-clamp-2 font-medium text-slate-800">{t.purpose}</p>
                 <dl className="mt-2 space-y-0.5 text-slate-600">

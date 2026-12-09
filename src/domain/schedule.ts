@@ -12,8 +12,8 @@ export type TaskStatus = (typeof TASK_STATUSES)[number];
 export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
   TODO: 'รอดำเนินการ',
   IN_PROGRESS: 'กำลังดำเนินการ',
-  IN_REVIEW: 'รอตรวจสอบ',
-  PENDING_APPROVAL: 'รออนุมัติ',
+  IN_REVIEW: 'รอ PM ตรวจงาน',
+  PENDING_APPROVAL: 'รอผู้บริหารอนุมัติ',
   DONE: 'เสร็จสิ้น',
   REJECTED: 'ไม่อนุมัติ',
 };
