@@ -59,6 +59,8 @@ describe('usage assistant', () => {
 
   test('says nothing rather than a random topic', () => {
     expect(best('แก้ PO แล้วยอดไม่เปลี่ยน', ['PURCHASING'])).toBe('แก้ PO ที่อนุมัติแล้ว (ปรับราคา / จำนวน)');
+    const noPoButton = searchGuide(index, 'ปุ่มสร้าง PO หายไปไหน', ['PURCHASING']).slice(0, 3).map((r) => r.topic.title);
+    expect(noPoButton).toContain('เปิด PO จากใบขอซื้อเท่านั้น (หน้าใบสั่งซื้อ PO)');
     expect(searchGuide(index, 'แมว')).toEqual([]);
     expect(searchGuide(index, '   ')).toEqual([]);
   });

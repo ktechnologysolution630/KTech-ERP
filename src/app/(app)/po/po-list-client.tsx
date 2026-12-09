@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { ShoppingCart, Search, Folder, ChevronDown, ChevronRight, FileText } from 'lucide-react';
+import { Search, Folder, ChevronDown, ChevronRight, FileText } from 'lucide-react';
 import { DocStatusBadge } from '@/components/doc-status-badge';
 import type { PoStatus } from '@/db/schema';
 import { BulkDeleteBar, BulkDeleteProvider, SelectAllBox, SelectBox } from '@/components/bulk-delete';
@@ -101,13 +101,6 @@ export function PoListClient({
             </button>
           )}
 
-          <Link
-            href="/po/new"
-            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-brand hover:bg-brand-hover text-white text-xs font-semibold shadow-sm transition active:scale-[0.98]"
-          >
-            <ShoppingCart className="w-4 h-4" />
-            <span>สร้างใบสั่งซื้อ PO</span>
-          </Link>
         </div>
       </div>
 
