@@ -15,7 +15,7 @@ describe('usage assistant', () => {
     expect(po.lines.join(' ')).toMatch(/\[\[[^\]]+\]\]/);
     expect(po.roles.length).toBeGreaterThan(0);
     // Cards in a work line point to the next step
-    expect(topics.find((t) => t.id === po.nextId)?.title).toBe('หัวหน้าจัดซื้อตรวจ แล้วผู้มีอำนาจอนุมัติ');
+    expect(topics.find((t) => t.id === po.nextId)?.title).toBe('หัวหน้าจัดซื้อตรวจ แล้วเจ้าของอนุมัติ');
   });
 
   test('answers common questions with the right topic', () => {
@@ -37,7 +37,7 @@ describe('usage assistant', () => {
     expect(best('PO เครดิต 30 วันจ่ายเมื่อไหร่', ['FINANCE'])).toMatch(/เครดิต รอครบกำหนด/);
     expect(best('สินค้าเครดิต 30 อยู่ตรงไหน', ['OWNER'])).toMatch(/เครดิต/);
     expect(best('นำเข้า PDF ใบสั่งซื้อเก่า', ['PURCHASING'])).toMatch(/นำเข้า PDF ใบสั่งซื้อ/);
-    expect(best('PO เกินงบ BOQ ใครอนุมัติ', ['PURCHASING'])).toMatch(/เกินงบ/);
+    expect(best('PO เกินงบ BOQ ใครอนุมัติ', ['PURCHASING'])).toMatch(/เจ้าของอนุมัติ/);
     expect(best('แก้รายงานประจำวันที่ส่งแล้ว', ['FOREMAN'])).toBe('รายงานประจำวัน');
     expect(best('ทำไมไม่เห็นราคาสต็อก', ['FOREMAN'])).toMatch(/ไม่เห็นราคา/);
     expect(best('ดูสต็อกแต่ละคลัง', ['FOREMAN'])).toMatch(/ทีละคลัง/);

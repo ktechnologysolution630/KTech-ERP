@@ -31,7 +31,7 @@ describe('receipt service', () => {
     });
     await submitPo(db, f.users.buyer, po.id);
     await reviewPo(db, f.users.buyerHead, po.id);
-    await approvePo(db, f.users.buyerHead, po.id);
+    await approvePo(db, f.users.owner, po.id);
     const poDoc = await getPo(db, f.users.buyer, po.id);
     return { poId: po.id, poLineId: poDoc.lines[0].id };
   }

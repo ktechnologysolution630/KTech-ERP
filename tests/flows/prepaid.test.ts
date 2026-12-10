@@ -35,7 +35,7 @@ describe('e2e flow: prepaid PO', () => {
     await reviewPo(db, f.users.buyerHead, po.id);
 
     // No amount limit: the purchasing head approves an office PO of 53,500 without the owner
-    await approvePo(db, f.users.buyerHead, po.id);
+    await approvePo(db, f.users.owner, po.id);
 
     const payableId = await requestPrepaid(db, f.users.buyer, po.id);
     const pv = await createPv(db, f.users.finance, {

@@ -82,7 +82,7 @@ async function billedPo(db: Db, f: SeededBasics, invoiceNo = 'IV-001') {
   });
   await submitPo(db, f.users.buyer, po.id);
   await reviewPo(db, f.users.buyerHead, po.id);
-  await approvePo(db, f.users.buyerHead, po.id);
+  await approvePo(db, f.users.owner, po.id);
   await receiveAll(db, f.users.foreman, po.id);
   const inv = await createInvoice(db, f.users.finance, { poId: po.id, invoiceNo, invoiceDate: '2026-11-02', beforeVat: D(1000), vat: D(70) });
   const [payable] = await listOpenPayables(db, f.users.finance, {});
@@ -280,7 +280,7 @@ describe('wiping all accounting documents', () => {
     });
     await submitPo(db, f.users.buyer, instPo.id);
     await reviewPo(db, f.users.buyerHead, instPo.id);
-    await approvePo(db, f.users.buyerHead, instPo.id);
+    await approvePo(db, f.users.owner, instPo.id);
     const inst = (await getPo(db, f.users.buyer, instPo.id)).installments[0]!;
     const instPayable = await requestInstallment(db, f.users.buyer, inst.id);
     const instPv = await createPv(db, f.users.finance, { vendorId: f.vendorCo, payableIds: [instPayable] });

@@ -39,7 +39,7 @@ describe('resetting the whole system', () => {
     });
     await submitPo(db, f.users.buyer, po.id);
     await reviewPo(db, f.users.buyerHead, po.id);
-    await approvePo(db, f.users.buyerHead, po.id);
+    await approvePo(db, f.users.owner, po.id);
     await receiveAll(db, f.users.foreman, po.id);
 
     // A deleted document's number is normally never handed out again
@@ -98,7 +98,7 @@ describe('resetting the whole system', () => {
     });
     await submitPo(db, f.users.buyer, po.id);
     await reviewPo(db, f.users.buyerHead, po.id);
-    await approvePo(db, f.users.buyerHead, po.id);
+    await approvePo(db, f.users.owner, po.id);
     await receiveAll(db, f.users.foreman, po.id);
     const sale = await createSalesDoc(db, f.users.finance, { kind: 'TI', docDate: '2026-11-10', customerName: 'ลูกค้า', vatMode: 'EXCLUSIVE', lines: [{ name: 'งาน', qty: 1, unitPrice: 1000 }] });
     await cancelSalesDoc(db, f.users.finance, sale.id, 'ทดสอบ');

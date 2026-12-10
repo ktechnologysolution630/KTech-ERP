@@ -49,7 +49,7 @@ describe('close-short service', () => {
     });
     await submitPo(db, f.users.buyer, po.id);
     await reviewPo(db, f.users.buyerHead, po.id);
-    await approvePo(db, f.users.buyerHead, po.id);
+    await approvePo(db, f.users.owner, po.id);
     const poDoc = await getPo(db, f.users.buyer, po.id);
     const poLineId = poDoc.lines[0]!.id;
 
@@ -97,7 +97,7 @@ describe('close-short service', () => {
     });
     await submitPo(db, f.users.buyer, po.id);
     await reviewPo(db, f.users.buyerHead, po.id);
-    await approvePo(db, f.users.buyerHead, po.id);
+    await approvePo(db, f.users.owner, po.id);
 
     await expect(
       requestCloseShort(db, f.users.buyer, po.id, 'ยังไม่ได้รับของเลย'),
@@ -140,7 +140,7 @@ describe('close-short service', () => {
     });
     await submitPo(db, f.users.buyer, po.id);
     await reviewPo(db, f.users.buyerHead, po.id);
-    await approvePo(db, f.users.buyerHead, po.id);
+    await approvePo(db, f.users.owner, po.id);
     const poDoc = await getPo(db, f.users.buyer, po.id);
 
     // Receive only 40 units

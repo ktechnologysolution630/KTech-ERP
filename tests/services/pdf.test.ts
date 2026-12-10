@@ -44,7 +44,7 @@ describe('pdf service', () => {
     });
     await submitPo(db, f.users.buyer, po.id);
     await reviewPo(db, f.users.buyerHead, po.id);
-    await approvePo(db, f.users.buyerHead, po.id);
+    await approvePo(db, f.users.owner, po.id);
 
     const poBuf = await renderDocPdf(db, f.users.buyer, 'po', po.id);
     expect(poBuf.subarray(0, 4).toString()).toBe('%PDF');
@@ -162,7 +162,7 @@ describe('PO and PR pdfs print the K TECH form', () => {
     });
     await submitPo(db, f.users.buyer, po.id);
     await reviewPo(db, f.users.buyerHead, po.id);
-    await approvePo(db, f.users.buyerHead, po.id);
+    await approvePo(db, f.users.owner, po.id);
 
     const text = await pdfText(await renderDocPdf(db, f.users.buyer, 'po', po.id));
 

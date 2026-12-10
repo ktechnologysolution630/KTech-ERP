@@ -66,7 +66,7 @@ describe('department badges follow the work across departments', () => {
     await submitPo(db, f.users.buyer, poId);
     expect(await prLabel(prId)).toMatchObject({ dept: 'PURCHASING_HEAD', label: 'รอหัวหน้าจัดซื้อตรวจ' });
     await reviewPo(db, f.users.buyerHead, poId);
-    expect(await poLabel(poId)).toMatchObject({ dept: 'PURCHASING_HEAD' });
+    expect(await poLabel(poId)).toMatchObject({ dept: 'OWNER', label: 'รอเจ้าของอนุมัติ' });
     await approvePo(db, f.users.owner, poId);
 
     // Cash goods: paid on a PV straight away

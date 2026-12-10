@@ -1,19 +1,15 @@
-import { describe, expect, test } from 'vitest';
-import { poApprovalWaitsOn, poFallsToOwner } from '@/domain/po-approval';
+import { describe, expect, it } from 'vitest';
+import { isPoApproverRole, PO_APPROVER_ROLES } from '@/domain/po-approval';
 
-describe('po approval routing', () => {
-  test('the owner only steps in when no other head or GM can approve', () => {
-    expect(poFallsToOwner('buyer', ['head'])).toBe(false);
-    expect(poFallsToOwner('head', ['head'])).toBe(true);
-    expect(poFallsToOwner('buyer', [])).toBe(true);
+describe('PO approval: the owner approves every PO after the purchasing head', () => {
+  it('only the owner gives a PO its final approval', () => {
+    expect(PO_APPROVER_ROLES).toEqual(['OWNER']);
+    expect(isPoApproverRole(['OWNER'])).toBe(true);
   });
 
-  test('queues a PO for the head, and for the owner only as the fallback', () => {
-    const head = { roles: ['PURCHASING_HEAD'] };
-    const owner = { roles: ['OWNER'] };
-    expect(poApprovalWaitsOn(head, 'buyer', ['head'], true)).toBe(true);
-    expect(poApprovalWaitsOn(owner, 'buyer', ['head'], true)).toBe(false);
-    expect(poApprovalWaitsOn(owner, 'head', ['head'], true)).toBe(true);
-    expect(poApprovalWaitsOn(head, 'head', ['head'], false)).toBe(false);
+  it('the purchasing head and the GM never give the final approval', () => {
+    expect(isPoApproverRole(['PURCHASING_HEAD'])).toBe(false);
+    expect(isPoApproverRole(['GENERAL_MANAGER'])).toBe(false);
+    expect(isPoApproverRole(['PURCHASING', 'PURCHASING_HEAD', 'ADMIN'])).toBe(false);
   });
 });

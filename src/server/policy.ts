@@ -196,11 +196,9 @@ function canOwn(u: SessionUser, action: Action, ctx: PolicyContext = {}): boolea
       return !(ctx.createdBy && ctx.createdBy === u.id);
     }
     case 'po.approve': {
-      // Any amount: the purchasing head (or GM) approves a PO they did not open themselves. The owner
-      // only has to step in on a PO that takes a BOQ category over budget, through its AP.
-      if (hasRole(u, ['OWNER'])) return true;
-      if (!hasRole(u, ['PURCHASING_HEAD', 'GENERAL_MANAGER'])) return false;
-      return !(ctx.createdBy && ctx.createdBy === u.id);
+      // The owner gives every PO its final approval, after the purchasing head has checked it
+      // (po.review). Nobody else approves a PO, whatever its amount.
+      return hasRole(u, ['OWNER']);
     }
     case 'receipt.create': {
       if (ctx.projectId === null) {

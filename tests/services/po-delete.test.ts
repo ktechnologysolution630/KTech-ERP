@@ -35,7 +35,7 @@ async function makeApprovedPo(db: TestDb, f: Fixtures, paymentType: 'CREDIT' | '
   const po = await makePo(db, f, paymentType);
   await submitPo(db, f.users.buyer, po.id);
   await reviewPo(db, f.users.buyerHead, po.id);
-  await approvePo(db, f.users.buyerHead, po.id);
+  await approvePo(db, f.users.owner, po.id);
   return po;
 }
 

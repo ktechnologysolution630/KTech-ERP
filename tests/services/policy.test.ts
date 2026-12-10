@@ -57,8 +57,8 @@ describe('general manager', () => {
     }
   });
 
-  test('approves a PO at any amount, but never their own', () => {
-    expect(can(manager, 'po.approve', { createdBy: 'someone' })).toBe(true);
+  test('never gives a PO its final approval: the owner does', () => {
+    expect(can(manager, 'po.approve', { createdBy: 'someone' })).toBe(false);
     expect(can(manager, 'po.approve', { createdBy: manager.id })).toBe(false);
   });
 
@@ -83,13 +83,16 @@ describe('policy', () => {
     ).toThrow(DomainError);
   });
 
-  test('purchasing head approves a PO at any amount, not their own', async () => {
+  test('purchasing head checks a PO (not their own); only the owner approves it, in every case', async () => {
     const db = await createTestDb();
     const s = await seedBasics(db);
     const f = s.users;
-    expect(can(f.buyerHead, 'po.approve', { createdBy: f.buyer.id })).toBe(true);
-    expect(can(f.owner, 'po.approve', { createdBy: f.owner.id })).toBe(true);
+    expect(can(f.buyerHead, 'po.review', { createdBy: f.buyer.id })).toBe(true);
+    expect(can(f.buyerHead, 'po.review', { createdBy: f.buyerHead.id })).toBe(false);
+    expect(can(f.buyerHead, 'po.approve', { createdBy: f.buyer.id })).toBe(false);
     expect(can(f.buyerHead, 'po.approve', { createdBy: f.buyerHead.id })).toBe(false);
+    expect(can(f.owner, 'po.approve', { createdBy: f.buyer.id })).toBe(true);
+    expect(can(f.owner, 'po.approve', { createdBy: f.owner.id })).toBe(true);
     expect(can(f.buyer, 'po.approve', { createdBy: f.owner.id })).toBe(false);
   });
 

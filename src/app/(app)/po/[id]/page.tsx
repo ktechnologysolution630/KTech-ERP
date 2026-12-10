@@ -205,7 +205,7 @@ export default async function PoDetailPage({
       {po.status === 'PENDING_REVIEW' && (
         <ApprovalBar
           canApprove={canReview}
-          approverHint="รอหัวหน้าจัดซื้อตรวจสอบ: เมื่ออนุมัติแล้วจะส่งต่อให้เจ้าของอนุมัติ (ผู้เปิด PO ตรวจเองไม่ได้)"
+          approverHint="รอหัวหน้าจัดซื้อตรวจสอบ: เมื่ออนุมัติแล้วจะส่งต่อให้เจ้าของอนุมัติทุกใบ (ผู้เปิด PO ตรวจเองไม่ได้)"
           onApprove={async () => {
             'use server';
             return messageOnRefusal(() => reviewPoAction(id));
@@ -220,7 +220,7 @@ export default async function PoDetailPage({
       {isWaitingApproval && (
         <ApprovalBar
           canApprove={canApprove}
-          approverHint="หัวหน้าจัดซื้ออนุมัติได้ทุกยอด (ผู้เปิดอนุมัติเองไม่ได้) ถ้าทำให้หมวด BOQ เกินงบ ต้องให้เจ้าของอนุมัติใบ AP ก่อน"
+          approverHint="รอเจ้าของอนุมัติ: เจ้าของอนุมัติ PO ทุกใบหลังหัวหน้าจัดซื้อตรวจแล้ว ถ้าทำให้หมวด BOQ เกินงบ ต้องอนุมัติใบ AP ก่อน"
           onApprove={async () => {
             'use server';
             return messageOnRefusal(() => approvePoAction(id));
