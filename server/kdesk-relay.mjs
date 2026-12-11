@@ -14,6 +14,7 @@ const AUTH_TIMEOUT_MS = 60_000; // time the host has to answer (consent dialog)
 const HELLO_TIMEOUT_MS = 15_000;
 const PING_MS = 20_000; // keeps proxies (Render) from closing idle sockets
 const SESSION_COOKIE = 'ktec_session';
+export const MIN_PASSWORD_LEN = 8; // KTec-Remote makes 8-character passwords and refuses shorter ones
 
 /** @typedef {{ id: string, ws: import('ws').WebSocket, peer: import('ws').WebSocket | null, pending: Map<string, import('ws').WebSocket>, fails: number, lockedUntil: number }} Host */
 
@@ -103,6 +104,15 @@ function onAuthResult(host, msg) {
   const viewer = host.pending.get(msg.session);
   if (!viewer) return;
   host.pending.delete(msg.session);
+  // The person at that computer must have pressed "allow". A host that does not say so (an old
+  // KTec-Remote, or one changed to skip the question) is refused, so no session starts unseen.
+  if (msg.ok && msg.consent !== true) {
+    console.warn(`[kdesk] host ${host.id} allowed a session without asking its user; refused`);
+    send(viewer, { type: 'auth_fail', reason: 'host_outdated' });
+    send(host.ws, { type: 'session_end', session: msg.session });
+    viewer.close();
+    return;
+  }
   if (msg.ok) {
     if (host.peer) {
       send(viewer, { type: 'auth_fail', reason: 'busy' });
@@ -118,15 +128,17 @@ function onAuthResult(host, msg) {
     return;
   }
   const reason = msg.reason || 'denied';
-  if (reason === 'bad_password') {
-    host.fails += 1;
-    if (host.fails >= MAX_FAILS) {
-      host.lockedUntil = Date.now() + LOCK_MS;
-      host.fails = 0;
-    }
-  }
+  if (reason === 'bad_password') countFail(host);
   send(viewer, { type: 'auth_fail', reason });
   viewer.close();
+}
+
+function countFail(host) {
+  host.fails += 1;
+  if (host.fails >= MAX_FAILS) {
+    host.lockedUntil = Date.now() + LOCK_MS;
+    host.fails = 0;
+  }
 }
 
 // -------------------------------------------------------------- viewer side
@@ -136,13 +148,19 @@ function handleViewer(ws, hello, req) {
   if (!host) return fail(ws, 'not_found');
   if (Date.now() < host.lockedUntil) return fail(ws, 'locked');
   if (host.peer) return fail(ws, 'busy');
+  const password = String(hello.password ?? '');
+  // Never asked of the host: a blank or short password cannot be right, and still counts as a wrong try
+  if (password.length < MIN_PASSWORD_LEN) {
+    countFail(host);
+    return fail(ws, 'bad_password');
+  }
 
   const session = randomBytes(8).toString('hex');
   host.pending.set(session, ws);
   send(host.ws, {
     type: 'auth_request',
     session,
-    password: String(hello.password ?? ''),
+    password,
     viewer_addr: remoteAddr(req),
     viewer_name: String(hello.name ?? '').slice(0, 40),
   });

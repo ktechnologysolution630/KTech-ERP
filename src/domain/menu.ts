@@ -250,3 +250,6 @@ export function blockedMenuFor(hidden: readonly MenuKey[], pathname: string, tab
 
 /** Where someone goes after logging in without a page to return to. */
 export const landingPathFor = (hidden: readonly MenuKey[]): string => (isMenuVisible(hidden, 'STOCK_OVERVIEW') ? '/stock' : '/inbox');
+
+/** Shown when the proxy could not find out which menus a user may open, and so held the request back */
+export const MENU_CHECK_FAILED_MESSAGE = 'ระบบตรวจสิทธิ์เมนูไม่สำเร็จชั่วคราว กรุณารอสักครู่แล้วลองใหม่';

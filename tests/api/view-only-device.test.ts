@@ -100,7 +100,10 @@ describe('the proxy on an iPhone or iPad', () => {
   });
 
   test('the vehicle menu opens and its forms work on an iPhone', async () => {
+    // The app answers the proxy's menu check: nothing hidden
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ hiddenMenus: [] })));
     for (const path of ['/vehicles', '/vehicles/new', '/vehicles/8f1c']) expect((await send(path)).status).toBe(200);
+    vi.unstubAllGlobals();
   });
 
   test('the page that explains it is always reachable', async () => {

@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { type Db } from '@/db/client';
 import { type SessionUser } from '@/db/schema';
 import { DomainError } from '@/domain/errors';
+import { aiCallError } from './ai-errors';
 import { assertCanViewTakeoff } from './boq-takeoff';
 import { TILE_NAMES, type TakeoffKind, type TileName } from '@/domain/boq-takeoff';
 
@@ -112,7 +113,7 @@ export type AiReader = (input: AiTakeoffPageInput) => Promise<AiTakeoffPage>;
 export const isAiTakeoffConfigured = () => Boolean(process.env.ANTHROPIC_API_KEY);
 
 let client: Anthropic | null = null;
-const getClient = () => (client ??= new Anthropic({ timeout: 10 * 60 * 1000, maxRetries: 2 }));
+const getClient = () => (client ??= new Anthropic({ timeout: 10 * 60 * 1000, maxRetries: 3 }));
 
 export const claudeReader: AiReader = async (input) => {
   if (!isAiTakeoffConfigured()) {
@@ -157,13 +158,7 @@ export const claudeReader: AiReader = async (input) => {
     });
   } catch (err) {
     console.error('AI take-off failed', err);
-    if (err instanceof Anthropic.AuthenticationError) {
-      throw new DomainError('AI_NOT_CONFIGURED', 'API key ของ AI ถอดแบบไม่ถูกต้อง กรุณาแจ้งผู้ดูแลระบบ', 400);
-    }
-    if (err instanceof Anthropic.RateLimitError) {
-      throw new DomainError('AI_BUSY', 'AI มีคิวเต็ม กรุณารอสักครู่แล้วลองใหม่', 400);
-    }
-    throw new DomainError('AI_FAILED', 'AI อ่านแบบไม่สำเร็จ กรุณาลองใหม่อีกครั้ง', 400);
+    throw aiCallError(err, 'AI อ่านแบบไม่สำเร็จ กรุณาลองใหม่อีกครั้ง');
   }
 
   if (response.stop_reason === 'refusal') {
@@ -300,13 +295,7 @@ export const claudeConsolidator: AiConsolidator = async (rows, hint) => {
       .finalMessage();
   } catch (err) {
     console.error('AI take-off consolidation failed', err);
-    if (err instanceof Anthropic.AuthenticationError) {
-      throw new DomainError('AI_NOT_CONFIGURED', 'API key ของ AI ถอดแบบไม่ถูกต้อง กรุณาแจ้งผู้ดูแลระบบ', 400);
-    }
-    if (err instanceof Anthropic.RateLimitError) {
-      throw new DomainError('AI_BUSY', 'AI มีคิวเต็ม กรุณารอสักครู่แล้วลองใหม่', 400);
-    }
-    throw new DomainError('AI_FAILED', 'AI รวมรายการไม่สำเร็จ กรุณาลองใหม่อีกครั้ง', 400);
+    throw aiCallError(err, 'AI รวมรายการไม่สำเร็จ กรุณาลองใหม่อีกครั้ง');
   }
   if (response.stop_reason === 'refusal') {
     throw new DomainError('AI_REFUSED', 'AI ไม่สามารถรวมรายการชุดนี้ได้ กรุณาตรวจรายการเอง', 400);
@@ -432,13 +421,7 @@ export const claudePriceEstimator: AiPriceEstimator = async (items, hint) => {
       .finalMessage();
   } catch (err) {
     console.error('AI pricing failed', err);
-    if (err instanceof Anthropic.AuthenticationError) {
-      throw new DomainError('AI_NOT_CONFIGURED', 'API key ของ AI ไม่ถูกต้อง กรุณาแจ้งผู้ดูแลระบบ', 400);
-    }
-    if (err instanceof Anthropic.RateLimitError) {
-      throw new DomainError('AI_BUSY', 'AI มีคิวเต็ม กรุณารอสักครู่แล้วลองใหม่', 400);
-    }
-    throw new DomainError('AI_FAILED', 'AI ประมาณราคาไม่สำเร็จ กรุณาลองใหม่อีกครั้ง', 400);
+    throw aiCallError(err, 'AI ประมาณราคาไม่สำเร็จ กรุณาลองใหม่อีกครั้ง');
   }
   if (response.stop_reason === 'refusal') {
     throw new DomainError('AI_REFUSED', 'AI ไม่สามารถประมาณราคารายการชุดนี้ได้ กรุณากรอกราคาเอง', 400);

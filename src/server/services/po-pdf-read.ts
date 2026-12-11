@@ -3,6 +3,7 @@ import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { z as z4 } from 'zod/v4';
 import { z } from 'zod';
 import { DomainError } from '@/domain/errors';
+import { aiCallError } from './ai-errors';
 
 /**
  * Reads a purchase order PDF (pages rendered to images in the browser) into the materials it lists,
@@ -68,7 +69,7 @@ export type PoPdfReader = (images: string[], fileName: string) => Promise<PoPdfR
 export const isPoPdfReadConfigured = () => Boolean(process.env.ANTHROPIC_API_KEY);
 
 let client: Anthropic | null = null;
-const getClient = () => (client ??= new Anthropic({ timeout: 5 * 60 * 1000, maxRetries: 2 }));
+const getClient = () => (client ??= new Anthropic({ timeout: 5 * 60 * 1000, maxRetries: 3 }));
 
 export const claudePoReader: PoPdfReader = async (images, fileName) => {
   if (!isPoPdfReadConfigured()) {
@@ -98,11 +99,7 @@ export const claudePoReader: PoPdfReader = async (images, fileName) => {
     });
   } catch (err) {
     console.error('PO PDF read failed', err);
-    if (err instanceof Anthropic.AuthenticationError) {
-      throw new DomainError('AI_NOT_CONFIGURED', 'API key ของ AI ไม่ถูกต้อง กรุณาแจ้งผู้ดูแลระบบ', 400);
-    }
-    if (err instanceof Anthropic.RateLimitError) throw new DomainError('AI_BUSY', 'AI มีคิวเต็ม กรุณารอสักครู่แล้วลองใหม่', 400);
-    throw new DomainError('AI_FAILED', 'อ่านไฟล์ใบสั่งซื้อไม่สำเร็จ กรุณาลองใหม่อีกครั้ง', 400);
+    throw aiCallError(err, 'อ่านไฟล์ใบสั่งซื้อไม่สำเร็จ กรุณาลองใหม่อีกครั้ง');
   }
   if (response.stop_reason === 'refusal' || !response.parsed_output) {
     throw new DomainError('AI_FAILED', 'อ่านไฟล์ใบสั่งซื้อไม่สำเร็จ กรุณาลองใหม่ หรือกรอกรายการเอง', 400);

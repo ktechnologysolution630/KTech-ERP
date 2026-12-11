@@ -12,6 +12,9 @@ import { readStoredFile } from './attachments';
  * page (scaled to fit A4), and the pages of attached PDFs as they are. A PO also carries the files of
  * the PRs it was opened from. A file that cannot be read or turned into a page gets a page saying so,
  * so nothing goes missing without notice.
+ *
+ * Size is kept in check: photos are shrunk, and once the attachments reach ATTACHMENT_LIMITS the rest
+ * are not added; a last page lists them so the reader knows to open them in the system instead.
  */
 export interface PdfAttachment {
   name: string;
@@ -24,6 +27,10 @@ export interface PdfAttachment {
 const A4: [number, number] = [595.28, 841.89];
 const MARGIN = 28;
 const CAPTION = 22;
+/** Beyond these the PDF gets slow to build and too big to send in LINE or e-mail */
+export const ATTACHMENT_LIMITS = { bytes: 25 * 1024 * 1024, pages: 100 };
+/** Files read at the same time, so a PO with many photos does not wait on each download in turn */
+const READ_AHEAD = 4;
 const STORED_FILE_URL = /^\/api\/upload\?id=([0-9a-f-]{36})$/;
 
 /** Files attached to a document, oldest first */
@@ -75,13 +82,13 @@ const isPng = (b: Uint8Array) => b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e
 
 /**
  * A photo ready to place: turned upright from its EXIF orientation (phone photos), shrunk to at most
- * 2000 px and re-saved as JPEG through sharp where the server has it, which also reads WebP, GIF and
+ * 1600 px (sharp enough for A4) and re-saved as JPEG through sharp where the server has it, which also reads WebP, GIF and
  * HEIC. Without sharp, JPEG and PNG go in as they are; other kinds cannot.
  */
 async function photoFor(bytes: Uint8Array): Promise<{ kind: 'jpg' | 'png'; bytes: Uint8Array } | null> {
   try {
     const sharp = (await import('sharp')).default;
-    const out = await sharp(bytes).rotate().resize({ width: 2000, height: 2000, fit: 'inside', withoutEnlargement: true }).flatten({ background: '#ffffff' }).jpeg({ quality: 82 }).toBuffer();
+    const out = await sharp(bytes).rotate().resize({ width: 1600, height: 1600, fit: 'inside', withoutEnlargement: true }).flatten({ background: '#ffffff' }).jpeg({ quality: 75 }).toBuffer();
     return { kind: 'jpg', bytes: new Uint8Array(out) };
   } catch {
     if (isJpeg(bytes)) return { kind: 'jpg', bytes };
@@ -105,12 +112,43 @@ function notePage(out: PDFDocument, font: PDFFont | null, head: string, why: str
   if (font) page.drawText(why, { x: MARGIN, y: A4[1] / 2, size: 14, font, color: rgb(0.6, 0.1, 0.1) });
 }
 
+/** The last page: the files left out because the PDF was already big, so nobody thinks they are missing */
+function skippedPage(out: PDFDocument, font: PDFFont | null, skipped: PdfAttachment[], total: number) {
+  const page = out.addPage(A4);
+  if (!font) return;
+  const size = 11;
+  let y = A4[1] - MARGIN - 14;
+  const line = (text: string, color = rgb(0.2, 0.2, 0.2), s = size) => {
+    let shown = text;
+    while (shown.length > 8 && font.widthOfTextAtSize(shown, s) > A4[0] - MARGIN * 2) shown = `${shown.slice(0, -4)}…`;
+    page.drawText(shown, { x: MARGIN, y, size: s, font, color });
+    y -= s + 8;
+  };
+  line(`ไฟล์แนบอีก ${skipped.length} จาก ${total} ไฟล์ไม่ได้รวมใน PDF นี้ เพราะ PDF ใหญ่เกินไป`, rgb(0.6, 0.1, 0.1), 14);
+  line('เปิดดูไฟล์เหล่านี้ได้ที่หน้าเอกสารในระบบ');
+  y -= 6;
+  for (const f of skipped) {
+    if (y < MARGIN + size) {
+      line('…');
+      break;
+    }
+    line(`• ${f.source} · ${f.name}`);
+  }
+}
+
 /**
  * The document PDF with its attachments added at the end. Returns the document unchanged when there is
  * nothing attached.
  */
-export async function appendAttachmentsToPdf(db: Db, docPdf: Uint8Array, files: PdfAttachment[]): Promise<Uint8Array> {
+export async function appendAttachmentsToPdf(
+  db: Db,
+  docPdf: Uint8Array,
+  files: PdfAttachment[],
+  opts: { limits?: { bytes: number; pages: number }; read?: (url: string) => Promise<Uint8Array | null> } = {},
+): Promise<Uint8Array> {
   if (files.length === 0) return docPdf;
+  const limits = opts.limits ?? ATTACHMENT_LIMITS;
+  const read = opts.read ?? ((url: string) => readBytes(db, url));
   const out = await PDFDocument.load(docPdf);
   out.registerFontkit(fontkit);
   let font: PDFFont | null = null;
@@ -120,9 +158,23 @@ export async function appendAttachmentsToPdf(db: Db, docPdf: Uint8Array, files: 
     font = null;
   }
 
+  // Downloads run a few files ahead of the one being placed
+  const reads: Promise<Uint8Array | null>[] = [];
+  const readAt = (i: number) => (reads[i] ??= files[i] ? read(files[i]!.url).catch(() => null) : Promise.resolve(null));
+  let usedBytes = 0;
+  let usedPages = 0;
+  const skipped: PdfAttachment[] = [];
+
   for (const [i, file] of files.entries()) {
     const head = `${file.source} (${i + 1}/${files.length}) · ${file.name}`;
-    const bytes = await readBytes(db, file.url);
+    if (skipped.length > 0) {
+      skipped.push(file);
+      continue;
+    }
+    for (let k = i; k < i + READ_AHEAD; k++) void readAt(k);
+    const bytes = await readAt(i);
+    // pdf-lib works synchronously; let other requests in between files
+    await new Promise((r) => setImmediate(r));
     if (!bytes) {
       notePage(out, font, head, 'เปิดไฟล์นี้ไม่ได้ (ไม่พบไฟล์หรือดาวน์โหลดไม่สำเร็จ)');
       continue;
@@ -130,6 +182,12 @@ export async function appendAttachmentsToPdf(db: Db, docPdf: Uint8Array, files: 
     if (isPdf(file, bytes)) {
       try {
         const src = await PDFDocument.load(bytes, { ignoreEncryption: true });
+        if (usedBytes + bytes.length > limits.bytes || usedPages + src.getPageCount() > limits.pages) {
+          skipped.push(file);
+          continue;
+        }
+        usedBytes += bytes.length;
+        usedPages += src.getPageCount();
         const pages = await out.copyPages(src, src.getPageIndices());
         pages.forEach((p) => out.addPage(p));
       } catch {
@@ -142,6 +200,12 @@ export async function appendAttachmentsToPdf(db: Db, docPdf: Uint8Array, files: 
       notePage(out, font, head, 'ไฟล์ชนิดนี้ใส่ใน PDF ไม่ได้ เปิดดูได้ที่หน้าเอกสารในระบบ');
       continue;
     }
+    if (usedBytes + photo.bytes.length > limits.bytes || usedPages + 1 > limits.pages) {
+      skipped.push(file);
+      continue;
+    }
+    usedBytes += photo.bytes.length;
+    usedPages += 1;
     try {
       const image = photo.kind === 'jpg' ? await out.embedJpg(photo.bytes) : await out.embedPng(photo.bytes);
       const page = out.addPage(A4);
@@ -156,5 +220,6 @@ export async function appendAttachmentsToPdf(db: Db, docPdf: Uint8Array, files: 
       notePage(out, font, head, 'รูปนี้อ่านไม่ได้');
     }
   }
+  if (skipped.length > 0) skippedPage(out, font, skipped, files.length);
   return out.save();
 }
