@@ -49,6 +49,8 @@ export type Action =
   | 'stock.move'
   | 'stock.ownStore'
   | 'stock.approveAdjust'
+  /** The owner's approval of a stock adjustment the purchasing head (or GM) has passed on */
+  | 'stock.approveAdjustOwner'
   /** Prices, costs and values in the stock menus: hidden from site staff, PM and office roles see them */
   | 'stock.prices'
   | 'asset.manage'
@@ -63,6 +65,8 @@ export type Action =
   | 'data.delete'
   | 'vehicle.request'
   | 'vehicle.approve'
+  /** The owner's approval of a vehicle request the purchasing head (or GM) has passed on */
+  | 'vehicle.approveOwner'
   | 'vehicle.track'
   | 'vehicle.manage'
   | 'gl.view'
@@ -132,8 +136,10 @@ export const DELEGATED_ACTIONS: ReadonlySet<Action> = new Set<Action>([
   'prv.review',
   'prv.approve',
   'stock.approveAdjust',
+  'stock.approveAdjustOwner',
   'milestone.approve',
   'vehicle.approve',
+  'vehicle.approveOwner',
 ]);
 
 /** Every role the user approves with today: their own and those of the approvers they stand in for */
@@ -250,6 +256,11 @@ function canOwn(u: SessionUser, action: Action, ctx: PolicyContext = {}, asUserI
     }
     case 'stock.prices': {
       return u.roles.some((r) => !STOCK_PRICE_HIDDEN_ROLES.includes(r));
+    }
+    case 'stock.approveAdjustOwner':
+    case 'vehicle.approveOwner': {
+      // Whatever the purchasing head (or GM) approves still needs the owner
+      return hasRole(u, ['OWNER']);
     }
     case 'stock.approveAdjust': {
       return hasRole(u, ['PURCHASING_HEAD', 'GENERAL_MANAGER', 'OWNER', 'ADMIN']);

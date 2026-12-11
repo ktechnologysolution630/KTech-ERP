@@ -56,7 +56,7 @@ export default async function VehicleTripPage({ params }: { params: Promise<{ id
           <span className={`rounded-full border px-3 py-1 text-xs font-semibold ${TRIP_STATUS_TONE[trip.status]}`}>{TRIP_STATUS_LABEL[trip.status]}</span>
           {trip.canCancel && <CancelTripButton tripId={trip.id} />}
           {/* Not under way: the owner or admin can remove it for good */}
-          {['REQUESTED', 'REJECTED', 'CANCELLED', 'RETURNED'].includes(trip.status) && can(actor, 'data.delete') && (
+          {['REQUESTED', 'OWNER_REVIEW', 'REJECTED', 'CANCELLED', 'RETURNED'].includes(trip.status) && can(actor, 'data.delete') && (
             <DeleteDocButton
               action={deleteVehicleTripsAction}
               id={trip.id}

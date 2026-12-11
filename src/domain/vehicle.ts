@@ -3,11 +3,13 @@
  * bringing it back, and what the trip cost.
  */
 
-export const TRIP_STATUSES = ['REQUESTED', 'APPROVED', 'REJECTED', 'IN_USE', 'RETURNED', 'CANCELLED'] as const;
+/** REQUESTED waits for the purchasing head (or GM); OWNER_REVIEW for the owner, who approves every request */
+export const TRIP_STATUSES = ['REQUESTED', 'OWNER_REVIEW', 'APPROVED', 'REJECTED', 'IN_USE', 'RETURNED', 'CANCELLED'] as const;
 export type TripStatus = (typeof TRIP_STATUSES)[number];
 
 export const TRIP_STATUS_LABEL: Record<TripStatus, string> = {
   REQUESTED: 'รออนุมัติ',
+  OWNER_REVIEW: 'รอเจ้าของอนุมัติ',
   APPROVED: 'อนุมัติแล้ว รอรับรถ',
   REJECTED: 'ไม่อนุมัติ',
   IN_USE: 'กำลังใช้งาน',
@@ -17,6 +19,7 @@ export const TRIP_STATUS_LABEL: Record<TripStatus, string> = {
 
 export const TRIP_STATUS_TONE: Record<TripStatus, string> = {
   REQUESTED: 'bg-amber-50 text-amber-800 border-amber-200',
+  OWNER_REVIEW: 'bg-amber-50 text-amber-800 border-amber-200',
   APPROVED: 'bg-blue-50 text-blue-800 border-blue-200',
   REJECTED: 'bg-red-50 text-red-700 border-red-200',
   IN_USE: 'bg-emerald-50 text-emerald-800 border-emerald-200',
@@ -25,7 +28,7 @@ export const TRIP_STATUS_TONE: Record<TripStatus, string> = {
 };
 
 /** A trip that holds the vehicle: nobody else may book it for overlapping hours */
-export const HOLDING_STATUSES: TripStatus[] = ['REQUESTED', 'APPROVED', 'IN_USE'];
+export const HOLDING_STATUSES: TripStatus[] = ['REQUESTED', 'OWNER_REVIEW', 'APPROVED', 'IN_USE'];
 
 /** Fuel as read off the gauge */
 export const FUEL_LEVELS = [

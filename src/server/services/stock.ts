@@ -600,13 +600,33 @@ export async function decideStockAdjust(
   requestId: string,
   approve: boolean,
 ): Promise<StockAdjustStatus> {
-  assertCan(actor, 'stock.approveAdjust');
   parse(uuid, requestId);
   return db.transaction(async (tx) => {
     const [req] = await tx.select().from(stockAdjustRequests).where(eq(stockAdjustRequests.id, requestId)).for('update');
     if (!req) throw new DomainError('NOT_FOUND', 'ไม่พบคำขอปรับยอด', 404);
-    if (req.status !== 'PENDING') throw new DomainError('INVALID_STATE', 'คำขอนี้ไม่ได้อยู่ในสถานะรออนุมัติ', 409);
-    if (req.requestedBy === actor.id) throw new DomainError('SELF_APPROVAL', 'อนุมัติคำขอของตนเองไม่ได้', 403);
+    if (req.status !== 'PENDING' && req.status !== 'PENDING_OWNER') {
+      throw new DomainError('INVALID_STATE', 'คำขอนี้ไม่ได้อยู่ในสถานะรออนุมัติ', 409);
+    }
+    if (req.status === 'PENDING_OWNER') {
+      // The purchasing head (or GM) has approved it: only the owner decides it now
+      assertCan(actor, 'stock.approveAdjustOwner');
+    } else {
+      assertCan(actor, 'stock.approveAdjust');
+      if (req.requestedBy === actor.id) throw new DomainError('SELF_APPROVAL', 'อนุมัติคำขอของตนเองไม่ได้', 403);
+      // Approved by anyone but the owner, it goes on to the owner before the balance changes
+      if (approve && !can(actor, 'stock.approveAdjustOwner')) {
+        await tx.update(stockAdjustRequests).set({ status: 'PENDING_OWNER' }).where(eq(stockAdjustRequests.id, requestId));
+        await logActivity(tx, { entityType: 'STOCK_ADJUST', entityId: req.id, action: 'review', userId: actor.id, actor });
+        const owners = (await usersWithRole(tx, ['OWNER'])).filter((id) => id !== actor.id);
+        await notify(tx, owners, {
+          title: `${req.requestNumber} ขอปรับยอดสต็อก รอเจ้าของอนุมัติ`,
+          href: '/stock?tab=stock-adjust',
+          category: 'RECEIPT',
+          projectId: req.projectId,
+        });
+        return 'PENDING_OWNER';
+      }
+    }
 
     if (approve) {
       await applyStockMovement(tx, {
@@ -753,6 +773,8 @@ export interface StockPageData {
   permissions: {
     manageItems: boolean;
     approveAdjust: boolean;
+    /** The owner's step on an adjustment the purchasing head has passed on */
+    approveAdjustOwner: boolean;
     movableProjectIds: string[];
     moveCentral: boolean;
     /** Stores the stock dialog (issue/transfer/adjust) offers: own projects only, central for purchasing/management */
@@ -969,6 +991,7 @@ export async function getStockPageData(db: Db, actor: SessionUser, opts: { movem
     permissions: {
       manageItems: can(actor, 'stock.items'),
       approveAdjust: can(actor, 'stock.approveAdjust'),
+      approveAdjustOwner: can(actor, 'stock.approveAdjustOwner'),
       movableProjectIds: projectRows.filter((p) => can(actor, 'stock.move', { projectId: p.id })).map((p) => p.id),
       moveCentral: can(actor, 'stock.move', { projectId: null }),
       ownStoreProjectIds: projectRows.filter((p) => can(actor, 'stock.ownStore', { projectId: p.id })).map((p) => p.id),

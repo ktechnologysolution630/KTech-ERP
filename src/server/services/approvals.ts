@@ -105,12 +105,12 @@ async function listWaitingOn(db: Db, actor: SessionUser): Promise<ApprovalItem[]
       db.select().from(variationOrders).where(eq(variationOrders.status, 'PENDING')),
       can(actor, 'advance.approve') ? db.select().from(advances).where(eq(advances.status, 'PENDING')) : none,
       can(actor, 'advance.pay') ? db.select().from(receiptSubstitutes).where(eq(receiptSubstitutes.status, 'PENDING')) : none,
-      can(actor, 'stock.approveAdjust')
+      can(actor, 'stock.approveAdjust') || can(actor, 'stock.approveAdjustOwner')
         ? db
             .select({ r: stockAdjustRequests, itemName: stockItems.name })
             .from(stockAdjustRequests)
             .innerJoin(stockItems, eq(stockItems.id, stockAdjustRequests.stockItemId))
-            .where(eq(stockAdjustRequests.status, 'PENDING'))
+            .where(inArray(stockAdjustRequests.status, ['PENDING', 'PENDING_OWNER']))
         : none,
       db.select().from(prvs).where(inArray(prvs.status, ['SUBMITTED', 'PM_VERIFIED', 'PURCHASING_REVIEWED'])),
       can(actor, 'advance.approve')
@@ -233,7 +233,9 @@ async function listWaitingOn(db: Db, actor: SessionUser): Promise<ApprovalItem[]
   }
 
   for (const { r, itemName } of adjustRows) {
-    if (r.requestedBy === actor.id) continue;
+    // The purchasing head (or GM) decides first; once passed on, it waits on the owner only
+    const waits = r.status === 'PENDING_OWNER' ? can(actor, 'stock.approveAdjustOwner') : can(actor, 'stock.approveAdjust') && r.requestedBy !== actor.id;
+    if (!waits) continue;
     result.push(item({ type: 'STOCK_ADJUST', id: r.id, number: r.requestNumber, title: `${itemName}: ${r.reason}`, amount: null, href: '/stock?tab=stock-adjust', projectId: r.projectId, createdAt: r.createdAt, requesterId: r.requestedBy }));
   }
 

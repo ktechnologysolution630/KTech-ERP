@@ -283,8 +283,10 @@ export function prStage(p: PrStageInput): DeptStage {
 // ---------------------------------------------------------------- simple documents
 
 /** Stock count adjustments: the purchasing head (or GM/owner) approves */
-export function stockAdjustStage(status: 'PENDING' | 'APPROVED' | 'REJECTED'): DeptStage {
+export function stockAdjustStage(status: 'PENDING' | 'PENDING_OWNER' | 'APPROVED' | 'REJECTED'): DeptStage {
   if (status === 'PENDING') return st('PURCHASING_HEAD', 'รอหัวหน้าจัดซื้ออนุมัติปรับยอด', 12);
+  // Whatever the purchasing head approves, the owner approves too
+  if (status === 'PENDING_OWNER') return st('OWNER', 'รอเจ้าของอนุมัติปรับยอด', 13);
   if (status === 'APPROVED') return st('DONE', 'ปรับยอดแล้ว', 1000);
   return st('DONE', 'ไม่อนุมัติ', 1001, 'muted');
 }
@@ -404,10 +406,12 @@ export function ownerRequestStage(status: 'PENDING' | 'APPROVED' | 'REJECTED' | 
   return cancelled();
 }
 
-export function tripStage(status: 'REQUESTED' | 'APPROVED' | 'REJECTED' | 'IN_USE' | 'RETURNED' | 'CANCELLED'): DeptStage {
+export function tripStage(status: 'REQUESTED' | 'OWNER_REVIEW' | 'APPROVED' | 'REJECTED' | 'IN_USE' | 'RETURNED' | 'CANCELLED'): DeptStage {
   switch (status) {
     case 'REQUESTED':
       return st('PURCHASING_HEAD', 'รอหัวหน้าจัดซื้อ / GM อนุมัติรถ', 12);
+    case 'OWNER_REVIEW':
+      return st('OWNER', 'รอเจ้าของอนุมัติรถ', 13);
     case 'APPROVED':
       return st('SITE', 'รอผู้ขอรับรถ', 20);
     case 'IN_USE':
