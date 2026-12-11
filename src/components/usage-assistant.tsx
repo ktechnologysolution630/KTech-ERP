@@ -20,7 +20,7 @@ import {
 
 type Entry =
   | { kind: 'question'; text: string }
-  | { kind: 'answer'; topic: GuideTopic; others: GuideTopic[] }
+  | { kind: 'answer'; topic: GuideTopic; others: GuideTopic[]; hits: number[]; sure: boolean }
   | { kind: 'none'; text: string };
 
 /** **bold** → bold text, [[ปุ่ม]] → a button chip; nothing else is treated as markup */
@@ -50,17 +50,33 @@ function rolesText(roles: string[]): string {
 function AnswerCard({
   topic,
   others,
+  hits,
+  sure,
   next,
   onOpen,
 }: {
   topic: GuideTopic;
   others: GuideTopic[];
+  /** Lines that answer the question; shown first (long topics) or marked (short ones) */
+  hits: number[];
+  /** false: the closest topic, which may not be what was asked */
+  sure: boolean;
   next?: GuideTopic;
   onOpen: (t: GuideTopic) => void;
 }) {
   const numbered = topic.lines.length > 1;
+  // A long topic opens on the lines that answer the question; the rest is one tap away
+  const focused = hits.length > 0 && topic.lines.length > 4;
+  const [showAll, setShowAll] = useState(!focused);
+  const hitSet = new Set(hits);
+  const shown = topic.lines.map((line, i) => ({ line, i })).filter(({ i }) => showAll || hitSet.has(i));
   return (
     <div className="space-y-2.5">
+      {!sure && (
+        <div className="text-[12px] text-amber-700">
+          ไม่แน่ใจว่าตรงคำถาม หัวข้อที่ใกล้ที่สุดในคู่มือคือ
+        </div>
+      )}
       <div className="rounded-2xl rounded-tl-md bg-slate-100 px-3.5 py-3 text-[13.5px] leading-relaxed text-slate-700">
         <div className="text-[11px] font-medium text-slate-500">{topic.section}</div>
         <div className="mt-0.5 text-[15px] font-semibold text-slate-900">{topic.title}</div>
@@ -82,8 +98,11 @@ function AnswerCard({
         )}
         {numbered ? (
           <ol className="mt-2.5 space-y-2">
-            {topic.lines.map((line, i) => (
-              <li key={i} className="flex gap-2.5">
+            {shown.map(({ line, i }) => (
+              <li
+                key={i}
+                className={`flex gap-2.5 ${showAll && hitSet.has(i) && hits.length < topic.lines.length ? '-mx-1.5 rounded-lg bg-amber-50 px-1.5 py-1 ring-1 ring-amber-200' : ''}`}
+              >
                 <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-slate-900 text-[11px] font-semibold text-white">
                   {i + 1}
                 </span>
@@ -93,7 +112,17 @@ function AnswerCard({
               </li>
             ))}
           </ol>
-        ) : (
+        ) : null}
+        {numbered && focused && (
+          <button
+            type="button"
+            onClick={() => setShowAll((v) => !v)}
+            className="mt-2.5 text-[12.5px] font-medium text-slate-900 underline decoration-slate-300 underline-offset-2 hover:decoration-slate-500"
+          >
+            {showAll ? 'ย่อเหลือข้อที่ตอบคำถาม' : `ดูทั้งหัวข้อ (${topic.lines.length} ข้อ)`}
+          </button>
+        )}
+        {!numbered && (
           <p className="mt-2">
             <RichLine text={topic.lines[0] ?? ''} />
           </p>
@@ -185,15 +214,16 @@ export function UsageAssistant({ roles, userName }: { roles: Role[]; userName: s
     const text = raw.trim().slice(0, MAX_QUESTION_CHARS);
     if (!text || !index) return;
     const matches = searchGuide(index, text, roles);
-    const answer: Entry = matches.length
-      ? { kind: 'answer', topic: matches[0]!.topic, others: matches.slice(1).map((m) => m.topic) }
+    const best = matches[0];
+    const answer: Entry = best
+      ? { kind: 'answer', topic: best.topic, others: matches.slice(1).map((m) => m.topic), hits: best.hits, sure: best.sure }
       : { kind: 'none', text };
     setEntries((e) => [...e, { kind: 'question', text }, answer]);
     setInput('');
   }
 
   function openTopic(topic: GuideTopic) {
-    setEntries((e) => [...e, { kind: 'question', text: topic.title }, { kind: 'answer', topic, others: [] }]);
+    setEntries((e) => [...e, { kind: 'question', text: topic.title }, { kind: 'answer', topic, others: [], hits: [], sure: true }]);
   }
 
   const firstName = userName.split(' ')[0];
@@ -282,13 +312,15 @@ export function UsageAssistant({ roles, userName }: { roles: Role[]; userName: s
                   key={i}
                   topic={entry.topic}
                   others={entry.others}
+                  hits={entry.hits}
+                  sure={entry.sure}
                   next={entry.topic.nextId ? byId.get(entry.topic.nextId) : undefined}
                   onOpen={openTopic}
                 />
               ) : (
                 <div key={i} className="space-y-2.5">
                   <div className="rounded-2xl rounded-tl-md bg-slate-100 px-3.5 py-3 text-[13.5px] leading-relaxed text-slate-700">
-                    ยังไม่พบหัวข้อนี้ในคู่มือ ลองพิมพ์ชื่อเมนูหรือชื่อเอกสาร เช่น “ใบขอซื้อ” “รับของ” “ใบสำคัญจ่าย” หรือถามผู้ดูแลระบบ
+                    ยังไม่พบเรื่องนี้ในคู่มือ จึงไม่ตอบเดาให้ ลองพิมพ์ชื่อเมนู ชื่อปุ่ม หรือชื่อเอกสาร เช่น “ใบขอซื้อ” “รับของ” “ใบสำคัญจ่าย” ถ้ายังไม่เจอ ให้ถามผู้ดูแลระบบ
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     {starters.slice(0, 4).map((q) => (
