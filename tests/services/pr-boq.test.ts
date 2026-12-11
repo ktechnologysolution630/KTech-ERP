@@ -383,7 +383,7 @@ describe('PO approval without the owner', () => {
     });
     await submitPo(db, f.users.buyer, po.id);
     await reviewPo(db, f.users.buyerHead, po.id);
-    await approvePo(db, f.users.buyerHead, po.id);
+    await approvePo(db, f.users.owner, po.id);
     expect((await getPo(db, f.users.owner, po.id)).status).toBe('APPROVED');
   });
 });

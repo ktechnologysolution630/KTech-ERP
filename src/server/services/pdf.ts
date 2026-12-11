@@ -15,6 +15,7 @@ import { getPo } from './po';
 import { getPr } from './pr';
 import { getPv } from './pv';
 import { getSettings } from './settings';
+import { appendAttachmentsToPdf, poPdfAttachments, prPdfAttachments } from './pdf-attachments';
 
 export type PdfDocKind = 'pr' | 'po' | 'pv' | 'wht';
 
@@ -51,7 +52,9 @@ export async function renderDocPdfWithMeta(
     const buffer = await renderToBuffer(
       PrPdfDoc({ pr, settings, signers, lineRefs, form: forms.texts[prFormKind(pr.prType)], header }) as unknown as React.ReactElement<never>,
     );
-    return { buffer: Buffer.from(buffer), filename: `${pr.number}.pdf` };
+    // Every file attached to the PR follows the document in the same PDF
+    const merged = await appendAttachmentsToPdf(db, buffer, await prPdfAttachments(db, pr));
+    return { buffer: Buffer.from(merged), filename: `${pr.number}.pdf` };
   }
 
   if (kind === 'po') {
@@ -66,7 +69,9 @@ export async function renderDocPdfWithMeta(
         lineRefs: await poLineRefs(db, id),
       }) as unknown as React.ReactElement<never>,
     );
-    return { buffer: Buffer.from(buffer), filename: `${po.number}.pdf` };
+    // The PO's files, then those of the PRs it was opened from, follow the document in the same PDF
+    const merged = await appendAttachmentsToPdf(db, buffer, await poPdfAttachments(db, po));
+    return { buffer: Buffer.from(merged), filename: `${po.number}.pdf` };
   }
 
   if (kind === 'pv') {

@@ -73,6 +73,11 @@ export interface PolicyContext {
   createdBy?: string;
   /** The project has an active PM; the owner only stands in for the PM where it has none */
   projectHasPm?: boolean;
+  /**
+   * The PM named on the project (PM ประจำไซต์). When set, only this user (or whoever stands in for
+   * them) takes the PM's step on the project's PRs; other PMs who sit on the project's team do not.
+   */
+  sitePmId?: string | null;
 }
 
 const SITE_ROLES: Role[] = ['FOREMAN', 'ENGINEER', 'ARCHITECT', 'PROJECT_CLERK', 'PM'];
@@ -143,7 +148,7 @@ export function approvalRoles(u: SessionUser): Role[] {
 export function actingForNames(u: SessionUser, action: Action, ctx: PolicyContext = {}): string[] {
   if (!u.actingFor?.length || !DELEGATED_ACTIONS.has(action) || canOwn(u, action, ctx)) return [];
   return u.actingFor
-    .filter((a) => canOwn({ ...u, roles: a.roles, projectIds: a.projectIds, actingFor: undefined }, action, ctx))
+    .filter((a) => canOwn({ ...u, roles: a.roles, projectIds: a.projectIds, actingFor: undefined }, action, ctx, a.userId))
     .map((a) => a.name);
 }
 
@@ -160,7 +165,8 @@ export function can(u: SessionUser, action: Action, ctx: PolicyContext = {}): bo
   return actingForNames(u, action, ctx).length > 0;
 }
 
-function canOwn(u: SessionUser, action: Action, ctx: PolicyContext = {}): boolean {
+/** `asUserId` is the approver whose place the user takes, when checking a ผู้อนุมัติแทน */
+function canOwn(u: SessionUser, action: Action, ctx: PolicyContext = {}, asUserId: string = u.id): boolean {
   switch (action) {
     case 'project.view': {
       if (hasRole(u, GLOBAL_PROJECT_VIEW_ROLES)) return true;
@@ -179,7 +185,9 @@ function canOwn(u: SessionUser, action: Action, ctx: PolicyContext = {}): boolea
     case 'pr.approve': {
       // The PM's step. The owner sees a PR only once the PM has passed it on (pr.approveOverBoq),
       // except on a project with no PM, where the owner decides in the PM's place.
+      // A project with a named site PM waits on that PM only; without one, any PM on its team.
       if (hasRole(u, ['GENERAL_MANAGER'])) return true;
+      if (ctx.sitePmId) return asUserId === ctx.sitePmId;
       if (hasRole(u, ['PM']) && isProjectMember(u, ctx.projectId)) return true;
       return hasRole(u, ['OWNER']) && ctx.projectHasPm === false;
     }
@@ -196,11 +204,8 @@ function canOwn(u: SessionUser, action: Action, ctx: PolicyContext = {}): boolea
       return !(ctx.createdBy && ctx.createdBy === u.id);
     }
     case 'po.approve': {
-      // Any amount: the purchasing head (or GM) approves a PO they did not open themselves. The owner
-      // only has to step in on a PO that takes a BOQ category over budget, through its AP.
-      if (hasRole(u, ['OWNER'])) return true;
-      if (!hasRole(u, ['PURCHASING_HEAD', 'GENERAL_MANAGER'])) return false;
-      return !(ctx.createdBy && ctx.createdBy === u.id);
+      // After the purchasing head has checked it, the owner approves every PO, whatever the amount
+      return hasRole(u, ['OWNER']);
     }
     case 'receipt.create': {
       if (ctx.projectId === null) {

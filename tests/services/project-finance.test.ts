@@ -109,7 +109,7 @@ describe('project finance services', () => {
     });
     await submitPo(db, f.users.buyer, po.id);
     await reviewPo(db, f.users.buyerHead, po.id);
-    await approvePo(db, f.users.buyerHead, po.id);
+    await approvePo(db, f.users.owner, po.id);
     await receiveAll(db, f.users.owner, po.id);
     await createInvoice(db, f.users.finance, { poId: po.id, invoiceNo: 'IV-1', invoiceDate: today, beforeVat: D(1000), vat: D(70) });
     const [payable] = await listOpenPayables(db, f.users.finance, {});

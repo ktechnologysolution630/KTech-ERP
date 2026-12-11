@@ -67,7 +67,7 @@ async function approvedPo(db: Db, f: SeededBasics, paymentType: 'CREDIT' | 'INST
   });
   await submitPo(db, f.users.buyer, po.id);
   await reviewPo(db, f.users.buyerHead, po.id);
-  await approvePo(db, f.users.buyerHead, po.id);
+  await approvePo(db, f.users.owner, po.id);
   return po;
 }
 

@@ -116,7 +116,7 @@ describe('approval centre', () => {
     expect(await numbers(db, f.users.owner)).toEqual([]);
   });
 
-  test('a PO waits on the purchasing head to check and then to approve, never on the owner', async () => {
+  test('a PO waits on the purchasing head to check, then on the owner to approve, whatever the amount', async () => {
     const db = await createTestDb();
     const f = await seedBasics(db);
     const po = await createPo(db, f.users.buyer, {
@@ -126,7 +126,6 @@ describe('approval centre', () => {
       vatMode: 'EXCLUSIVE',
       billDiscount: D(0),
       shipping: D(0),
-      // 75,000 + VAT: no amount limit any more, the head approves it
       lines: [{ description: 'ปูน', unitName: 'ถุง', qty: D(500), unitPrice: D(150), discount: D(0) }],
     });
     await submitPo(db, f.users.buyer, po.id);
@@ -138,14 +137,16 @@ describe('approval centre', () => {
     // Approved the way the screen sends it: by the item's own type
     await decideApproval(db, f.users.buyerHead, { type: atHead!.type, id: po.id, approve: true });
     expect(await getPo(db, f.users.buyer, po.id)).toMatchObject({ status: 'PENDING_APPROVAL', reviewedBy: f.users.buyerHead.id });
-    expect(await numbers(db, f.users.owner)).toEqual([]);
-    const [toApprove] = await listPendingApprovals(db, f.users.buyerHead);
+    // The head has done their part: the owner approves every PO
+    expect(await listPendingApprovals(db, f.users.buyerHead)).toEqual([]);
+    const [toApprove] = await listPendingApprovals(db, f.users.owner);
     expect(toApprove).toMatchObject({ type: 'PO', id: po.id });
 
     // The head's old screen cannot check it twice
     await expect(decideApproval(db, f.users.buyerHead, { type: 'PO_REVIEW', id: po.id, approve: true })).rejects.toMatchObject({ status: 409 });
 
-    await decideApproval(db, f.users.buyerHead, { type: toApprove!.type, id: po.id, approve: true });
+    await expect(decideApproval(db, f.users.buyerHead, { type: 'PO', id: po.id, approve: true })).rejects.toThrow();
+    await decideApproval(db, f.users.owner, { type: toApprove!.type, id: po.id, approve: true });
     expect((await getPo(db, f.users.buyer, po.id)).status).toBe('APPROVED');
   });
 

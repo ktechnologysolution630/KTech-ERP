@@ -52,7 +52,7 @@ describe('e2e flow: credit PO', () => {
     });
     await submitPo(db, f.users.buyer, po.id);
     await reviewPo(db, f.users.buyerHead, po.id);
-    await approvePo(db, f.users.buyerHead, po.id);
+    await approvePo(db, f.users.owner, po.id);
     await markOrdered(db, f.users.buyer, po.id);
 
     const poDoc = await getPo(db, f.users.buyer, po.id);

@@ -5,6 +5,8 @@ import {
   activityLogs,
   boqLines,
   comments,
+  poLines,
+  pos,
   prLines,
   projectMembers,
   projects,
@@ -21,9 +23,10 @@ import { groupsOfCategory } from '@/domain/item-groups';
 import { type PrLineKind, type PrType } from '@/domain/pr-type';
 import { D, formatMoneyDisplay, round2, type Decimal } from '@/domain/money';
 import { formatQty } from '@/domain/pr-outstanding';
+import { prEditMode, type PrEditMode } from '@/domain/pr-edit';
 import { assertCan, can, isSiteScopedOnly } from '@/server/policy';
 import { logActivity } from './activity';
-import { notify, usersWithRole } from './notifications';
+import { notify, usersWithRole, withStandInsOf } from './notifications';
 import { nextProjectDocNumber, wasDeleted } from './numbering';
 import {
   assertPrBoqLinesChosen,
@@ -75,6 +78,8 @@ export interface PrHeaderInput {
 }
 
 const lineInputSchema = z.object({
+  /** The saved line this row edits; absent on a new line */
+  id: z.string().uuid().optional(),
   itemId: z.string().uuid().nullable().optional(),
   description: z.string().trim().min(1, 'กรุณาระบุรายการสินค้า'),
   unitName: z.string().trim().min(1, 'กรุณาระบุหน่วยนับ'),
@@ -198,21 +203,61 @@ const createPrSchema = headerSchema.extend({
 });
 
 /**
- * Projects (of those given, or all) with at least one active PM among their members. Their PRs wait
- * for the PM; the owner stands in only on projects without one.
+ * The site PM (PM ประจำไซต์) named on each of the given projects, when that user is active. Each site
+ * has its own PM: their PRs wait on that PM only.
+ */
+export async function sitePmByProject(db: Db, projectIds: string[]): Promise<Map<string, string>> {
+  if (projectIds.length === 0) return new Map();
+  const rows = await db
+    .select({ projectId: projects.id, pmUserId: projects.pmUserId })
+    .from(projects)
+    .innerJoin(users, and(eq(users.id, projects.pmUserId), eq(users.active, true)))
+    .where(inArray(projects.id, projectIds));
+  return new Map(rows.filter((r) => r.pmUserId).map((r) => [r.projectId, r.pmUserId!]));
+}
+
+/**
+ * Projects (of those given, or all) with a PM to approve their PRs: a named site PM, or at least one
+ * active PM among their members. Their PRs wait for the PM; the owner stands in only on projects without one.
  */
 export async function projectIdsWithPm(db: Db, projectIds?: string[]): Promise<Set<string>> {
   if (projectIds && projectIds.length === 0) return new Set();
-  const rows = await db
-    .selectDistinct({ projectId: projectMembers.projectId })
-    .from(projectMembers)
-    .innerJoin(userRoles, and(eq(userRoles.userId, projectMembers.userId), eq(userRoles.role, 'PM')))
-    .innerJoin(users, and(eq(users.id, projectMembers.userId), eq(users.active, true)))
-    .where(projectIds ? inArray(projectMembers.projectId, projectIds) : undefined);
-  return new Set(rows.map((r) => r.projectId));
+  const [rows, named] = await Promise.all([
+    db
+      .selectDistinct({ projectId: projectMembers.projectId })
+      .from(projectMembers)
+      .innerJoin(userRoles, and(eq(userRoles.userId, projectMembers.userId), eq(userRoles.role, 'PM')))
+      .innerJoin(users, and(eq(users.id, projectMembers.userId), eq(users.active, true)))
+      .where(projectIds ? inArray(projectMembers.projectId, projectIds) : undefined),
+    db
+      .select({ projectId: projects.id })
+      .from(projects)
+      .innerJoin(users, and(eq(users.id, projects.pmUserId), eq(users.active, true)))
+      .where(projectIds ? inArray(projects.id, projectIds) : undefined),
+  ]);
+  return new Set([...rows, ...named].map((r) => r.projectId));
 }
 
-const hasPm = async (db: Db, projectId: string) => (await projectIdsWithPm(db, [projectId])).has(projectId);
+/** The policy context for the PM's step on PRs of these projects: whether each has a PM, and which site PM */
+export async function prApproveContexts(
+  db: Db,
+  projectIds: string[],
+): Promise<(projectId: string) => { projectId: string; projectHasPm: boolean; sitePmId: string | null }> {
+  const ids = [...new Set(projectIds)];
+  const [withPm, sitePms] = await Promise.all([projectIdsWithPm(db, ids), sitePmByProject(db, ids)]);
+  return (projectId) => ({ projectId, projectHasPm: withPm.has(projectId), sitePmId: sitePms.get(projectId) ?? null });
+}
+
+const prApproveCtx = async (db: Db, projectId: string) => (await prApproveContexts(db, [projectId]))(projectId);
+
+/** Who is asked to approve a PR at the PM's step: the site PM, else the project's PMs, else the owner */
+export async function prPmApprovers(db: Db, projectId: string): Promise<{ ids: string[]; hasPm: boolean }> {
+  const sitePm = (await sitePmByProject(db, [projectId])).get(projectId);
+  if (sitePm) return { ids: await withStandInsOf(db, [sitePm]), hasPm: true };
+  const pms = await usersWithRole(db, ['PM'], projectId);
+  if (pms.length > 0) return { ids: pms, hasPm: true };
+  return { ids: await usersWithRole(db, ['OWNER']), hasPm: false };
+}
 
 // Hook replaced in Task 7 when po_lines exists; kept modular so Task 6 runs standalone
 let orderedQtyResolver: (
@@ -310,12 +355,79 @@ export async function createPr(
   });
 }
 
+/**
+ * PR lines a PO was opened from (on any PO not cancelled): locked against editing. `referenced` also
+ * holds lines only a cancelled PO points at, which still cannot be deleted.
+ */
+export async function prLinesOnPo(db: Db, prId: string): Promise<{ locked: Set<string>; referenced: Set<string> }> {
+  const rows = await db
+    .select({ prLineId: poLines.prLineId, status: pos.status })
+    .from(poLines)
+    .innerJoin(pos, eq(pos.id, poLines.poId))
+    .innerJoin(prLines, eq(prLines.id, poLines.prLineId))
+    .where(eq(prLines.prId, prId));
+  const locked = new Set<string>();
+  const referenced = new Set<string>();
+  for (const r of rows) {
+    if (!r.prLineId) continue;
+    referenced.add(r.prLineId);
+    if (r.status !== 'CANCELLED') locked.add(r.prLineId);
+  }
+  return { locked, referenced };
+}
+
+const lineRow = (prId: string, l: ParsedLine) => ({
+  prId,
+  itemId: l.itemId ?? null,
+  description: l.description,
+  unitName: l.unitName,
+  category: l.category ?? null,
+  itemGroup: l.itemGroup || null,
+  boqLineId: l.boqLineId ?? null,
+  outsideBoq: l.outsideBoq ?? false,
+  qty: D(l.qty as Decimal.Value).toDecimalPlaces(3).toFixed(3),
+  estUnitPrice:
+    l.estUnitPrice !== undefined && l.estUnitPrice !== null && l.estUnitPrice !== ''
+      ? round2(D(l.estUnitPrice as Decimal.Value)).toFixed(2)
+      : null,
+  neededDate: l.neededDate || null,
+  detail: l.detail?.trim() ?? '',
+  discount: money(l.discount),
+  lineKind: l.lineKind ?? 'GOODS',
+  note: l.note ?? '',
+});
+
+/** A saved line as form input, so a locked line goes through the same checks unchanged */
+const savedLineInput = (l: typeof prLines.$inferSelect): ParsedLine => ({
+  id: l.id,
+  itemId: l.itemId,
+  description: l.description,
+  unitName: l.unitName,
+  category: (l.category ?? null) as ParsedLine['category'],
+  itemGroup: l.itemGroup,
+  boqLineId: l.boqLineId,
+  outsideBoq: l.outsideBoq,
+  qty: l.qty,
+  estUnitPrice: l.estUnitPrice,
+  neededDate: l.neededDate,
+  note: l.note,
+  detail: l.detail,
+  discount: l.discount,
+  lineKind: l.lineKind,
+});
+
+/**
+ * Saves changes to a PR. The requester (or the owner/admin) rewrites a draft or a PR sent back.
+ * Purchasing corrects a PR waiting for approval or approved, which keeps its status; lines a PO was
+ * opened from stay exactly as they are and cannot be removed. Lines are updated in place, so POs keep
+ * pointing at the same PR lines.
+ */
 export async function updatePr(
   db: Db,
   actor: SessionUser,
   id: string,
   input: { note?: string; lines: PrLineInput[] } & PrHeaderInput,
-): Promise<void> {
+): Promise<{ mode: PrEditMode }> {
   const header = headerSchema.safeParse(input);
   if (!header.success) throw new DomainError('INVALID_PR', header.error.issues[0].message);
   const linesCheck = z
@@ -326,24 +438,37 @@ export async function updatePr(
     throw new DomainError('INVALID_PR', linesCheck.error.issues[0].message);
   }
 
-  await db.transaction(async (tx) => {
+  return db.transaction(async (tx) => {
     const [pr] = await tx.select().from(prs).where(eq(prs.id, id)).limit(1);
     if (!pr) throw new DomainError('NOT_FOUND', 'ไม่พบใบขอซื้อ', 404);
-    assertCan(actor, 'pr.create', { projectId: pr.projectId });
-    if (
-      pr.requestedBy !== actor.id &&
-      !actor.roles.includes('OWNER') &&
-      !actor.roles.includes('ADMIN')
-    ) {
-      throw new DomainError('FORBIDDEN', 'เฉพาะผู้เปิดใบขอซื้อเท่านั้นที่แก้ไขได้', 403);
+    const mode = prEditMode(actor, pr);
+    if (!mode) {
+      if (pr.status === 'DRAFT' || pr.status === 'REJECTED') {
+        throw new DomainError('FORBIDDEN', 'เฉพาะผู้เปิดใบขอซื้อเท่านั้นที่แก้ไขได้', 403);
+      }
+      throw new DomainError('INVALID_STATE', 'ใบขอซื้อนี้แก้ไขได้เฉพาะฝ่ายจัดซื้อ (และแก้ไม่ได้เมื่อยกเลิกหรือปิดแล้ว)', 409);
     }
-    if (pr.status !== 'DRAFT' && pr.status !== 'REJECTED') {
-      throw new DomainError('INVALID_STATE', 'แก้ไขได้เฉพาะสถานะร่างหรือถูกตีกลับ', 409);
-    }
+    if (mode === 'DRAFT') assertCan(actor, 'pr.create', { projectId: pr.projectId });
+    else assertCan(actor, 'project.view', { projectId: pr.projectId });
 
-    const prType: PrType = header.data.prType ?? pr.prType;
-    const lines = linesForType(prType, linesCheck.data, header.data.prType === 'GOODS');
-    await assertPrBoqLinesValid(tx, pr.projectId, lines.map(boqLineOf));
+    const saved = await tx.select().from(prLines).where(eq(prLines.prId, id));
+    const savedById = new Map(saved.map((l) => [l.id, l]));
+    const { locked, referenced } = await prLinesOnPo(tx, id);
+
+    // Rows that name a line of another PR are treated as new lines
+    const incoming = linesCheck.data.map((l) => (l.id && savedById.has(l.id) ? l : { ...l, id: undefined }));
+    const keptIds = new Set(incoming.map((l) => l.id).filter((x): x is string => !!x));
+    const removedOnPo = saved.find((l) => !keptIds.has(l.id) && referenced.has(l.id));
+    if (removedOnPo) {
+      throw new DomainError('PR_LINE_LOCKED', `รายการ "${removedOnPo.description}" เปิด PO แล้ว ลบออกจากใบขอซื้อไม่ได้`, 409);
+    }
+    // A locked line keeps what was saved, whatever the form sent
+    const merged = incoming.map((l) => (l.id && locked.has(l.id) ? savedLineInput(savedById.get(l.id)!) : l));
+
+    // Purchasing corrects lines but keeps the PR's form
+    const prType: PrType = mode === 'PURCHASING' ? pr.prType : (header.data.prType ?? pr.prType);
+    const lines = linesForType(prType, merged, mode === 'DRAFT' && header.data.prType === 'GOODS');
+    await assertPrBoqLinesValid(tx, pr.projectId, lines.filter((l) => !(l.id && locked.has(l.id))).map(boqLineOf));
 
     await tx
       .update(prs)
@@ -351,42 +476,73 @@ export async function updatePr(
         note: input.note !== undefined ? input.note : pr.note,
         ...headerValues(header.data),
         prType,
-        ...(header.data.prType === 'GOODS' ? { billDiscount: '0.00' } : {}),
+        ...(mode === 'DRAFT' && header.data.prType === 'GOODS' ? { billDiscount: '0.00' } : {}),
         updatedAt: new Date(),
       })
       .where(eq(prs.id, id));
 
-    await tx.delete(prLines).where(eq(prLines.prId, id));
-    await tx.insert(prLines).values(
-      lines.map((l) => ({
-        prId: id,
-        itemId: l.itemId ?? null,
-        description: l.description,
-        unitName: l.unitName,
-        category: l.category ?? null,
-        itemGroup: l.itemGroup || null,
-        boqLineId: l.boqLineId ?? null,
-        outsideBoq: l.outsideBoq ?? false,
-        qty: D(l.qty as Decimal.Value).toDecimalPlaces(3).toFixed(3),
-        estUnitPrice:
-          l.estUnitPrice !== undefined && l.estUnitPrice !== null && l.estUnitPrice !== ''
-            ? round2(D(l.estUnitPrice as Decimal.Value)).toFixed(2)
-            : null,
-        neededDate: l.neededDate || null,
-        detail: l.detail?.trim() ?? '',
-        discount: money(l.discount),
-        lineKind: l.lineKind ?? 'GOODS',
-        note: l.note ?? '',
-      })),
-    );
+    const changes: string[] = [];
+    const removed = saved.filter((l) => !keptIds.has(l.id));
+    if (removed.length > 0) {
+      await tx.delete(prLines).where(inArray(prLines.id, removed.map((l) => l.id)));
+      removed.forEach((l) => changes.push(`ลบ "${l.description}"`));
+    }
+    for (const l of lines) {
+      const row = lineRow(id, l);
+      if (l.id) {
+        if (locked.has(l.id)) continue;
+        const before = savedById.get(l.id)!;
+        const diff = describeLineChange(before, row);
+        if (diff) changes.push(diff);
+        await tx
+          .update(prLines)
+          .set({ ...row, updatedAt: new Date() })
+          .where(eq(prLines.id, l.id));
+      } else {
+        await tx.insert(prLines).values(row);
+        changes.push(`เพิ่ม "${row.description}" ${formatQty(Number(row.qty))} ${row.unitName}`);
+      }
+    }
 
     await logActivity(tx, {
       entityType: 'PR',
       entityId: id,
       action: 'update',
       userId: actor.id, actor,
+      ...(mode === 'PURCHASING'
+        ? { note: `จัดซื้อแก้ไขใบขอซื้อ${changes.length ? `: ${changes.join(' · ')}` : ''}`.slice(0, 2000) }
+        : {}),
     });
+
+    if (mode === 'PURCHASING') {
+      // The requester and the PM who approved it see what purchasing changed
+      const told = [pr.requestedBy, pr.pmApprovedBy, pr.approvedBy].filter((u): u is string => !!u && u !== actor.id);
+      await notify(tx, [...new Set(told)], {
+        title: `จัดซื้อแก้ไขใบขอซื้อ ${pr.number}`,
+        href: `/pr/${pr.id}`,
+        category: 'PR',
+        projectId: pr.projectId,
+      });
+    }
+    return { mode };
   });
+}
+
+/** One line of what purchasing changed on a PR line, for the history; null when nothing that shows changed */
+function describeLineChange(
+  before: typeof prLines.$inferSelect,
+  after: ReturnType<typeof lineRow>,
+): string | null {
+  const parts: string[] = [];
+  if (before.description !== after.description) parts.push(`ชื่อ "${before.description}" → "${after.description}"`);
+  if (!D(before.qty).eq(D(after.qty))) parts.push(`จำนวน ${formatQty(Number(before.qty))} → ${formatQty(Number(after.qty))}`);
+  if (before.unitName !== after.unitName) parts.push(`หน่วย ${before.unitName} → ${after.unitName}`);
+  if ((before.estUnitPrice ?? '') !== (after.estUnitPrice ?? '')) parts.push(`ราคา ${before.estUnitPrice ?? '-'} → ${after.estUnitPrice ?? '-'}`);
+  if ((before.boqLineId ?? '') !== (after.boqLineId ?? '') || before.outsideBoq !== after.outsideBoq) parts.push('รายการ BOQ');
+  if (before.detail !== after.detail) parts.push('รายละเอียด');
+  if ((before.neededDate ?? '') !== (after.neededDate ?? '')) parts.push('วันที่ต้องการ');
+  if (before.category !== after.category || (before.itemGroup ?? '') !== (after.itemGroup ?? '')) parts.push('หมวด/กลุ่ม');
+  return parts.length ? `แก้ "${after.description}" (${parts.join(', ')})` : null;
 }
 
 /** Refusal code when the PM approves a PR outside or over the BOQ without a reason */
@@ -471,11 +627,10 @@ export async function submitPr(
       userId: actor.id, actor,
     });
 
-    // The project's PM decides; without one, the owner decides in the PM's place
-    const pms = await usersWithRole(tx, ['PM'], pr.projectId);
-    const approvers = pms.length > 0 ? pms : await usersWithRole(tx, ['OWNER']);
+    // The site PM decides; without one the project's PMs, and without any the owner in the PM's place
+    const { ids: approvers, hasPm } = await prPmApprovers(tx, pr.projectId);
     await notify(tx, approvers, {
-      title: `มีใบขอซื้อรออนุมัติ ${pr.number}${pms.length > 0 ? '' : ' (โครงการไม่มี PM)'}`,
+      title: `มีใบขอซื้อรออนุมัติ ${pr.number}${hasPm ? '' : ' (โครงการไม่มี PM)'}`,
       href: `/pr/${pr.id}`,
       category: 'PR',
       projectId: pr.projectId,
@@ -517,7 +672,7 @@ export async function approvePr(
       return;
     }
 
-    assertCan(actor, 'pr.approve', { projectId: pr.projectId, projectHasPm: await hasPm(tx, pr.projectId) });
+    assertCan(actor, 'pr.approve', await prApproveCtx(tx, pr.projectId));
     if (pr.status !== 'SUBMITTED') {
       throw new DomainError('INVALID_STATE', 'อนุมัติได้เฉพาะใบขอซื้อที่ส่งขออนุมัติแล้ว', 409);
     }
@@ -605,7 +760,7 @@ export async function rejectPr(
     if (atOwner) {
       assertCan(actor, 'pr.approveOverBoq', { projectId: pr.projectId });
     } else {
-      assertCan(actor, 'pr.approve', { projectId: pr.projectId, projectHasPm: await hasPm(tx, pr.projectId) });
+      assertCan(actor, 'pr.approve', await prApproveCtx(tx, pr.projectId));
       if (pr.status !== 'SUBMITTED') {
         throw new DomainError('INVALID_STATE', 'ตีกลับได้เฉพาะใบขอซื้อที่รออนุมัติ', 409);
       }

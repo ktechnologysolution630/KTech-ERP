@@ -6,7 +6,8 @@ import { bangkokDateString } from '@/domain/thai';
 import { requireUser } from '@/server/auth/current-user';
 import { getFormTemplates } from '@/server/services/form-templates';
 import { listItems, listProjects, listVendors } from '@/server/services/master';
-import { getPr } from '@/server/services/pr';
+import { getPr, prLinesOnPo } from '@/server/services/pr';
+import { prEditMode } from '@/domain/pr-edit';
 import { listBoqQtyOptions } from '@/server/services/pr-boq';
 import { listOutstandingPrLines } from '@/server/services/pr-outstanding';
 import { getSettings } from '@/server/services/settings';
@@ -34,13 +35,16 @@ export default async function EditPrPage({ params }: { params: Promise<{ id: str
         <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-600">
           {pr.status === 'DRAFT' || pr.status === 'REJECTED'
             ? 'แก้ไขได้เฉพาะผู้ขอซื้อ เจ้าของ หรือผู้ดูแลระบบ'
-            : 'ใบขอซื้อนี้ส่งขออนุมัติแล้ว แก้ไขได้เฉพาะใบร่างหรือใบที่ถูกตีกลับ'}
+            : pr.status === 'CANCELLED' || pr.status === 'CLOSED'
+            ? 'ใบขอซื้อนี้ยกเลิกหรือปิดแล้ว แก้ไขไม่ได้'
+            : 'ใบขอซื้อนี้ส่งขออนุมัติแล้ว แก้ไขได้เฉพาะฝ่ายจัดซื้อ'}
         </div>
       </div>
     );
   }
 
-  const [projects, items, vendors, settings, forms, outstanding, boqOptions] = await Promise.all([
+  const purchasingEdit = prEditMode(actor, pr) === 'PURCHASING';
+  const [projects, items, vendors, settings, forms, outstanding, boqOptions, onPo] = await Promise.all([
     listProjects(db, actor),
     listItems(db),
     listVendors(db),
@@ -49,6 +53,7 @@ export default async function EditPrPage({ params }: { params: Promise<{ id: str
     // Lines repeating what an earlier PR is waiting on, and the BOQ to ask against
     listOutstandingPrLines(db, actor, { projectId: pr.projectId }),
     listBoqQtyOptions(db, actor),
+    prLinesOnPo(db, pr.id),
   ]);
   const kind = prFormKind(pr.prType);
 
@@ -56,6 +61,12 @@ export default async function EditPrPage({ params }: { params: Promise<{ id: str
     <div className="space-y-4">
       {back}
       <h1 className="text-xl font-bold text-slate-900">แก้ไขใบขอซื้อ {pr.number}</h1>
+      {purchasingEdit && (
+        <div role="note" className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          ฝ่ายจัดซื้อแก้ไขใบขอซื้อที่ส่งอนุมัติ/อนุมัติแล้ว: สถานะเดิมคงอยู่ ผู้ขอซื้อและ PM ได้รับแจ้ง และประวัติบันทึกสิ่งที่แก้ไว้
+          {onPo.locked.size > 0 && <> · รายการที่เปิด PO แล้ว ({onPo.locked.size} รายการ) ล็อกไว้ แก้ไขหรือลบไม่ได้</>}
+        </div>
+      )}
       <PrForm
         projects={projects}
         items={items}
@@ -82,8 +93,11 @@ export default async function EditPrPage({ params }: { params: Promise<{ id: str
           paymentTerms: pr.paymentTerms,
           vatMode: pr.vatMode,
           billDiscount: pr.billDiscount,
+          purchasingEdit,
           // Only what the form edits: the ordered and remaining quantities are Decimals a client component cannot take
           lines: pr.lines.map((l) => ({
+            id: l.id,
+            locked: onPo.locked.has(l.id),
             itemId: l.itemId,
             description: l.description,
             detail: l.detail,

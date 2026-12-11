@@ -6,7 +6,7 @@ import { createTestDb } from '../helpers/test-db';
 import { seedBasics } from '../helpers/fixtures';
 
 describe('inbox service', () => {
-  test('buyer head sees every PO to approve at any amount, the owner none', async () => {
+  test('after the head checks them, the owner sees every PO to approve at any amount, the head none', async () => {
     const db = await createTestDb();
     const f = await seedBasics(db);
 
@@ -52,13 +52,13 @@ describe('inbox service', () => {
     await submitPo(db, f.users.buyer, bigPo.id);
     await reviewPo(db, f.users.buyerHead, bigPo.id);
 
-    const headInbox = await getInbox(db, f.users.buyerHead);
-    const headPoGroup = headInbox.find((g) => g.key === 'PO_TO_APPROVE');
-    expect(headPoGroup?.items.map((i) => i.id).sort()).toEqual([smallPo.id, bigPo.id].sort());
-
     const ownerInbox = await getInbox(db, f.users.owner);
-    // Within the BOQ category budgets the owner is not asked
-    expect(ownerInbox.find((g) => g.key === 'PO_TO_APPROVE')).toBeUndefined();
+    const ownerPoGroup = ownerInbox.find((g) => g.key === 'PO_TO_APPROVE');
+    expect(ownerPoGroup?.items.map((i) => i.id).sort()).toEqual([smallPo.id, bigPo.id].sort());
+
+    const headInbox = await getInbox(db, f.users.buyerHead);
+    // The head checked them; approving is the owner's
+    expect(headInbox.find((g) => g.key === 'PO_TO_APPROVE')).toBeUndefined();
   });
 
   test('foreman inbox shows POs to receive only for own project', async () => {
@@ -77,7 +77,7 @@ describe('inbox service', () => {
     });
     await submitPo(db, f.users.buyer, poA.id);
     await reviewPo(db, f.users.buyerHead, poA.id);
-    await approvePo(db, f.users.buyerHead, poA.id);
+    await approvePo(db, f.users.owner, poA.id);
 
     const poB = await createPo(db, f.users.buyer, {
       projectId: f.projectB,
@@ -91,7 +91,7 @@ describe('inbox service', () => {
     });
     await submitPo(db, f.users.buyer, poB.id);
     await reviewPo(db, f.users.buyerHead, poB.id);
-    await approvePo(db, f.users.buyerHead, poB.id);
+    await approvePo(db, f.users.owner, poB.id);
 
     const foremanAInbox = await getInbox(db, f.users.foreman);
     const recGroupA = foremanAInbox.find((g) => g.key === 'PO_TO_RECEIVE');

@@ -24,7 +24,7 @@ describe('goods receipt → stock item code', () => {
     });
     await submitPo(db, f.users.buyer, po.id);
     await reviewPo(db, f.users.buyerHead, po.id);
-    await approvePo(db, f.users.buyerHead, po.id);
+    await approvePo(db, f.users.owner, po.id);
     await markOrdered(db, f.users.buyer, po.id);
     const line = (await getPo(db, f.users.buyer, po.id)).lines[0]!;
 
@@ -55,7 +55,7 @@ describe('goods receipt → stock item code', () => {
     });
     await submitPo(db, f.users.buyer, po.id);
     await reviewPo(db, f.users.buyerHead, po.id);
-    await approvePo(db, f.users.buyerHead, po.id);
+    await approvePo(db, f.users.owner, po.id);
     await markOrdered(db, f.users.buyer, po.id);
     const line = (await getPo(db, f.users.buyer, po.id)).lines[0]!;
     await createReceipt(db, f.users.foreman, { poId: po.id, receivedAt: '2026-11-02', lines: [{ poLineId: line.id, qty: D(10) }] });

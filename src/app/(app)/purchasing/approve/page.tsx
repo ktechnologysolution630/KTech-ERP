@@ -2,7 +2,7 @@ import { getDb } from '@/db/client';
 import { requireUser } from '@/server/auth/current-user';
 import { can } from '@/server/policy';
 import { listBoqOverrunRequests } from '@/server/services/boq-overrun';
-import { listPrs, projectIdsWithPm } from '@/server/services/pr';
+import { listPrs, prApproveContexts } from '@/server/services/pr';
 import { listPos } from '@/server/services/po';
 import { ApproveClient } from './approve-client';
 
@@ -21,9 +21,9 @@ export default async function PurchasingApprovePage() {
   const pos = [...reviewPos.filter((p) => can(actor, 'po.review', { createdBy: p.createdBy })), ...approvalPos];
 
   // The owner sees a submitted PR only on a project without a PM; until then it is the PM's
-  const withPm = await projectIdsWithPm(db, [...new Set(submittedPrs.map((p) => p.projectId))]);
+  const prCtx = await prApproveContexts(db, submittedPrs.map((p) => p.projectId));
   const visibleSubmitted = submittedPrs.filter(
-    (p) => !actor.roles.includes('OWNER') || can(actor, 'pr.approve', { projectId: p.projectId, projectHasPm: withPm.has(p.projectId) }),
+    (p) => !actor.roles.includes('OWNER') || can(actor, 'pr.approve', prCtx(p.projectId)),
   );
 
   const pendingPrs = [...overBoqPrs, ...visibleSubmitted].map((p) => ({

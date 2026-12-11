@@ -37,7 +37,7 @@ describe('50 ทวิ certificates and monthly exports', () => {
     });
     await submitPo(db, f.users.buyer, po.id);
     await reviewPo(db, f.users.buyerHead, po.id);
-    await approvePo(db, f.users.buyerHead, po.id);
+    await approvePo(db, f.users.owner, po.id);
 
     await receiveAll(db, f.users.owner, po.id);
     await createInvoice(db, f.users.finance, {
@@ -102,7 +102,7 @@ describe('50 ทวิ certificates and monthly exports', () => {
     });
     await submitPo(db, f.users.buyer, po.id);
     await reviewPo(db, f.users.buyerHead, po.id);
-    await approvePo(db, f.users.buyerHead, po.id);
+    await approvePo(db, f.users.owner, po.id);
 
     await receiveAll(db, f.users.owner, po.id);
     await createInvoice(db, f.users.finance, {
@@ -147,7 +147,7 @@ describe('50 ทวิ certificates and monthly exports', () => {
     });
     await submitPo(db, f.users.buyer, po.id);
     await reviewPo(db, f.users.buyerHead, po.id);
-    await approvePo(db, f.users.buyerHead, po.id);
+    await approvePo(db, f.users.owner, po.id);
 
     await receiveAll(db, f.users.owner, po.id);
     await createInvoice(db, f.users.finance, {

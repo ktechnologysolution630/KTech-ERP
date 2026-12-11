@@ -33,7 +33,7 @@ describe('vendor credit note (ใบลดหนี้ผู้ขาย / ส�
     });
     await submitPo(db, f.users.buyer, po.id);
     await reviewPo(db, f.users.buyerHead, po.id);
-    await approvePo(db, f.users.buyerHead, po.id);
+    await approvePo(db, f.users.owner, po.id);
     await receiveAll(db, f.users.foreman, po.id);
     const inv = await createInvoice(db, f.users.finance, { poId: po.id, invoiceNo: 'IV-001', invoiceDate: '2026-11-02', beforeVat: D(1000), vat: D(70) });
     invoiceId = inv.id;

@@ -71,7 +71,7 @@ describe('price history from purchase orders', () => {
     if (opts.approve !== false) {
       await submitPo(db, f.users.buyer, po.id);
       await reviewPo(db, f.users.buyerHead, po.id);
-      await approvePo(db, f.users.buyerHead, po.id);
+      await approvePo(db, f.users.owner, po.id);
     }
     return po;
   };
@@ -88,7 +88,7 @@ describe('price history from purchase orders', () => {
     await submitPo(db, f.users.buyer, draft.id);
     await reviewPo(db, f.users.buyerHead, draft.id);
     expect(await listLastPurchasePrices(db)).toEqual([]);
-    await approvePo(db, f.users.buyerHead, draft.id);
+    await approvePo(db, f.users.owner, draft.id);
 
     const first = await listLastPurchasePrices(db);
     expect(first).toHaveLength(1);
@@ -141,7 +141,7 @@ describe('price history from purchase orders', () => {
     const plain = await db.select().from(notifications).where(eq(notifications.href, `/po/${first.id}`));
     expect(plain.some((n) => n.title.includes('ราคาสูงกว่า'))).toBe(false);
 
-    await approvePo(db, f.users.buyerHead, next.id);
+    await approvePo(db, f.users.owner, next.id);
     // Looking back at the first order later, the dearer second one is not "last time" for it
     expect(await increasesOf(db, f, first.id)).toEqual([]);
     // And the second is still compared with the first, not with itself

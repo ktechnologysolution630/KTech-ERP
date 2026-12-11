@@ -35,7 +35,7 @@ async function receivedPo(db: Db, f: SeededBasics) {
   });
   await submitPo(db, f.users.buyer, po.id);
   await reviewPo(db, f.users.buyerHead, po.id);
-  await approvePo(db, f.users.buyerHead, po.id);
+  await approvePo(db, f.users.owner, po.id);
   const lineId = (await getPo(db, f.users.buyer, po.id)).lines[0]!.id;
   const rec = await createReceipt(db, f.users.foreman, { poId: po.id, receivedAt: '2026-11-01', lines: [{ poLineId: lineId, qty: '10' }] });
   const [moved] = await db.select().from(stockMovements).where(eq(stockMovements.referenceId, rec.id));

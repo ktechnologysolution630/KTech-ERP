@@ -17,11 +17,9 @@ import {
 } from '@/db/schema';
 import { computeDocTotals, D, type Decimal } from '@/domain/money';
 import { bangkokDateString, formatThaiDate } from '@/domain/thai';
-import { PO_APPROVER_ROLES, poApprovalWaitsOn } from '@/domain/po-approval';
-import { approvalRoles, can } from '@/server/policy';
-import { usersWithRole } from './notifications';
+import { can } from '@/server/policy';
 import { type SerializedPoRevisionPayload } from './po';
-import { orderedQtyByPrLine, projectIdsWithPm } from './pr';
+import { orderedQtyByPrLine, prApproveContexts } from './pr';
 import { goodsPoIds, listGoodsPosToPay } from './po-pay-route';
 import { listPosToSplit } from './po-installments';
 import { canActOnOwnClaim, listClaimableInstallments, listClaimableReceivedPos, prvNextStep } from './prv';
@@ -85,8 +83,7 @@ export function poPendingGross(po: typeof pos.$inferSelect): Decimal | null {
 export async function getInbox(db: Db, actor: SessionUser): Promise<InboxGroup[]> {
   const groups: InboxGroup[] = [];
   // Names only, read side by side with what the first groups need
-  const [poApprovers, allProjects, allVendors, pendingPrs, allPos] = await Promise.all([
-    usersWithRole(db, [...PO_APPROVER_ROLES]),
+  const [allProjects, allVendors, pendingPrs, allPos] = await Promise.all([
     db.select({ id: projects.id, name: projects.name }).from(projects),
     db.select({ id: vendors.id, name: vendors.name }).from(vendors),
     db
@@ -113,9 +110,9 @@ export async function getInbox(db: Db, actor: SessionUser): Promise<InboxGroup[]
   // 1. PR_TO_APPROVE
 
   // The PM decides submitted PRs (the owner only on a project without a PM); PRs over the BOQ then wait on the owner
-  const withPm = await projectIdsWithPm(db, [...new Set(pendingPrs.map((p) => p.projectId))]);
+  const prCtx = await prApproveContexts(db, pendingPrs.map((p) => p.projectId));
   const prToApprove = pendingPrs.filter((pr) =>
-    can(actor, pr.status === 'OWNER_REVIEW' ? 'pr.approveOverBoq' : 'pr.approve', { projectId: pr.projectId, projectHasPm: withPm.has(pr.projectId) }),
+    can(actor, pr.status === 'OWNER_REVIEW' ? 'pr.approveOverBoq' : 'pr.approve', prCtx(pr.projectId)),
   );
   if (prToApprove.length > 0) {
     groups.push({
@@ -197,7 +194,7 @@ export async function getInbox(db: Db, actor: SessionUser): Promise<InboxGroup[]
     const gross = poPendingGross(po);
     if (!gross) return false;
 
-    return poApprovalWaitsOn({ roles: approvalRoles(actor) }, po.createdBy, poApprovers, can(actor, 'po.approve', { createdBy: po.createdBy }));
+    return can(actor, 'po.approve', { createdBy: po.createdBy });
   });
 
   if (poToApprove.length > 0) {

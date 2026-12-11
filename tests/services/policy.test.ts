@@ -57,9 +57,8 @@ describe('general manager', () => {
     }
   });
 
-  test('approves a PO at any amount, but never their own', () => {
-    expect(can(manager, 'po.approve', { createdBy: 'someone' })).toBe(true);
-    expect(can(manager, 'po.approve', { createdBy: manager.id })).toBe(false);
+  test('does not approve POs: the owner approves every PO', () => {
+    expect(can(manager, 'po.approve', { createdBy: 'someone' })).toBe(false);
   });
 
   test('leaves payment, commercial decisions, deleting and users to others', () => {
@@ -83,14 +82,28 @@ describe('policy', () => {
     ).toThrow(DomainError);
   });
 
-  test('purchasing head approves a PO at any amount, not their own', async () => {
+  test('the purchasing head checks a PO; only the owner approves it, at any amount', async () => {
     const db = await createTestDb();
     const s = await seedBasics(db);
     const f = s.users;
-    expect(can(f.buyerHead, 'po.approve', { createdBy: f.buyer.id })).toBe(true);
+    expect(can(f.buyerHead, 'po.review', { createdBy: f.buyer.id })).toBe(true);
+    expect(can(f.buyerHead, 'po.approve', { createdBy: f.buyer.id })).toBe(false);
     expect(can(f.owner, 'po.approve', { createdBy: f.owner.id })).toBe(true);
-    expect(can(f.buyerHead, 'po.approve', { createdBy: f.buyerHead.id })).toBe(false);
+    expect(can(f.owner, 'po.approve', { createdBy: f.buyer.id })).toBe(true);
     expect(can(f.buyer, 'po.approve', { createdBy: f.owner.id })).toBe(false);
+  });
+
+  test('a project with a site PM: only that PM takes the PM step on its PRs', async () => {
+    const db = await createTestDb();
+    const s = await seedBasics(db);
+    const f = s.users;
+    // Another PM on the project's team, while the site PM is someone else
+    expect(can(f.pm, 'pr.approve', { projectId: s.projectA, projectHasPm: true, sitePmId: 'site-pm' })).toBe(false);
+    expect(can({ ...f.pm, id: 'site-pm' }, 'pr.approve', { projectId: s.projectA, projectHasPm: true, sitePmId: 'site-pm' })).toBe(true);
+    // No site PM named: any PM on the team, as before
+    expect(can(f.pm, 'pr.approve', { projectId: s.projectA, projectHasPm: true, sitePmId: null })).toBe(true);
+    // The owner still waits for the PM
+    expect(can(f.owner, 'pr.approve', { projectId: s.projectA, projectHasPm: true, sitePmId: 'site-pm' })).toBe(false);
   });
 
   test('only owner approves pv', async () => {

@@ -32,7 +32,7 @@ describe('dashboard service', () => {
     });
     await submitPo(db, f.users.buyer, po.id);
     await reviewPo(db, f.users.buyerHead, po.id);
-    await approvePo(db, f.users.buyerHead, po.id);
+    await approvePo(db, f.users.owner, po.id);
 
     await receiveAll(db, f.users.owner, po.id);
     await createInvoice(db, f.users.finance, {
@@ -80,7 +80,7 @@ describe('dashboard service', () => {
     });
     await submitPo(db, f.users.buyer, po.id);
     await reviewPo(db, f.users.buyerHead, po.id);
-    await approvePo(db, f.users.buyerHead, po.id);
+    await approvePo(db, f.users.owner, po.id);
 
     const payableId = await requestPrepaid(db, f.users.buyer, po.id);
     const pv = await createPv(db, f.users.finance, {
@@ -155,7 +155,7 @@ describe('dashboard overview', () => {
     });
     await submitPo(db, f.users.buyer, po.id);
     await reviewPo(db, f.users.buyerHead, po.id);
-    await approvePo(db, f.users.buyerHead, po.id);
+    await approvePo(db, f.users.owner, po.id);
     await receiveAll(db, f.users.owner, po.id);
     const paid = await createInvoice(db, f.users.finance, { poId: po.id, invoiceNo: 'IV-A', invoiceDate: today, beforeVat: D(1000), vat: D(0), dueDate: '2026-12-01' });
     await receiveAll(db, f.users.owner, po.id);

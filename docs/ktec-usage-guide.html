@@ -666,10 +666,11 @@ tbody tr.is-mine td { background: color-mix(in srgb, var(--brand) 8%, var(--surf
 
       <li class="step"><span class="n">2</span><div class="card" data-roles="PM GENERAL_MANAGER OWNER">
         <div class="card-title"><span class="code">PR</span><h3>PM อนุมัติใบขอซื้อ</h3></div>
-        <div class="meta"><span class="who pm">PM ของโครงการ</span><span class="who exec">ผจก.ทั่วไป</span><span class="where">K Tec Approve หรือหน้าใบขอซื้อ</span></div>
+        <div class="meta"><span class="who pm">PM ประจำไซต์</span><span class="who exec">ผจก.ทั่วไป</span><span class="where">K Tec Approve หรือหน้าใบขอซื้อ</span></div>
         <ul class="do">
+          <li><b>แต่ละไซต์มี PM ของตัวเอง:</b> ตั้งที่หน้าโครงการ › รายละเอียดโครงการ › ช่อง <b>ผู้จัดการโครงการ (PM ประจำไซต์)</b> ใบขอซื้อของโครงการนั้นจะไปรอ PM คนนี้คนเดียว PM คนอื่นที่อยู่ในทีมโครงการอนุมัติแทนไม่ได้ (ยกเว้นตั้งเป็นผู้อนุมัติแทนช่วงลา) แถบด้านบนใบขอซื้อจะบอกชื่อ PM ที่ต้องอนุมัติ</li>
+          <li>โครงการที่ยังไม่ได้ตั้ง PM ประจำไซต์ PM ทุกคนในทีมโครงการอนุมัติได้เหมือนเดิม ถ้าไม่มี PM เลย เจ้าของจะเป็นผู้อนุมัติแทน</li>
           <li>กด <b class="btn">อนุมัติ</b> หรือ <b class="btn">ตีกลับ</b> พร้อมเหตุผล เมื่ออนุมัติ ผู้ขอและฝ่ายจัดซื้อจะได้รับแจ้ง</li>
-          <li>โครงการที่ยังไม่มี PM เจ้าของจะเป็นผู้อนุมัติแทน</li>
         </ul>
         <div class="branch"><span class="tag">ทางแยก: ขอเกิน BOQ หรือมีบรรทัดนอก BOQ</span><p>หลัง PM อนุมัติ ใบขอซื้อจะไปที่ <span class="st wait">รอเจ้าของอนุมัติ</span> และ<b>เจ้าของ</b>ต้องอนุมัติอีกชั้นหนึ่ง เหตุผลที่ PM ใส่ตอนอนุมัติจะขึ้นเป็น <b>เหตุผลนอก/เกิน BOQ</b> ในกรอบสีส้มบนหน้าใบขอซื้อ</p></div>
       </div></li>
@@ -688,13 +689,13 @@ tbody tr.is-mine td { background: color-mix(in srgb, var(--brand) 8%, var(--surf
 
       <li class="step"><span class="n">4</span><div class="card" data-roles="PURCHASING_HEAD GENERAL_MANAGER OWNER">
         <div class="card-title"><span class="code">PO</span><h3>หัวหน้าจัดซื้อตรวจ แล้วผู้มีอำนาจอนุมัติ</h3></div>
-        <div class="meta"><span class="who pur">หัวหน้าจัดซื้อ</span><span class="who exec">ผจก.ทั่วไป</span><span class="who exec">เจ้าของ</span><span class="where">K Tec Approve หรือ จัดซื้อ / สั่งซื้อ › อนุมัติจัดซื้อ</span></div>
+        <div class="meta"><span class="who pur">หัวหน้าจัดซื้อ</span><span class="who exec">เจ้าของ</span><span class="where">K Tec Approve หรือ จัดซื้อ / สั่งซื้อ › อนุมัติจัดซื้อ</span></div>
         <ul class="do">
-          <li><b>ขั้นตรวจ:</b> PO ทุกใบไปที่ <span class="st wait">รอหัวหน้าจัดซื้อตรวจ</span> ก่อน หัวหน้าจัดซื้อกด <b class="btn">อนุมัติ</b> เพื่อส่งต่อ (ตรวจใบที่ตัวเองเปิดไม่ได้ ถ้าหัวหน้าจัดซื้อเป็นคนส่งเอง ระบบข้ามขั้นนี้)</li>
-          <li><b>ขั้นอนุมัติ:</b> ทุกยอด หัวหน้าจัดซื้อหรือผจก.ทั่วไปกด <b class="btn">อนุมัติ</b> ได้ ยกเว้นคนที่เปิดใบนั้น ไม่ต้องรอเจ้าของ ยกเว้น PO ที่ทำให้<b>หมวดงานใน BOQ เกินงบ</b> ต้องมีใบ AP ที่เจ้าของอนุมัติก่อน (ดูทางแยกด้านล่าง)</li>
+          <li><b>ขั้นตรวจ:</b> PO ทุกใบไปที่ <span class="st wait">รอหัวหน้าจัดซื้อตรวจ</span> ก่อน หัวหน้าจัดซื้อกด <b class="btn">อนุมัติ</b> เพื่อส่งต่อ (ตรวจใบที่ตัวเองเปิดไม่ได้ ถ้าหัวหน้าจัดซื้อเป็นคนส่งเอง หรือไม่มีหัวหน้าจัดซื้อคนอื่น ระบบข้ามขั้นนี้)</li>
+          <li><b>ขั้นอนุมัติ:</b> หัวหน้าจัดซื้อตรวจแล้ว <b>เจ้าของต้องอนุมัติทุกใบ ทุกยอด</b> (หรือผู้อนุมัติแทนของเจ้าของช่วงลา) หัวหน้าจัดซื้อและผจก.ทั่วไปอนุมัติ PO ไม่ได้ PO ที่ทำให้<b>หมวดงานใน BOQ เกินงบ</b> ต้องมีใบ AP ที่เจ้าของอนุมัติก่อนด้วย (ดูทางแยกด้านล่าง)</li>
           <li>อนุมัติแล้ว จัดซื้อสั่งของกับร้าน แล้วกด <b class="btn">บันทึกว่าสั่งของกับร้านแล้ว</b></li>
         </ul>
-        <div class="branch"><span class="tag">ทางแยก: ยอดเงินเกินงบหมวดงานใน BOQ</span><p>ระบบดู<b>ยอดรวมของหมวดงาน</b> เช่น งานโครงสร้าง งานสุขาภิบาล โดยนับทุก PO ในหมวดนั้นที่ยังไม่ยกเลิก ถ้าหมวดเกินงบ อนุมัติ PO ไม่ได้จนกว่าเจ้าของจะอนุมัติ <b>ใบ AP</b> ให้ก่อน ถ้าเกินแค่บรรทัด BOQ บรรทัดเดียวแต่ทั้งหมวดยังอยู่ในงบ กรอบจะขึ้นสีเขียวบอกว่าไม่ต้องขอเจ้าของ หัวหน้าจัดซื้ออนุมัติได้เลย จัดซื้อกด <b class="btn">ขออนุมัติเจ้าของ (ใบ AP)</b> พร้อมเหตุผล ใบนี้อยู่ที่เมนู จัดซื้อ / สั่งซื้อ › ใบ AP ในรายการจะบอกว่าเกินงบหมวดไหน และแสดงยอดที่เกินมากกว่าระหว่างรายบรรทัดกับทั้งหมวด</p></div>
+        <div class="branch"><span class="tag">ทางแยก: ยอดเงินเกินงบหมวดงานใน BOQ</span><p>ระบบดู<b>ยอดรวมของหมวดงาน</b> เช่น งานโครงสร้าง งานสุขาภิบาล โดยนับทุก PO ในหมวดนั้นที่ยังไม่ยกเลิก ถ้าหมวดเกินงบ อนุมัติ PO ไม่ได้จนกว่าเจ้าของจะอนุมัติ <b>ใบ AP</b> ให้ก่อน ถ้าเกินแค่บรรทัด BOQ บรรทัดเดียวแต่ทั้งหมวดยังอยู่ในงบ กรอบจะขึ้นสีเขียวบอกว่าไม่ต้องขอใบ AP (เจ้าของยังอนุมัติ PO ตามปกติ) จัดซื้อกด <b class="btn">ขออนุมัติเจ้าของ (ใบ AP)</b> พร้อมเหตุผล ใบนี้อยู่ที่เมนู จัดซื้อ / สั่งซื้อ › ใบ AP ในรายการจะบอกว่าเกินงบหมวดไหน และแสดงยอดที่เกินมากกว่าระหว่างรายบรรทัดกับทั้งหมวด</p></div>
         <div class="statusline"><span class="lab">สถานะ PO</span><span class="st">ร่าง</span><span class="arr">›</span><span class="st wait">รอหัวหน้าจัดซื้อตรวจ</span><span class="arr">›</span><span class="st wait">รออนุมัติ</span><span class="arr">›</span><span class="st ok">อนุมัติแล้ว</span><span class="arr">›</span><span class="st ok">สั่งของแล้ว</span><span class="arr">›</span><span class="st ok">เสร็จสมบูรณ์</span></div>
       </div></li>
 
@@ -779,8 +780,8 @@ tbody tr.is-mine td { background: color-mix(in srgb, var(--brand) 8%, var(--surf
       <table>
         <thead><tr><th>เอกสาร</th><th>ใครส่ง</th><th>ขั้นที่ 1</th><th>ขั้นสุดท้าย</th><th>เงื่อนไข</th></tr></thead>
         <tbody>
-          <tr data-roles="SITE PM GENERAL_MANAGER OWNER ADMIN"><td class="doc">ใบขอซื้อ (PR)</td><td><span class="who site">หน้างาน</span><span class="who pm">PM</span></td><td><span class="who pm">PM ของโครงการ</span><span class="who exec">ผจก.ทั่วไป</span></td><td><span class="who exec">เจ้าของ</span><small>เฉพาะใบที่เกิน BOQ หรือมีนอก BOQ</small></td><td>โครงการที่ไม่มี PM เจ้าของอนุมัติแทน</td></tr>
-          <tr data-roles="PURCHASING PURCHASING_HEAD GENERAL_MANAGER OWNER ADMIN"><td class="doc">ใบสั่งซื้อ (PO)</td><td><span class="who pur">จัดซื้อ</span></td><td><span class="who pur">หัวหน้าจัดซื้อ</span><small>ตรวจก่อน ยกเว้นใบที่ตัวเองเปิด</small></td><td>ทุกยอด: <span class="who pur">หัวหน้าจัดซื้อ</span><span class="who exec">ผจก.ทั่วไป</span><small>ยกเว้นใบที่ตัวเองเปิด</small></td><td>เจ้าของเกี่ยวเฉพาะเมื่อหมวดงานใน BOQ เกินงบ (ผ่านใบ AP) ใบที่ถูกตีกลับต้องผ่านหัวหน้าจัดซื้อใหม่</td></tr>
+          <tr data-roles="SITE PM GENERAL_MANAGER OWNER ADMIN"><td class="doc">ใบขอซื้อ (PR)</td><td><span class="who site">หน้างาน</span><span class="who pm">PM</span></td><td><span class="who pm">PM ประจำไซต์</span><span class="who exec">ผจก.ทั่วไป</span></td><td><span class="who exec">เจ้าของ</span><small>เฉพาะใบที่เกิน BOQ หรือมีนอก BOQ</small></td><td>ตั้ง PM ประจำไซต์ที่หน้าโครงการ ถ้ายังไม่ตั้ง PM ในทีมโครงการอนุมัติได้ ไม่มี PM เลย เจ้าของอนุมัติแทน</td></tr>
+          <tr data-roles="PURCHASING PURCHASING_HEAD GENERAL_MANAGER OWNER ADMIN"><td class="doc">ใบสั่งซื้อ (PO)</td><td><span class="who pur">จัดซื้อ</span></td><td><span class="who pur">หัวหน้าจัดซื้อ</span><small>ตรวจก่อน ยกเว้นใบที่ตัวเองเปิด</small></td><td>ทุกใบ ทุกยอด: <span class="who exec">เจ้าของ</span></td><td>หมวดงานใน BOQ เกินงบต้องมีใบ AP ก่อน ใบที่ถูกตีกลับต้องผ่านหัวหน้าจัดซื้อใหม่</td></tr>
           <tr data-roles="PURCHASING PURCHASING_HEAD OWNER"><td class="doc">ใบ AP (ขอซื้อเกิน BOQ)</td><td><span class="who pur">จัดซื้อ</span></td><td>-</td><td><span class="who exec">เจ้าของ</span></td><td>ต้องผ่านก่อน PO ที่ทำให้หมวดงานใน BOQ เกินงบ จึงจะอนุมัติได้</td></tr>
           <tr data-roles="PURCHASING PURCHASING_HEAD OWNER"><td class="doc">ขอปิดยอดค้างรับ</td><td><span class="who pur">จัดซื้อ</span></td><td>-</td><td><span class="who exec">เจ้าของ</span></td><td>ตัดจำนวนใน PO ให้เท่าที่รับจริง</td></tr>
           <tr data-roles="FINANCE OWNER ADMIN"><td class="doc">ใบสำคัญจ่าย (PV)</td><td><span class="who fin">การเงิน</span></td><td>-</td><td><span class="who exec">เจ้าของ</span></td><td>จ่ายก่อนกำหนดหรือเกินยอด PO ต้องใส่เหตุผล</td></tr>
@@ -804,6 +805,21 @@ tbody tr.is-mine td { background: color-mix(in srgb, var(--brand) 8%, var(--surf
         <li>ถ้าการแก้ทำให้<b>หมวด BOQ เกินงบ</b> ระบบจะเก็บเป็นฉบับแก้ไขรออนุมัติ (กรอบสีเหลือง) ต้องมีใบ AP ที่เจ้าของอนุมัติก่อน ยอดจึงจะเปลี่ยน</li>
         <li>PO ที่มีกรอบสีเหลือง <b>ฉบับแก้ไขครั้งที่ N</b> ค้างอยู่จากก่อนหน้านี้ (ยอดยังเป็นราคาเดิม) ให้กด <b class="btn">ใช้ฉบับแก้ไขนี้ (อัปเดตยอด PO)</b> ท้ายหน้า ยอดจะเปลี่ยนตามทันที</li>
         <li>ประวัติการแก้ไขดูได้ที่กล่องประวัติท้ายหน้า PO จะขึ้นว่า ใช้ฉบับแก้ไขครั้งที่ N ทันที</li>
+      </ul>
+    </div>
+    <div class="card" data-roles="PURCHASING PURCHASING_HEAD OWNER ADMIN" style="margin-top:16px">
+      <h3>จัดซื้อแก้ไขใบขอซื้อ (PR)</h3>
+      <ul class="do">
+        <li>ฝ่ายจัดซื้อ (และหัวหน้าจัดซื้อ เจ้าของ แอดมิน) กด <b class="btn">แก้ไข</b> ใบขอซื้อที่ส่งขออนุมัติแล้วหรืออนุมัติแล้วได้ แก้จำนวน ชื่อ รายละเอียด ราคา เพิ่มหรือลบบรรทัด แล้วกด <b class="btn">บันทึกการแก้ไข (จัดซื้อ)</b></li>
+        <li>สถานะใบเดิมคงอยู่ ไม่ต้องอนุมัติใหม่ ผู้ขอซื้อและ PM ที่อนุมัติได้รับแจ้ง ประวัติท้ายหน้าบันทึกว่าแก้อะไร</li>
+        <li><b>รายการที่เปิด PO แล้วถูกล็อก</b> ขึ้นป้าย “เปิด PO แล้ว · แก้ไข/ลบไม่ได้” แก้หรือลบไม่ได้ ใบที่ยกเลิกหรือปิดแล้วแก้ไม่ได้</li>
+      </ul>
+    </div>
+    <div class="card" data-roles="ALL" style="margin-top:16px">
+      <h3>พิมพ์ PDF รวมไฟล์แนบ และข้อมูลอัปเดตเอง</h3>
+      <ul class="do">
+        <li>กด <b class="btn">พิมพ์ PDF</b> ที่ใบขอซื้อ (PR) หรือใบสั่งซื้อ (PO) ไฟล์แนบทั้งหมดจะต่อท้ายใน PDF ไฟล์เดียว: รูปหน้าละรูป ไฟล์ PDF ใส่ทุกหน้า ใบสั่งซื้อรวมไฟล์แนบของใบขอซื้อที่เปิด PO นี้ด้วย ไฟล์ที่เปิดไม่ได้จะมีหน้าบอกไว้</li>
+        <li>ทุกหน้าอัปเดตข้อมูลเองภายในไม่กี่วินาทีเมื่อมีคนอนุมัติ แก้ไข แนบไฟล์ หรือคอมเมนต์ ไม่ต้องกดรีเฟรช สิ่งที่กำลังพิมพ์ในฟอร์มไม่หาย</li>
       </ul>
     </div>
     <div class="card" data-roles="ALL" style="margin-top:16px">

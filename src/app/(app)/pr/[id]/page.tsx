@@ -2,7 +2,9 @@ import Link from 'next/link';
 import { ActionErrorBanner } from '@/components/action-error-banner';
 import { ConfirmSubmitButton } from '@/components/confirm-submit-button';
 import { messageOnRefusal, returnOnRefusal } from '@/lib/action-outcome';
+import { eq } from 'drizzle-orm';
 import { getDb } from '@/db/client';
+import { users } from '@/db/schema';
 import { formatThaiDate } from '@/domain/thai';
 import { formatMoneyDisplay } from '@/domain/money';
 import { requireUser } from '@/server/auth/current-user';
@@ -10,7 +12,7 @@ import { can } from '@/server/policy';
 import { listActivity } from '@/server/services/activity';
 import { listAttachments, listComments } from '@/server/services/attachments';
 import { VAT_MODE_LABEL } from '@/components/doc-paper';
-import { approverCommentSinceSubmit, getPr, latestBoqReason, projectIdsWithPm } from '@/server/services/pr';
+import { approverCommentSinceSubmit, getPr, latestBoqReason, prApproveContexts } from '@/server/services/pr';
 import { LINE_KIND_LABEL, PR_TYPE_META } from '@/domain/pr-type';
 import { formatQty } from '@/domain/pr-outstanding';
 import { ActivityFeed } from '@/components/activity-feed';
@@ -66,9 +68,13 @@ export default async function PrDetailPage({
   const [boxes, forms] = await Promise.all([prPdfSigners(db, pr), getFormTemplates(db)]);
   const signers = labelSigners(boxes, forms.texts[prFormKind(pr.prType)].signatureLabels);
 
-  const projectHasPm = pr.status === 'SUBMITTED' ? (await projectIdsWithPm(db, [pr.projectId])).has(pr.projectId) : true;
+  const approveCtx = pr.status === 'SUBMITTED' ? (await prApproveContexts(db, [pr.projectId]))(pr.projectId) : null;
+  const projectHasPm = approveCtx ? approveCtx.projectHasPm : true;
+  const sitePmName = approveCtx?.sitePmId
+    ? ((await db.select({ name: users.name }).from(users).where(eq(users.id, approveCtx.sitePmId)).limit(1))[0]?.name ?? null)
+    : null;
   const canApprove =
-    (pr.status === 'SUBMITTED' && can(actor, 'pr.approve', { projectId: pr.projectId, projectHasPm })) ||
+    (pr.status === 'SUBMITTED' && !!approveCtx && can(actor, 'pr.approve', approveCtx)) ||
     (pr.status === 'OWNER_REVIEW' && can(actor, 'pr.approveOverBoq', { projectId: pr.projectId }));
   // Over the BOQ (or outside it): the owner approves after the PM
   const { boqCheck } = pr;
@@ -200,6 +206,8 @@ export default async function PrDetailPage({
           approverHint={
             pr.status === 'OWNER_REVIEW'
               ? 'PM อนุมัติแล้ว ใบนี้ขอเกิน BOQ จึงต้องให้เจ้าของบริษัทอนุมัติ'
+              : sitePmName
+              ? `ต้องอนุมัติโดย PM ประจำไซต์ (${sitePmName}) ก่อน ถ้าขอเกิน BOQ จึงส่งต่อให้เจ้าของบริษัท`
               : projectHasPm
               ? 'ต้องอนุมัติโดย PM ของโครงการนี้ก่อน ถ้าขอเกิน BOQ จึงส่งต่อให้เจ้าของบริษัท'
               : 'โครงการนี้ไม่มี PM เจ้าของบริษัทอนุมัติแทน'
