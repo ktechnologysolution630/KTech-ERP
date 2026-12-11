@@ -41,6 +41,8 @@ describe('usage assistant', () => {
     expect(best('วัดพื้นที่ห้องด้วยไม้กายสิทธิ์', ['ENGINEER'])).toMatch(/ไม้กายสิทธิ์/);
     expect(best('magic wand ใช้ยังไง', ['ARCHITECT'])).toMatch(/ไม้กายสิทธิ์/);
     expect(best('snap ดูดจุดเข้าเส้น', ['ENGINEER'])).toMatch(/Snap/);
+    expect(best('ไม่อยากให้ PO พิมพ์ Quotation No.', ['OWNER'])).toBe('เลือกช่องที่พิมพ์ในฟอร์ม PO / PR');
+    expect(best('ซ่อนรหัสสินค้าใน PDF', ['ADMIN'])).toBe('เลือกช่องที่พิมพ์ในฟอร์ม PO / PR');
     expect(best('แก้รายงานประจำวันที่ส่งแล้ว', ['FOREMAN'])).toBe('รายงานประจำวัน');
     expect(best('ทำไมไม่เห็นราคาสต็อก', ['FOREMAN'])).toMatch(/ไม่เห็นราคา/);
     expect(best('ดูสต็อกแต่ละคลัง', ['FOREMAN'])).toMatch(/ทีละคลัง/);
