@@ -59,8 +59,9 @@ export async function updatePrAction(
   const actor = await requireWriter();
   const db = await getDb();
   try {
-    await updatePr(db, actor, id, input);
-    if (input.submitNow) await submitPr(db, actor, id);
+    const { mode } = await updatePr(db, actor, id, input);
+    // Purchasing's corrections keep the PR where it is; only a draft or a sent-back PR is sent again
+    if (input.submitNow && mode === 'DRAFT') await submitPr(db, actor, id);
   } catch (err) {
     if (err instanceof DomainError) return { ok: false, error: err.message };
     throw err;

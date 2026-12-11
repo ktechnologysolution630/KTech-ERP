@@ -43,6 +43,7 @@ import { isMenuVisible, type MenuKey } from '@/domain/menu';
 import { logoutAction } from '@/app/login/actions';
 import { ViewOnlyNotice } from '@/components/view-only-notice';
 import { KeepServerAwake } from '@/components/keep-server-awake';
+import { LiveRefresh } from '@/components/live-refresh';
 import { UsageAssistant } from '@/components/usage-assistant';
 import {
   listMyNotificationsAction,
@@ -1064,6 +1065,7 @@ export function AppShell({ user, unreadCount = 0, companyName, companyNameEn, lo
 
         <ViewOnlyNotice />
         <KeepServerAwake />
+        <LiveRefresh />
         <UsageAssistant roles={user.roles} userName={user.name} />
 
         {/* Page Content Body */}

@@ -2,7 +2,7 @@
 
 import { useMemo, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { Plus, Trash2 } from 'lucide-react';
+import { Lock, Plus, Trash2 } from 'lucide-react';
 import { createPrAction, updatePrAction } from '@/app/(app)/pr/actions';
 import { DateInput } from '@/components/date-input';
 import { ItemCombobox } from '@/components/item-combobox';
@@ -52,6 +52,10 @@ export interface PrItemOption {
 }
 
 interface LineState {
+  /** The saved PR line this row edits; absent on a new row */
+  id?: string;
+  /** A PO was opened from this line: purchasing's edit shows it but cannot change or remove it */
+  locked?: boolean;
   kind: PrLineKind;
   itemId: string;
   description: string;
@@ -110,7 +114,12 @@ export interface PrFormExisting {
   paymentTerms: string;
   vatMode: VatMode;
   billDiscount: string;
+  /** Purchasing correcting a PR waiting for approval or approved: it keeps its status, nothing is sent */
+  purchasingEdit?: boolean;
   lines: {
+    id?: string;
+    /** A PO was opened from this line, so it cannot be changed */
+    locked?: boolean;
     itemId: string | null;
     description: string;
     detail: string;
@@ -167,6 +176,7 @@ export function PrForm({
   boqOptions?: BoqQtyOption[];
 }) {
   const router = useRouter();
+  const purchasingEdit = Boolean(existing?.purchasingEdit);
   const prType = existing?.prType ?? prTypeProp;
   const meta = PR_TYPE_META[prType];
   const formText = forms?.[prFormKind(prType)] ?? resolveFormText(prFormKind(prType));
@@ -193,6 +203,8 @@ export function PrForm({
   const [billDiscount, setBillDiscount] = useState(existing && Number(existing.billDiscount) ? String(Number(existing.billDiscount)) : '');
   const [lines, setLines] = useState<LineState[]>(
     existing?.lines.map((l) => ({
+      id: l.id,
+      locked: l.locked,
       // A PR keeps its form, so a line of the other kind cannot exist outside the combined form
       kind: prType === 'GOODS' ? 'GOODS' : prType === 'LABOR' ? 'LABOR' : l.lineKind,
       itemId: l.itemId ?? '',
@@ -367,6 +379,7 @@ export function PrForm({
       billDiscount: priced ? billDiscount || '0' : '0',
       submitNow,
       lines: lines.map((l) => ({
+        ...(l.id ? { id: l.id } : {}),
         lineKind: l.kind,
         itemId: l.kind === 'GOODS' ? l.itemId || null : null,
         description: l.description,
@@ -516,7 +529,34 @@ export function PrForm({
             </tr>
           </thead>
           <tbody>
-            {rows.map(({ line, idx }, n) => (
+            {rows.map(({ line, idx }, n) => line.locked ? (
+              <tr key={idx} className={`${paperTableRow} bg-slate-50 text-slate-600`} aria-label={`รายการที่ ${n + 1} เปิด PO แล้ว แก้ไขไม่ได้`}>
+                <td className="border border-[#9db0c4] px-2 py-2 text-center text-slate-500">{n + 1}</td>
+                <td className="border border-[#9db0c4] px-2 py-2 text-xs">{line.category || '-'}</td>
+                <td className="border border-[#9db0c4] px-2 py-2 text-xs">{line.group || '-'}</td>
+                {!work && <td className="border border-[#9db0c4] px-2 py-2 text-xs">{line.boq === OUTSIDE_BOQ ? 'นอก BOQ' : projectBoq.find((o) => o.id === line.boq)?.description ?? '-'}</td>}
+                <td className="border border-[#9db0c4] px-2 py-2">
+                  <p className="font-medium text-slate-800">{line.description}</p>
+                  {line.detail && <p className="text-xs text-slate-500">{line.detail}</p>}
+                  <p className="mt-1 inline-flex items-center gap-1 rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800">
+                    <Lock className="h-3 w-3" /> เปิด PO แล้ว · แก้ไข/ลบไม่ได้
+                  </p>
+                </td>
+                <td className="border border-[#9db0c4] px-2 py-2 text-right">{line.qty}</td>
+                <td className="border border-[#9db0c4] px-2 py-2">{line.unitName}</td>
+                {perLineDate && <td className="border border-[#9db0c4] px-2 py-2 text-xs">{line.neededDate || '-'}</td>}
+                {priced && (
+                  <>
+                    <td className="border border-[#9db0c4] px-2 py-2 text-right">{line.estUnitPrice || '-'}</td>
+                    <td className="border border-[#9db0c4] px-2 py-2 text-right">{line.discount || '-'}</td>
+                    <td className="border border-[#9db0c4] px-2 py-2 text-right font-medium">{formatMoneyDisplay(amountOf(line).toFixed(2))}</td>
+                  </>
+                )}
+                <td className="border border-[#9db0c4] px-1 py-2 text-center text-slate-400">
+                  <Lock className="mx-auto h-4 w-4" aria-hidden />
+                </td>
+              </tr>
+            ) : (
               <tr key={idx} className={paperTableRow}>
                 <td className="border border-[#9db0c4] px-2 py-2 text-center text-slate-500">{n + 1}</td>
                 {categoryCell(line, idx, n, work)}
@@ -734,6 +774,17 @@ export function PrForm({
         >
           ยกเลิก
         </button>
+        {purchasingEdit ? (
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => handleSave(false)}
+            className="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-hover disabled:opacity-50"
+          >
+            {pending ? 'กำลังบันทึก...' : 'บันทึกการแก้ไข (จัดซื้อ)'}
+          </button>
+        ) : (
+        <>
         <button
           type="button"
           disabled={pending}
@@ -750,6 +801,8 @@ export function PrForm({
         >
           {pending ? 'กำลังบันทึก...' : existing ? 'บันทึกและส่งขออนุมัติ' : 'สร้างเอกสารและส่งขออนุมัติ'}
         </button>
+        </>
+        )}
       </div>
 
       {repeatedLines > 0 && (

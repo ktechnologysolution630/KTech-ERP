@@ -28,16 +28,14 @@ import { DomainError } from '@/domain/errors';
 import { D } from '@/domain/money';
 import { apAmount } from '@/domain/boq-overrun';
 import { bangkokDateString } from '@/domain/thai';
-import { PO_APPROVER_ROLES, poApprovalWaitsOn } from '@/domain/po-approval';
 import { approvalRoles, can } from '@/server/policy';
-import { usersWithRole } from './notifications';
 import { decideAdvance, decideReceiptSubstitute } from './advances';
 import { decidePettyCashClaim } from './petty-cash';
 import { decideBoqOverrun } from './boq-overrun';
 import { approveCloseShort, rejectCloseShort } from './close-short';
 import { poPendingGross } from './inbox';
 import { approvePo, rejectPo, reviewPo } from './po';
-import { approvePr, prNeedsBoqReason, projectIdsWithPm, rejectPr } from './pr';
+import { approvePr, prApproveContexts, prNeedsBoqReason, rejectPr } from './pr';
 import { canActOnOwnClaim, prvNextStep, transitionPrv } from './prv';
 import { approvePv, rejectPv } from './pv';
 import { decideStockAdjust } from './stock';
@@ -78,9 +76,8 @@ async function listWaitingOn(db: Db, actor: SessionUser): Promise<ApprovalItem[]
   // waiting; names follow in a second round, for the documents found. A remote database answers each
   // round trip with a delay, so this runs as two waits rather than one per workflow.
   const none = Promise.resolve([] as never[]);
-  const [poApprovers, prRows, poRows, pvRows, pvProjects, closeShortRows, overrunRows, voRows, advanceRows, substituteRows, adjustRows, prvRows, pettyRows] =
+  const [prRows, poRows, pvRows, pvProjects, closeShortRows, overrunRows, voRows, advanceRows, substituteRows, adjustRows, prvRows, pettyRows] =
     await Promise.all([
-      usersWithRole(db, [...PO_APPROVER_ROLES]),
       db.select().from(prs).where(inArray(prs.status, ['SUBMITTED', 'OWNER_REVIEW'])),
       // A new PO waiting for the purchasing head or for approval, or an approved one with a revision waiting
       db
@@ -147,8 +144,8 @@ async function listWaitingOn(db: Db, actor: SessionUser): Promise<ApprovalItem[]
   adjustRows.forEach(({ r }) => note(r.projectId, r.requestedBy));
   prvRows.forEach((r) => note(r.projectId, r.requestedBy));
 
-  const [withPm, projectRows, userRows, vendorRows] = await Promise.all([
-    projectIdsWithPm(db, [...new Set(prRows.map((p) => p.projectId))]),
+  const [prCtx, projectRows, userRows, vendorRows] = await Promise.all([
+    prApproveContexts(db, prRows.map((p) => p.projectId)),
     projectIds.size ? db.select({ id: projects.id, name: projects.name }).from(projects).where(inArray(projects.id, [...projectIds])) : none,
     userIds.size ? db.select({ id: users.id, name: users.name }).from(users).where(inArray(users.id, [...userIds])) : none,
     vendorIds.size ? db.select({ id: vendors.id, name: vendors.name }).from(vendors).where(inArray(vendors.id, [...vendorIds])) : none,
@@ -177,7 +174,7 @@ async function listWaitingOn(db: Db, actor: SessionUser): Promise<ApprovalItem[]
   // The PM decides submitted PRs; PRs over the BOQ then wait on the owner, who sees a submitted PR only on a project without a PM
   for (const pr of prRows) {
     const atOwner = pr.status === 'OWNER_REVIEW';
-    if (!can(actor, atOwner ? 'pr.approveOverBoq' : 'pr.approve', { projectId: pr.projectId, projectHasPm: withPm.has(pr.projectId) })) continue;
+    if (!can(actor, atOwner ? 'pr.approveOverBoq' : 'pr.approve', prCtx(pr.projectId))) continue;
     const title = atOwner ? 'ขออนุมัติซื้อเกิน BOQ (PM อนุมัติแล้ว)' : 'ขออนุมัติซื้อวัสดุ';
     const needsBoqReason = !atOwner && (await prNeedsBoqReason(db, pr.id, pr.projectId));
     result.push({
@@ -187,13 +184,13 @@ async function listWaitingOn(db: Db, actor: SessionUser): Promise<ApprovalItem[]
   }
 
   for (const po of poRows) {
-    // The purchasing head decides first; the approver sees the PO once the head has passed it on
+    // The purchasing head checks first; the owner sees the PO once the head has passed it on
     const reviewing = po.status === 'PENDING_REVIEW';
     const waitsOnMe = reviewing
       ? can(actor, 'po.review', { createdBy: po.createdBy })
       : (() => {
           const gross = poPendingGross(po);
-          return Boolean(gross) && poApprovalWaitsOn({ roles: approvalRoles(actor) }, po.createdBy, poApprovers, can(actor, 'po.approve', { createdBy: po.createdBy }));
+          return Boolean(gross) && can(actor, 'po.approve', { createdBy: po.createdBy });
         })();
     if (!waitsOnMe) continue;
     const gross = poPendingGross(po) ?? D(po.gross);

@@ -53,7 +53,7 @@ describe('pv service', () => {
     creditPo = cPo.id;
     await submitPo(db, f.users.buyer, creditPo);
     await reviewPo(db, f.users.buyerHead, creditPo);
-    await approvePo(db, f.users.buyerHead, creditPo);
+    await approvePo(db, f.users.owner, creditPo);
     await receiveAll(db, f.users.foreman, creditPo);
 
     const iPo = await createPo(db, f.users.buyer, {
@@ -80,7 +80,7 @@ describe('pv service', () => {
     installmentPo = iPo.id;
     await submitPo(db, f.users.buyer, installmentPo);
     await reviewPo(db, f.users.buyerHead, installmentPo);
-    await approvePo(db, f.users.buyerHead, installmentPo);
+    await approvePo(db, f.users.owner, installmentPo);
   });
 
   test('PV with WHT 3% on VAT-inclusive PO uses before-VAT', async () => {

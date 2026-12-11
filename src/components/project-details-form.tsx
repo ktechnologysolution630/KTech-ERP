@@ -205,7 +205,7 @@ export function ProjectDetailsForm({ project, users, customers = [], onSaved, on
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div>
-            <label htmlFor="pd-pm" className="block font-medium text-slate-700 mb-1">ผู้จัดการโครงการ</label>
+            <label htmlFor="pd-pm" className="block font-medium text-slate-700 mb-1">ผู้จัดการโครงการ (PM ประจำไซต์)</label>
             <SearchSelect
               id="pd-pm"
               value={form.pmUserId ?? ''}
@@ -219,6 +219,7 @@ export function ProjectDetailsForm({ project, users, customers = [], onSaved, on
                 </option>
               ))}
             </SearchSelect>
+            <p className="mt-1 text-xs text-slate-500">ใบขอซื้อ (PR) ของโครงการนี้รออนุมัติจาก PM คนนี้คนเดียว</p>
           </div>
           <div>
             <label htmlFor="pd-start" className="block font-medium text-slate-700 mb-1">วันเริ่มต้นสัญญา</label>

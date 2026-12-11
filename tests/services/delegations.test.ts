@@ -31,7 +31,7 @@ async function setup() {
 }
 
 describe('ผู้อนุมัติแทน', () => {
-  test('while the purchasing head is away the stand-in checks and approves the PO, recorded as อนุมัติแทน', async () => {
+  test('while the purchasing head is away the stand-in checks the PO, recorded as อนุมัติแทน, and the owner still approves it', async () => {
     const { db, f, po } = await setup();
     await createDelegation(db, f.users.buyerHead, { delegatorId: f.users.buyerHead.id, delegateId: f.users.finance.id, startDate: today, endDate: addDays(3), reason: 'ลาพักร้อน' });
     await submitPo(db, f.users.buyer, po.id);
@@ -49,12 +49,15 @@ describe('ผู้อนุมัติแทน', () => {
     expect(item).toMatchObject({ type: 'PO_REVIEW', id: po.id, onBehalfOf: [f.users.buyerHead.name] });
     await decideApproval(db, standIn, { type: 'PO_REVIEW', id: po.id, approve: true });
 
+    // The head's stand-in only checks: the final approval stays with the owner
     const again = (await loadSessionUserById(db, f.users.finance.id))!;
-    await decideApproval(db, again, { type: 'PO', id: po.id, approve: true });
+    await expect(decideApproval(db, again, { type: 'PO', id: po.id, approve: true })).rejects.toMatchObject({ status: 403 });
+    expect((await getPo(db, f.users.buyer, po.id)).status).toBe('PENDING_APPROVAL');
+    await decideApproval(db, f.users.owner, { type: 'PO', id: po.id, approve: true });
     expect((await getPo(db, f.users.buyer, po.id)).status).toBe('APPROVED');
 
     const logs = await db.select().from(activityLogs).where(and(eq(activityLogs.entityId, po.id), eq(activityLogs.userId, f.users.finance.id)));
-    expect(logs.length).toBeGreaterThanOrEqual(2);
+    expect(logs.length).toBeGreaterThanOrEqual(1);
     expect(logs.every((l) => l.note?.includes(`อนุมัติแทน ${f.users.buyerHead.name}`))).toBe(true);
   });
 

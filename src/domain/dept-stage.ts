@@ -201,9 +201,10 @@ export function poStage(p: PoStageInput): DeptStage {
     case 'PENDING_REVIEW':
       return st('PURCHASING_HEAD', 'รอหัวหน้าจัดซื้อตรวจ', 12);
     case 'PENDING_APPROVAL':
+      // The owner approves every PO once the purchasing head has checked it
       return p.overrunPending
         ? st('OWNER', 'รอเจ้าของอนุมัติ (เกินงบหมวด)', 14)
-        : st('PURCHASING_HEAD', 'รอหัวหน้าจัดซื้อ / GM อนุมัติ', 13);
+        : st('OWNER', 'รอเจ้าของอนุมัติ', 13);
     case 'REJECTED':
       return st('PURCHASING', 'ตีกลับ ให้จัดซื้อแก้', 10, 'alert');
     case 'CANCELLED':

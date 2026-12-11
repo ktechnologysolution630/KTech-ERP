@@ -51,7 +51,7 @@ describe('invoice and payable services', () => {
     creditPo = cPo.id;
     await submitPo(db, f.users.buyer, creditPo);
     await reviewPo(db, f.users.buyerHead, creditPo);
-    await approvePo(db, f.users.buyerHead, creditPo);
+    await approvePo(db, f.users.owner, creditPo);
     await receiveAll(db, f.users.foreman, creditPo);
 
     const pPo = await createPo(db, f.users.buyer, {
@@ -74,7 +74,7 @@ describe('invoice and payable services', () => {
     prepaidPo = pPo.id;
     await submitPo(db, f.users.buyer, prepaidPo);
     await reviewPo(db, f.users.buyerHead, prepaidPo);
-    await approvePo(db, f.users.buyerHead, prepaidPo);
+    await approvePo(db, f.users.owner, prepaidPo);
 
     const iPo = await createPo(db, f.users.buyer, {
       projectId: f.projectA,
@@ -100,7 +100,7 @@ describe('invoice and payable services', () => {
     installmentPo = iPo.id;
     await submitPo(db, f.users.buyer, installmentPo);
     await reviewPo(db, f.users.buyerHead, installmentPo);
-    await approvePo(db, f.users.buyerHead, installmentPo);
+    await approvePo(db, f.users.owner, installmentPo);
   });
 
   test('credit invoice creates payable with due date from credit days', async () => {
@@ -223,7 +223,7 @@ describe('billing and cheque terms', () => {
     expect(saved).toMatchObject({ billingSchedule: 'M:25', creditBasis: 'BILLING', chequeSchedule: 'M:5,20', payMethod: 'CHEQUE' });
     await submitPo(db, f.users.buyer, po.id);
     await reviewPo(db, f.users.buyerHead, po.id);
-    await approvePo(db, f.users.buyerHead, po.id);
+    await approvePo(db, f.users.owner, po.id);
 
     await expect(
       createInvoice(db, f.users.finance, { poId: po.id, invoiceNo: 'IV-T', invoiceDate: '2026-11-10', beforeVat: D(1000), vat: D(70) }),

@@ -1,3 +1,4 @@
+import { bumpLive } from '@/server/live';
 import { and, asc, count, desc, eq, gte, inArray, lte, notInArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { type Db } from '@/db/client';
@@ -200,6 +201,7 @@ export async function postProjectChat(db: Db, actor: SessionUser, projectId: str
   const body = bodyInput.trim().slice(0, 4000);
   if (!body) throw new DomainError('INVALID_INPUT', 'กรุณาพิมพ์ข้อความ');
   const [msg] = await db.insert(comments).values({ entityType: 'PROJECT', entityId: projectId, userId: actor.id, body }).returning();
+  bumpLive();
   return msg;
 }
 

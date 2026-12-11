@@ -69,7 +69,7 @@ async function billedPurchase(db: Db, f: SeededBasics, projectId: string, reques
   });
   await submitPo(db, f.users.buyer, po.id);
   await reviewPo(db, f.users.buyerHead, po.id);
-  await approvePo(db, f.users.buyerHead, po.id);
+  await approvePo(db, f.users.owner, po.id);
   await markOrdered(db, f.users.buyer, po.id);
   const poDoc = await getPo(db, f.users.buyer, po.id);
   await createReceipt(db, requester, { poId: po.id, receivedAt: '2026-11-02', lines: [{ poLineId: poDoc.lines[0]!.id, qty: D(10) }] });

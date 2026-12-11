@@ -1,3 +1,4 @@
+import { bumpLive } from '@/server/live';
 import { and, desc, eq, gte, isNull, inArray, lte } from 'drizzle-orm';
 import { type Db } from '@/db/client';
 import {
@@ -27,6 +28,7 @@ export interface NotificationInput {
 export async function notify(tx: Db, userIds: string[], n: NotificationInput): Promise<void> {
   const uniqueIds = Array.from(new Set(userIds.filter(Boolean)));
   if (uniqueIds.length === 0) return;
+  bumpLive();
   await tx.insert(notifications).values(
     uniqueIds.map((userId) => ({
       userId,
@@ -69,6 +71,11 @@ export async function usersWithRole(
   });
 
   return withStandIns(tx, matched);
+}
+
+/** These named approvers (taking the PM's step) plus whoever stands in for them today */
+export async function withStandInsOf(tx: Db, userIds: string[]): Promise<string[]> {
+  return withStandIns(tx, userIds.map((userId) => ({ userId, role: 'PM' as Role })));
 }
 
 /**

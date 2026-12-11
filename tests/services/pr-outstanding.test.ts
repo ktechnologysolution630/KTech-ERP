@@ -39,7 +39,7 @@ describe('what a PR asked for and has not received yet', () => {
     });
     await submitPo(db, f.users.buyer, po.id);
     await reviewPo(db, f.users.buyerHead, po.id);
-    await approvePo(db, f.users.buyerHead, po.id);
+    await approvePo(db, f.users.owner, po.id);
     const poLineId = (await getPo(db, f.users.buyer, po.id)).lines[0]!.id;
     const first = await createReceipt(db, f.users.foreman, { poId: po.id, receivedAt: '2026-11-02', lines: [{ poLineId, qty: D(3) }] });
 

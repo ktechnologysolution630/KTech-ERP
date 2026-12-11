@@ -3,6 +3,7 @@ import { type Db } from '@/db/client';
 import { activityLogs, users, type EntityType, type SessionUser } from '@/db/schema';
 import { onBehalfNote } from '@/domain/delegation';
 import { actedForNames } from '@/server/policy';
+import { bumpLive } from '@/server/live';
 
 export async function logActivity(
   tx: Db,
@@ -31,6 +32,7 @@ export async function logActivity(
     note: note ?? null,
     data: data ?? null,
   });
+  bumpLive();
 }
 
 export async function listActivity(
