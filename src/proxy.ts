@@ -1,17 +1,28 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { blockedMenuFor, isMenuKey, menuKeysForPath, type MenuKey } from '@/domain/menu';
+import { blockedMenuFor, isMenuKey, MENU_CHECK_FAILED_MESSAGE, menuKeysForPath, type MenuKey } from '@/domain/menu';
 import { isEditingPath, isViewOnlyRequest, VIEW_ONLY_COOKIE, VIEW_ONLY_MESSAGE, VIEW_ONLY_PATH } from '@/domain/view-only-device';
 import { loginUrlFor, RETURN_PATH_HEADER } from '@/lib/return-path';
 import { SESSION_COOKIE_NAME } from '@/server/auth/session';
 
 const MENU_CHECK_TIMEOUT_MS = 3000;
+/** How long a user's last good answer may stand in when the check fails (menus change rarely) */
+const LAST_KNOWN_MS = 30 * 60 * 1000;
+const LAST_KNOWN_MAX = 1000;
+/** The last good answer for each session, used only when asking fails */
+const lastKnown = new Map<string, { menus: MenuKey[]; at: number }>();
+
+/** For tests: forget every remembered answer */
+export function forgetMenuChecks() {
+  lastKnown.clear();
+}
 
 /**
- * The menus hidden from this user. Asked of the app itself, because the proxy must not open the database: in
- * development that would mean a second copy of PGlite on the same files. Over loopback first, which stays off the
- * public network; through the site's own address if the server is not listening there.
+ * The menus hidden from this user, or null when that cannot be found out. Asked of the app itself, because the
+ * proxy must not open the database: in development that would mean a second copy of PGlite on the same files.
+ * Over loopback first, which stays off the public network; through the site's own address if the server is not
+ * listening there.
  */
-async function hiddenMenusFor(req: NextRequest): Promise<MenuKey[]> {
+async function askHiddenMenus(req: NextRequest): Promise<MenuKey[] | null> {
   const origins = [process.env.PORT ? `http://127.0.0.1:${process.env.PORT}` : null, req.nextUrl.origin].filter((o): o is string => o !== null);
   for (const origin of origins) {
     try {
@@ -20,15 +31,35 @@ async function hiddenMenusFor(req: NextRequest): Promise<MenuKey[]> {
         signal: AbortSignal.timeout(MENU_CHECK_TIMEOUT_MS),
       });
       if (!res.ok) continue;
-      const { hiddenMenus } = (await res.json()) as { hiddenMenus: unknown[] };
+      const { hiddenMenus } = (await res.json()) as { hiddenMenus: unknown };
+      if (!Array.isArray(hiddenMenus)) continue;
       return hiddenMenus.filter(isMenuKey);
     } catch {
       // Tried again below, or given up on
     }
   }
-  // Roles still guard every page and action, so a failed check should not take the whole system down
-  console.error('Could not check the menus hidden from this user; letting the request through');
-  return [];
+  return null;
+}
+
+/**
+ * Fail closed: when the check cannot be made, the user's last good answer (from the past 30 minutes) is used, so a
+ * brief hiccup does not lock out someone already working. With no such answer the request is held back (null).
+ */
+async function hiddenMenusFor(req: NextRequest, token: string): Promise<MenuKey[] | null> {
+  const menus = await askHiddenMenus(req);
+  if (menus) {
+    lastKnown.delete(token);
+    lastKnown.set(token, { menus, at: Date.now() });
+    if (lastKnown.size > LAST_KNOWN_MAX) lastKnown.delete(lastKnown.keys().next().value!);
+    return menus;
+  }
+  const known = lastKnown.get(token);
+  if (known && Date.now() - known.at < LAST_KNOWN_MS) {
+    console.error('Could not check the menus hidden from this user; using their last known menus');
+    return known.menus;
+  }
+  console.error('Could not check the menus hidden from this user; holding the request back');
+  return null;
 }
 
 export async function proxy(req: NextRequest) {
@@ -65,7 +96,19 @@ export async function proxy(req: NextRequest) {
 
   // Checked here because every request passes through: a layout does not run again when moving between pages
   const tab = req.nextUrl.searchParams.get('tab');
-  const blocked = menuKeysForPath(pathname, tab).length > 0 ? blockedMenuFor(await hiddenMenusFor(req), pathname, tab) : null;
+  const menuKeys = menuKeysForPath(pathname, tab);
+  const hidden = menuKeys.length > 0 ? await hiddenMenusFor(req, token) : [];
+  if (hidden === null) {
+    if (pathname.startsWith('/api/')) {
+      return NextResponse.json({ error: MENU_CHECK_FAILED_MESSAGE, code: 'MENU_CHECK_FAILED' }, { status: 503, headers: { 'Retry-After': '5' } });
+    }
+    const to = new URL('/no-access', req.url);
+    to.searchParams.set('menu', menuKeys[0]!);
+    to.searchParams.set('check', 'failed');
+    if (returnPath) to.searchParams.set('retry', returnPath);
+    return NextResponse.redirect(to, 303);
+  }
+  const blocked = menuKeys.length > 0 ? blockedMenuFor(hidden, pathname, tab) : null;
   if (blocked) {
     if (pathname.startsWith('/api/')) {
       return NextResponse.json({ error: 'บัญชีนี้ไม่ได้เปิดใช้เมนูนี้', code: 'MENU_HIDDEN' }, { status: 403 });
