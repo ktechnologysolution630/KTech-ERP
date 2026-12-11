@@ -6,7 +6,7 @@ import { createTestDb } from '../helpers/test-db';
 import { seedBasics } from '../helpers/fixtures';
 
 describe('inbox service', () => {
-  test('after the head checks them, the owner sees every PO to approve at any amount, the head none', async () => {
+  test('the owner sees every PO to approve at any amount once the head has checked it, the head none', async () => {
     const db = await createTestDb();
     const f = await seedBasics(db);
 
@@ -56,8 +56,8 @@ describe('inbox service', () => {
     const ownerPoGroup = ownerInbox.find((g) => g.key === 'PO_TO_APPROVE');
     expect(ownerPoGroup?.items.map((i) => i.id).sort()).toEqual([smallPo.id, bigPo.id].sort());
 
+    // Even within the BOQ category budgets, the head's check is not the final approval
     const headInbox = await getInbox(db, f.users.buyerHead);
-    // The head checked them; approving is the owner's
     expect(headInbox.find((g) => g.key === 'PO_TO_APPROVE')).toBeUndefined();
   });
 

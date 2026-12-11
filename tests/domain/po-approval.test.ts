@@ -1,14 +1,15 @@
-import { describe, expect, test } from 'vitest';
-import { PO_APPROVER_ROLES, poSkipsHeadReview } from '@/domain/po-approval';
+import { describe, expect, it } from 'vitest';
+import { isPoApproverRole, PO_APPROVER_ROLES } from '@/domain/po-approval';
 
-describe('po approval routing', () => {
-  test('the owner approves every PO', () => {
-    expect([...PO_APPROVER_ROLES]).toEqual(['OWNER']);
+describe('PO approval: the owner approves every PO after the purchasing head', () => {
+  it('only the owner gives a PO its final approval', () => {
+    expect(PO_APPROVER_ROLES).toEqual(['OWNER']);
+    expect(isPoApproverRole(['OWNER'])).toBe(true);
   });
 
-  test("the head's check is skipped only when no other head can do it", () => {
-    expect(poSkipsHeadReview('buyer', ['head'])).toBe(false);
-    expect(poSkipsHeadReview('head', ['head'])).toBe(true);
-    expect(poSkipsHeadReview('buyer', [])).toBe(true);
+  it('the purchasing head and the GM never give the final approval', () => {
+    expect(isPoApproverRole(['PURCHASING_HEAD'])).toBe(false);
+    expect(isPoApproverRole(['GENERAL_MANAGER'])).toBe(false);
+    expect(isPoApproverRole(['PURCHASING', 'PURCHASING_HEAD', 'ADMIN'])).toBe(false);
   });
 });

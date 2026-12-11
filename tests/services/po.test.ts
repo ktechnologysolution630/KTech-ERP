@@ -103,11 +103,11 @@ describe('PO service', () => {
     ).rejects.toThrow(DomainError);
   });
 
-  test('office PO without PR: the head checks it and the owner approves it, at any amount', async () => {
+  test('office PO without PR: the head checks it and the owner approves it at any amount', async () => {
     const db = await createTestDb();
     const f = await seedBasics(db);
 
-    // Buyer creates, the head checks, the owner approves
+    // A small PO: the head checks it, and still the owner approves it
     const poSmall = await createPo(db, f.users.buyer, {
       projectId: null,
       vendorId: f.vendorCo,
@@ -128,10 +128,11 @@ describe('PO service', () => {
     expect(poSmall.number).toMatch(/^PO-\d{4}-\d{4}$/);
     await submitPo(db, f.users.buyer, poSmall.id);
     await reviewPo(db, f.users.buyerHead, poSmall.id);
+    await expect(approvePo(db, f.users.buyerHead, poSmall.id)).rejects.toMatchObject({ status: 403 });
     await approvePo(db, f.users.owner, poSmall.id);
     expect((await getPo(db, f.users.buyer, poSmall.id)).status).toBe('APPROVED');
 
-    // Opened by the head: counts as checked, goes straight to the owner; the head cannot approve it
+    // Sent by the head: the head cannot approve it, only the owner
     const poByHead = await createPo(db, f.users.buyerHead, {
       projectId: null,
       vendorId: f.vendorCo,
@@ -155,7 +156,7 @@ describe('PO service', () => {
     });
     await approvePo(db, f.users.owner, poByHead.id);
 
-    // A large PO goes the same way: the owner approves every PO
+    // A large PO goes the same way: head checks, owner approves
     const poLarge = await createPo(db, f.users.buyer, {
       projectId: f.projectA,
       vendorId: f.vendorCo,
@@ -395,7 +396,7 @@ describe('the purchasing head checks a PO before the owner', () => {
   const notesTo = async (db: Awaited<ReturnType<typeof createTestDb>>, userId: string, poId: string) =>
     (await db.select().from(notifications).where(eq(notifications.href, `/po/${poId}`))).filter((n) => n.userId === userId).map((n) => n.title);
 
-  test('purchasing sends it to the head; the head checks it, then the owner approves it', async () => {
+  test('purchasing sends it to the head; once the head approves it, the owner must approve it too', async () => {
     const db = await createTestDb();
     const f = await seedBasics(db);
     const po = await officePo(db, f);
@@ -416,11 +417,13 @@ describe('the purchasing head checks a PO before the owner', () => {
     const reviewed = await getPo(db, f.users.buyer, po.id);
     expect(reviewed).toMatchObject({ status: 'PENDING_APPROVAL', reviewedBy: f.users.buyerHead.id });
     expect(reviewed.reviewedAt).toBeInstanceOf(Date);
-    // Checked by the head: the owner approves every PO, whatever the amount
-    expect(await notesTo(db, f.users.owner.id, po.id)).toEqual([`ใบสั่งซื้อ ${po.number} รออนุมัติ`]);
+    // Even with no category over its BOQ budget, the owner is asked; the head cannot approve it
+    expect(await notesTo(db, f.users.owner.id, po.id)).toEqual([`ใบสั่งซื้อ ${po.number} รอเจ้าของอนุมัติ`]);
+    expect(await notesTo(db, f.users.buyerHead.id, po.id)).not.toContain(`ใบสั่งซื้อ ${po.number} รอเจ้าของอนุมัติ`);
     expect((await getInbox(db, f.users.owner)).map((g) => g.key)).toContain('PO_TO_APPROVE');
     expect((await getInbox(db, f.users.buyerHead)).map((g) => g.key)).not.toContain('PO_TO_APPROVE');
     await expect(approvePo(db, f.users.buyerHead, po.id)).rejects.toMatchObject({ status: 403 });
+    expect((await getPo(db, f.users.buyer, po.id)).status).toBe('PENDING_APPROVAL');
     // Checked once is enough
     await expect(reviewPo(db, f.users.buyerHead, po.id)).rejects.toMatchObject({ code: 'INVALID_STATE' });
 
@@ -455,7 +458,7 @@ describe('the purchasing head checks a PO before the owner', () => {
 
     await submitPo(db, f.users.buyerHead, po.id);
     expect(await getPo(db, f.users.buyer, po.id)).toMatchObject({ status: 'PENDING_APPROVAL', reviewedBy: f.users.buyerHead.id });
-    expect(await notesTo(db, f.users.owner.id, po.id)).toEqual([`ใบสั่งซื้อ ${po.number} รออนุมัติ`]);
+    expect(await notesTo(db, f.users.owner.id, po.id)).toEqual([`ใบสั่งซื้อ ${po.number} รอเจ้าของอนุมัติ`]);
     await approvePo(db, f.users.owner, po.id);
     expect((await getPo(db, f.users.buyer, po.id)).status).toBe('APPROVED');
   });

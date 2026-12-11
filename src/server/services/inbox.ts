@@ -194,6 +194,7 @@ export async function getInbox(db: Db, actor: SessionUser): Promise<InboxGroup[]
     const gross = poPendingGross(po);
     if (!gross) return false;
 
+    // Only the owner gives a PO its final approval, after the purchasing head has checked it
     return can(actor, 'po.approve', { createdBy: po.createdBy });
   });
 

@@ -247,7 +247,7 @@ describe('BOQ usage alerts', () => {
 
     const ownerRows = await db.select().from(notifications).where(eq(notifications.userId, f.users.owner.id));
     expect(ownerRows.find((r) => r.title.includes(ap.number))).toMatchObject({ category: 'BOQ', level: 'OVER', projectId: f.projectA });
-    // Once the head has checked it, the PO itself waits on the owner's approval too
-    expect(ownerRows.find((r) => r.title.includes('รออนุมัติ') && r.href === `/po/${po.id}`)).toMatchObject({ category: 'PO' });
+    // The PO itself also waits on the owner, as a PO notification
+    expect(ownerRows.find((r) => r.title.includes('รอเจ้าของอนุมัติ') && r.href === `/po/${po.id}`)).toMatchObject({ category: 'PO' });
   });
 });

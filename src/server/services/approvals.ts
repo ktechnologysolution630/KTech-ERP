@@ -184,7 +184,7 @@ async function listWaitingOn(db: Db, actor: SessionUser): Promise<ApprovalItem[]
   }
 
   for (const po of poRows) {
-    // The purchasing head decides first; the approver sees the PO once the head has passed it on
+    // The purchasing head checks first; the owner sees the PO once the head has passed it on
     const reviewing = po.status === 'PENDING_REVIEW';
     const waitsOnMe = reviewing
       ? can(actor, 'po.review', { createdBy: po.createdBy })

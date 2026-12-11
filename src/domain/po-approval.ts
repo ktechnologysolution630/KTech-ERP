@@ -1,12 +1,11 @@
 /**
- * Who approves a PO. Purchasing opens it; the purchasing head checks it (PO_REVIEW, the
- * ผู้จัดการแผนกจัดซื้อ box); then the owner approves every PO, whatever its amount. A PO the head sends
- * themselves counts as checked by them and goes straight to the owner, and so does one nobody else can
- * check (no purchasing head other than its creator).
+ * Who approves a PO. The purchasing head checks every PO (PENDING_REVIEW) and the owner then approves
+ * it (PENDING_APPROVAL), at any amount and in every case: the head's check never approves a PO on its
+ * own. A PO that takes a BOQ category (หมวด) over its budget also needs the owner's AP first.
  */
 export const PO_APPROVER_ROLES = ['OWNER'] as const;
 
-/** True when no purchasing head other than the PO's creator exists to check it, so it goes on to the owner. */
-export function poSkipsHeadReview(createdBy: string, headIds: readonly string[]): boolean {
-  return !headIds.some((id) => id !== createdBy);
+/** True when the user holds the role that gives a PO its final approval. */
+export function isPoApproverRole(roles: readonly string[]): boolean {
+  return roles.some((r) => (PO_APPROVER_ROLES as readonly string[]).includes(r));
 }

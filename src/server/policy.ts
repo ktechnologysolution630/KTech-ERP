@@ -204,7 +204,8 @@ function canOwn(u: SessionUser, action: Action, ctx: PolicyContext = {}, asUserI
       return !(ctx.createdBy && ctx.createdBy === u.id);
     }
     case 'po.approve': {
-      // After the purchasing head has checked it, the owner approves every PO, whatever the amount
+      // The owner gives every PO its final approval, after the purchasing head has checked it
+      // (po.review). Nobody else approves a PO, whatever its amount.
       return hasRole(u, ['OWNER']);
     }
     case 'receipt.create': {

@@ -31,7 +31,7 @@ import {
   type Decimal,
   type VatMode,
 } from '@/domain/money';
-import { PO_APPROVER_ROLES, poSkipsHeadReview } from '@/domain/po-approval';
+import { PO_APPROVER_ROLES } from '@/domain/po-approval';
 import { normaliseSchedule, type CreditBasis, type PayMethod } from '@/domain/payment-terms';
 import { assertCan, isSiteScopedOnly } from '@/server/policy';
 import { logActivity } from './activity';
@@ -775,9 +775,8 @@ export async function submitPo(db: Db, actor: SessionUser, id: string): Promise<
     }
 
     // The purchasing head checks a PO before the owner approves it. One the head sends themselves
-    // counts as checked by them and goes straight on to the owner, as does one no other head can check.
-    const heads = await usersWithRole(tx, ['PURCHASING_HEAD']);
-    const sentByHead = actor.roles.includes('PURCHASING_HEAD') || poSkipsHeadReview(actor.id, heads);
+    // counts as checked by them and goes straight on to the owner.
+    const sentByHead = actor.roles.includes('PURCHASING_HEAD');
     await tx
       .update(pos)
       .set({
@@ -794,7 +793,8 @@ export async function submitPo(db: Db, actor: SessionUser, id: string): Promise<
     } else {
       // The head is warned of dearer lines too, as the approver will be
       const dearer = await dearerLinesOf(tx, po);
-      await notify(tx, heads.filter((uid) => uid !== actor.id), {
+      const heads = (await usersWithRole(tx, ['PURCHASING_HEAD'])).filter((uid) => uid !== actor.id);
+      await notify(tx, heads, {
         title: `ใบสั่งซื้อ ${po.number} รอหัวหน้าจัดซื้อตรวจสอบ${dearerNote(dearer)}`,
         href: `/po/${po.id}`,
         category: 'PO',
@@ -815,8 +815,10 @@ export async function submitPo(db: Db, actor: SessionUser, id: string): Promise<
   });
 }
 
-/** Tells whoever may approve the PO at its amount that it waits, flagging lines dearer than last time */
-/** Who is told a PO waits for approval: the owner (and whoever stands in for them), for every PO */
+/**
+ * Who is told a PO waits for its final approval: the owner, in every case, once the purchasing head
+ * has checked it (or sent it).
+ */
 async function poApproversFor(tx: Db): Promise<string[]> {
   return usersWithRole(tx, [...PO_APPROVER_ROLES]);
 }
@@ -826,7 +828,7 @@ async function notifyPoApprovers(tx: Db, po: typeof pos.$inferSelect) {
   // The approver is told up front when something costs more than the last time it was bought
   const dearer = await dearerLinesOf(tx, po);
   await notify(tx, approvers, {
-    title: `ใบสั่งซื้อ ${po.number} รออนุมัติ${dearerNote(dearer)}`,
+    title: `ใบสั่งซื้อ ${po.number} รอเจ้าของอนุมัติ${dearerNote(dearer)}`,
     href: `/po/${po.id}`,
     category: 'PO',
     level: dearer > 0 ? 'WARNING' : undefined,

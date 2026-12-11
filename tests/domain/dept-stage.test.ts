@@ -27,9 +27,10 @@ describe('department stages', () => {
     expect(s).toMatchObject({ dept: 'PURCHASING_HEAD', label: 'รอหัวหน้าจัดซื้อตรวจ (1/3 PO)' });
   });
 
-  it('an over-budget PO waits for the owner, a plain one for the purchasing head', () => {
+  it('a PO checked by the purchasing head always waits for the owner', () => {
+    expect(poStage({ ...base, status: 'PENDING_REVIEW' }).dept).toBe('PURCHASING_HEAD');
     expect(poStage({ ...base, status: 'PENDING_APPROVAL', overrunPending: true }).dept).toBe('OWNER');
-    expect(poStage({ ...base, status: 'PENDING_APPROVAL' }).dept).toBe('PURCHASING_HEAD');
+    expect(poStage({ ...base, status: 'PENDING_APPROVAL' })).toMatchObject({ dept: 'OWNER', label: 'รอเจ้าของอนุมัติ' });
   });
 
   it('hired work waits for the site to claim the next installment', () => {
