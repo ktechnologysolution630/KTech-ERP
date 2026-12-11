@@ -38,6 +38,9 @@ describe('usage assistant', () => {
     expect(best('สินค้าเครดิต 30 อยู่ตรงไหน', ['OWNER'])).toMatch(/เครดิต/);
     expect(best('นำเข้า PDF ใบสั่งซื้อเก่า', ['PURCHASING'])).toMatch(/นำเข้า PDF ใบสั่งซื้อ/);
     expect(best('PO เกินงบ BOQ ใครอนุมัติ', ['PURCHASING'])).toMatch(/เจ้าของอนุมัติ/);
+    expect(best('วัดพื้นที่ห้องด้วยไม้กายสิทธิ์', ['ENGINEER'])).toMatch(/ไม้กายสิทธิ์/);
+    expect(best('magic wand ใช้ยังไง', ['ARCHITECT'])).toMatch(/ไม้กายสิทธิ์/);
+    expect(best('snap ดูดจุดเข้าเส้น', ['ENGINEER'])).toMatch(/Snap/);
     expect(best('แก้รายงานประจำวันที่ส่งแล้ว', ['FOREMAN'])).toBe('รายงานประจำวัน');
     expect(best('ทำไมไม่เห็นราคาสต็อก', ['FOREMAN'])).toMatch(/ไม่เห็นราคา/);
     expect(best('ดูสต็อกแต่ละคลัง', ['FOREMAN'])).toMatch(/ทีละคลัง/);
