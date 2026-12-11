@@ -74,6 +74,51 @@ describe('usage assistant', () => {
     expect(searchGuide(index, '   ')).toEqual([]);
   });
 
+  test('keeps Thai vowels inside words, so a stray syllable does not match everything', () => {
+    // Before: ุ ิ ั were read as spaces, "หุ้น" became "ห น" and matched most of the manual
+    expect(searchGuide(index, 'หุ้นตัวไหนดี', ['OWNER'])).toEqual([]);
+    expect(searchGuide(index, 'สูตรอาหาร', ['OWNER'])).toEqual([]);
+    expect(searchGuide(index, 'มัดจำ', ['FINANCE'])).toEqual([]);
+  });
+
+  test('answers from the right card for questions it used to miss', () => {
+    expect(best('ยกเลิก PO', ['PURCHASING'])).toBe('ยกเลิกใบสั่งซื้อ (PO)');
+    expect(best('ยกเลิกใบสั่งซื้อได้ไหม', ['PURCHASING'])).toBe('ยกเลิกใบสั่งซื้อ (PO)');
+    expect(best('เพิ่มผู้ขาย', ['PURCHASING'])).toBe('เพิ่มซัพพลายเออร์ (ผู้ขาย / ร้านค้า)');
+    expect(best('เพิ่มซัพพลายเออร์', ['PURCHASING'])).toBe('เพิ่มซัพพลายเออร์ (ผู้ขาย / ร้านค้า)');
+    expect(best('เพิ่มสินค้าใหม่', ['PURCHASING'])).toBe('เพิ่มสินค้าในทะเบียนสินค้า (รหัสสินค้า / วัสดุใหม่)');
+    expect(best('ลืมรหัสผ่าน', ['FOREMAN'])).toBe('เข้าสู่ระบบ');
+    expect(best('พนักงานลืมรหัสผ่าน', ['ADMIN'])).toBe('ผู้ใช้งาน');
+    expect(best('อยากซื้อปูน', ['FOREMAN'])).toBe('เปิดใบขอซื้อ');
+    expect(best('PO ใครอนุมัติ', ['OWNER'])).toMatch(/เจ้าของอนุมัติ/);
+    expect(best('แก้ใบขอซื้อ', ['PURCHASING'])).toBe('จัดซื้อแก้ไขใบขอซื้อ (PR)');
+    expect(best('ส่งของคืนผู้ขาย', ['PURCHASING'])).toBe('ใบลดหนี้ผู้ขาย / ส่งคืนสินค้า');
+    expect(best('ชำระเงินผู้ขาย', ['FINANCE'])).toBe('ทำใบสำคัญจ่าย');
+    expect(best('เพิ่มลูกค้า', ['FINANCE'])).toMatch(/ตั้งข้อมูลลูกค้า/);
+    expect(best('ทำ BOQ', ['ENGINEER'])).toBe('ทำ BOQ');
+    expect(best('งานเพิ่มลด', ['PM'])).toBe('งานเพิ่ม/ลด');
+    expect(best('Gantt chart', ['PM'])).toBe('วางแผนงานและอัปเดตความคืบหน้า');
+    expect(best('แจ้งเตือน', ['PM'])).toBe('ดูว่ามีงานอะไรรอคุณ');
+    expect(best('ส่งรูปหน้างาน', ['FOREMAN'])).toBe('รายงานประจำวัน');
+    expect(best('พิมพ์ PDF ใบสั่งซื้อ', ['PURCHASING'])).toBe('พิมพ์ PDF รวมไฟล์แนบ และข้อมูลอัปเดตเอง');
+    expect(best('KDesk ต้องกดยอมรับไหม', ['ADMIN'])).toMatch(/รีโมตช่วยเหลือ/);
+  });
+
+  test('points at the line that answers inside a long card', () => {
+    const r = searchGuide(index, 'ของมาไม่ครบ', ['FOREMAN'])[0]!;
+    expect(r.hits.length).toBeGreaterThan(0);
+    expect(r.hits.map((h) => r.topic.lines[h]).join(' ')).toMatch(/ขอปิดยอดค้างรับ/);
+    const del = searchGuide(index, 'ลบโครงการ', ['ADMIN'])[0]!;
+    expect(del.hits.map((h) => del.topic.lines[h]).join(' ')).toMatch(/ลบโครงการ/);
+    // A branch box keeps its label, so the question it answers is part of the text
+    expect(topics.find((t) => t.title === 'รับของหน้างาน')!.lines.join(' ')).toMatch(/ทางแยก: ของมาไม่ครบ/);
+  });
+
+  test('marks a weak match as "not sure" instead of stating it as the answer', () => {
+    for (const q of ['เปิดใบขอซื้อยังไง', 'ยกเลิก PO', 'ทำใบสำคัญจ่าย']) expect(searchGuide(index, q, ['PURCHASING'])[0]!.sure, q).toBe(true);
+    for (const r of searchGuide(index, 'ดูเอกสารรออนุมัติ', ['OWNER'])) expect(r.coverage).toBeGreaterThanOrEqual(0.65);
+  });
+
   test('starter questions follow the position', () => {
     expect(starterQuestions(['FOREMAN'])).toContain('รับของหน้างานยังไง');
     expect(starterQuestions(['FINANCE'])).toContain('จ่ายเงินค่าของตาม PO');
