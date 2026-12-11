@@ -11,8 +11,8 @@ import { BulkDeleteBar, BulkDeleteProvider, SelectAllBox, SelectBox } from '@/co
 import { deleteVehicleTripsAction } from '@/app/(app)/delete-actions';
 
 const FILTERS: { key: string; label: string; statuses?: TripStatus[] }[] = [
-  { key: 'open', label: 'ยังไม่ปิด', statuses: ['REQUESTED', 'APPROVED', 'IN_USE'] },
-  { key: 'waiting', label: 'รออนุมัติ', statuses: ['REQUESTED'] },
+  { key: 'open', label: 'ยังไม่ปิด', statuses: ['REQUESTED', 'OWNER_REVIEW', 'APPROVED', 'IN_USE'] },
+  { key: 'waiting', label: 'รออนุมัติ', statuses: ['REQUESTED', 'OWNER_REVIEW'] },
   { key: 'out', label: 'กำลังใช้งาน', statuses: ['IN_USE'] },
   { key: 'done', label: 'คืนแล้ว', statuses: ['RETURNED'] },
   { key: 'all', label: 'ทั้งหมด' },

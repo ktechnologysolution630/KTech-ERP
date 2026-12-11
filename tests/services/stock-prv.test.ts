@@ -12,6 +12,7 @@ import {
 import { eq } from 'drizzle-orm';
 import { attachments, comments, payables, prvItems } from '@/db/schema';
 import { listActivity } from '@/server/services/activity';
+import { listPendingApprovals } from '@/server/services/approvals';
 import { addAttachment, addComment, readStoredFile } from '@/server/services/attachments';
 import { listOpenPayables } from '@/server/services/payable';
 import { createPrv, deletePrv, getPrvs, getPrvById, transitionPrv, type CreatePrvInput } from '@/server/services/prv';
@@ -139,6 +140,29 @@ describe('Stock & PRV Services', () => {
     await expect(decideStockAdjust(db, f.users.buyerHead, own.id, true)).rejects.toMatchObject({ code: 'SELF_APPROVAL' });
     expect(await decideStockAdjust(db, f.users.owner, own.id, false)).toBe('REJECTED');
     expect(await qtyAt(item.id, f.projectA)).toBe(18);
+  });
+
+  it('Stock: what the purchasing head approves waits for the owner before the balance changes', async () => {
+    const item = await upsertStockItem(db, f.users.buyer, { sku: 'MAT-TEST-03', name: 'ทรายหยาบ', unit: 'คิว', unitCost: 400 });
+    await recordStockMovement(db, f.users.foreman, { stockItemId: item.id, projectId: f.projectA, type: 'RECEIVE', quantity: 10 });
+    const req = await requestStockAdjust(db, f.users.foreman, { stockItemId: item.id, projectId: f.projectA, countedQty: 8, reason: 'นับจริงขาด' });
+
+    expect(await decideStockAdjust(db, f.users.buyerHead, req.id, true)).toBe('PENDING_OWNER');
+    expect(await qtyAt(item.id, f.projectA)).toBe(10);
+    // Only the owner decides it now, not the head again nor the admin
+    await expect(decideStockAdjust(db, f.users.buyerHead, req.id, true)).rejects.toMatchObject({ status: 403 });
+    await expect(decideStockAdjust(db, f.users.admin, req.id, true)).rejects.toMatchObject({ status: 403 });
+    expect((await listPendingApprovals(db, f.users.buyerHead)).map((i) => i.id)).not.toContain(req.id);
+    expect((await listPendingApprovals(db, f.users.owner)).map((i) => i.id)).toContain(req.id);
+
+    expect(await decideStockAdjust(db, f.users.owner, req.id, true)).toBe('APPROVED');
+    expect(await qtyAt(item.id, f.projectA)).toBe(8);
+
+    // The owner may also turn down what the head passed on
+    const next = await requestStockAdjust(db, f.users.foreman, { stockItemId: item.id, projectId: f.projectA, countedQty: 7, reason: 'นับใหม่' });
+    expect(await decideStockAdjust(db, f.users.buyerHead, next.id, true)).toBe('PENDING_OWNER');
+    expect(await decideStockAdjust(db, f.users.owner, next.id, false)).toBe('REJECTED');
+    expect(await qtyAt(item.id, f.projectA)).toBe(8);
   });
 
   const claim = (overrides: Partial<CreatePrvInput> = {}): CreatePrvInput => ({

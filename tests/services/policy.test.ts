@@ -109,6 +109,18 @@ describe('policy', () => {
     expect(can(f.owner, 'pr.approve', { projectId: s.projectA, projectHasPm: true, sitePmId: 'site-pm' })).toBe(false);
   });
 
+  test('only the owner gives the final approval on stock adjustments and vehicle requests the head passed on', async () => {
+    const db = await createTestDb();
+    const s = await seedBasics(db);
+    const f = s.users;
+    for (const action of ['stock.approveAdjustOwner', 'vehicle.approveOwner'] as const) {
+      expect(can(f.owner, action), action).toBe(true);
+      for (const other of [f.buyerHead, f.admin, f.buyer, f.finance, f.pm]) expect(can(other, action), action).toBe(false);
+    }
+    expect(can(person('GENERAL_MANAGER'), 'stock.approveAdjustOwner')).toBe(false);
+    expect(can(person('GENERAL_MANAGER'), 'vehicle.approveOwner')).toBe(false);
+  });
+
   test('only owner approves pv', async () => {
     const db = await createTestDb();
     const s = await seedBasics(db);

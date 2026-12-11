@@ -60,7 +60,8 @@ export const stockDocs = pgTable(
   },
   (t) => [index('stock_docs_project_idx').on(t.projectId)],
 );
-export type StockAdjustStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+/** PENDING waits for the purchasing head (or GM); PENDING_OWNER for the owner, who approves every adjustment */
+export type StockAdjustStatus = 'PENDING' | 'PENDING_OWNER' | 'APPROVED' | 'REJECTED';
 
 export const stockItems = pgTable('stock_items', {
   id: uuid('id').defaultRandom().primaryKey(),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultDeptFilter, deptsOfRoles, poStage, prStage, prvStage, pvStage } from '@/domain/dept-stage';
+import { defaultDeptFilter, deptsOfRoles, poStage, prStage, prvStage, pvStage, stockAdjustStage, tripStage } from '@/domain/dept-stage';
 
 const base = {
   route: 'LABOR' as const,
@@ -31,6 +31,13 @@ describe('department stages', () => {
     expect(poStage({ ...base, status: 'PENDING_REVIEW' }).dept).toBe('PURCHASING_HEAD');
     expect(poStage({ ...base, status: 'PENDING_APPROVAL', overrunPending: true }).dept).toBe('OWNER');
     expect(poStage({ ...base, status: 'PENDING_APPROVAL' })).toMatchObject({ dept: 'OWNER', label: 'รอเจ้าของอนุมัติ' });
+  });
+
+  it('a stock adjustment or vehicle request the head approved waits for the owner', () => {
+    expect(stockAdjustStage('PENDING').dept).toBe('PURCHASING_HEAD');
+    expect(stockAdjustStage('PENDING_OWNER')).toMatchObject({ dept: 'OWNER', label: 'รอเจ้าของอนุมัติปรับยอด' });
+    expect(tripStage('REQUESTED').dept).toBe('PURCHASING_HEAD');
+    expect(tripStage('OWNER_REVIEW')).toMatchObject({ dept: 'OWNER', label: 'รอเจ้าของอนุมัติรถ' });
   });
 
   it('hired work waits for the site to claim the next installment', () => {

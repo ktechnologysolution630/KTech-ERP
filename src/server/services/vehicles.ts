@@ -232,13 +232,26 @@ export async function requestTrip(db: Db, actor: SessionUser, input: TripRequest
 }
 
 export async function decideTrip(db: Db, actor: SessionUser, id: string, approve: boolean, noteInput = ''): Promise<void> {
-  assertCan(actor, 'vehicle.approve');
   const note = noteInput.trim().slice(0, 1000);
   if (!approve && !note) throw new DomainError('REASON_REQUIRED', 'กรุณาระบุเหตุผลที่ไม่อนุมัติ');
   await db.transaction(async (tx) => {
     const t = await lockTrip(tx, id);
-    if (t.status !== 'REQUESTED') throw new DomainError('INVALID_STATE', 'รายการนี้ไม่ได้รออนุมัติ', 409);
-    if (t.requestedBy === actor.id && !actor.roles.includes('OWNER')) throw new DomainError('SELF_APPROVAL', 'อนุมัติคำขอใช้รถของตนเองไม่ได้', 403);
+    if (t.status !== 'REQUESTED' && t.status !== 'OWNER_REVIEW') throw new DomainError('INVALID_STATE', 'รายการนี้ไม่ได้รออนุมัติ', 409);
+    if (t.status === 'OWNER_REVIEW') {
+      // The purchasing head (or GM) has approved it: only the owner decides it now
+      assertCan(actor, 'vehicle.approveOwner');
+    } else {
+      assertCan(actor, 'vehicle.approve');
+      if (t.requestedBy === actor.id && !actor.roles.includes('OWNER')) throw new DomainError('SELF_APPROVAL', 'อนุมัติคำขอใช้รถของตนเองไม่ได้', 403);
+      // Approved by anyone but the owner, it goes on to the owner before the vehicle can be taken out
+      if (approve && !can(actor, 'vehicle.approveOwner')) {
+        await tx.update(vehicleTrips).set({ status: 'OWNER_REVIEW', updatedAt: new Date() }).where(eq(vehicleTrips.id, id));
+        await logActivity(tx, { entityType: 'VEHICLE_TRIP', entityId: id, action: 'review', userId: actor.id, actor, note: note || undefined });
+        const owners = (await usersWithRole(tx, ['OWNER'])).filter((uid) => uid !== actor.id);
+        await notify(tx, owners, { title: `${t.number} ขอใช้รถ รอเจ้าของอนุมัติ`, href: `/vehicles/${id}`, category: 'VEHICLE', projectId: t.projectId });
+        return;
+      }
+    }
     await tx
       .update(vehicleTrips)
       .set({ status: approve ? 'APPROVED' : 'REJECTED', decidedBy: actor.id, decidedAt: new Date(), decisionNote: note, updatedAt: new Date() })
@@ -257,7 +270,7 @@ export async function cancelTrip(db: Db, actor: SessionUser, id: string): Promis
   await db.transaction(async (tx) => {
     const t = await lockTrip(tx, id);
     if (!isInvolved(actor, t) && !can(actor, 'vehicle.approve')) throw new DomainError('FORBIDDEN', 'ไม่มีสิทธิ์ยกเลิกรายการนี้', 403);
-    if (t.status !== 'REQUESTED' && t.status !== 'APPROVED') throw new DomainError('INVALID_STATE', 'ยกเลิกได้เฉพาะรายการที่ยังไม่รับรถ', 409);
+    if (t.status !== 'REQUESTED' && t.status !== 'OWNER_REVIEW' && t.status !== 'APPROVED') throw new DomainError('INVALID_STATE', 'ยกเลิกได้เฉพาะรายการที่ยังไม่รับรถ', 409);
     await tx.update(vehicleTrips).set({ status: 'CANCELLED', updatedAt: new Date() }).where(eq(vehicleTrips.id, id));
     await logActivity(tx, { entityType: 'VEHICLE_TRIP', entityId: id, action: 'cancel', userId: actor.id, actor });
   });
@@ -286,7 +299,7 @@ export async function startTrip(db: Db, actor: SessionUser, id: string, input: T
   await db.transaction(async (tx) => {
     const t = await lockTrip(tx, id);
     if (t.driverId !== actor.id && !can(actor, 'vehicle.approve')) throw new DomainError('FORBIDDEN', 'ผู้ขับที่ระบุไว้เท่านั้นที่รับรถได้', 403);
-    if (t.status !== 'APPROVED') throw new DomainError('INVALID_STATE', t.status === 'REQUESTED' ? 'คำขอนี้ยังไม่ได้รับอนุมัติ' : 'รับรถไม่ได้ในสถานะนี้', 409);
+    if (t.status !== 'APPROVED') throw new DomainError('INVALID_STATE', t.status === 'REQUESTED' || t.status === 'OWNER_REVIEW' ? 'คำขอนี้ยังไม่ได้รับอนุมัติ' : 'รับรถไม่ได้ในสถานะนี้', 409);
     const [out] = await tx
       .select({ number: vehicleTrips.number })
       .from(vehicleTrips)
@@ -669,10 +682,12 @@ export async function getTrip(db: Db, actor: SessionUser, id: string) {
       /** The claim it is on, unless that claim was refused or cancelled */
       claim: claimNumber && claimStatus && !DEAD_CLAIM.includes(claimStatus) ? { number: claimNumber, status: claimStatus, label: ADVANCE_STATUS_LABELS[claimStatus] } : null,
     })),
-    canApprove: r.status === 'REQUESTED' && can(actor, 'vehicle.approve') && (r.requestedBy !== actor.id || actor.roles.includes('OWNER')),
+    canApprove:
+      (r.status === 'REQUESTED' && can(actor, 'vehicle.approve') && (r.requestedBy !== actor.id || actor.roles.includes('OWNER'))) ||
+      (r.status === 'OWNER_REVIEW' && can(actor, 'vehicle.approveOwner')),
     isDriver: r.driverId === actor.id,
     canHandle: r.driverId === actor.id || can(actor, 'vehicle.approve'),
-    canCancel: (r.status === 'REQUESTED' || r.status === 'APPROVED') && (isInvolved(actor, r) || can(actor, 'vehicle.approve')),
+    canCancel: (r.status === 'REQUESTED' || r.status === 'OWNER_REVIEW' || r.status === 'APPROVED') && (isInvolved(actor, r) || can(actor, 'vehicle.approve')),
     canClaim: r.status === 'RETURNED' && isInvolved(actor, r),
   };
 }

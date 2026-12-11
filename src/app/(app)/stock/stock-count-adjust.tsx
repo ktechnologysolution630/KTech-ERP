@@ -24,6 +24,7 @@ const signed = (n: number) => `${n > 0 ? '+' : ''}${qtyText(n)}`;
 
 const ADJUST_STATUS: Record<string, { label: string; cls: string }> = {
   PENDING: { label: 'รออนุมัติ', cls: 'bg-amber-50 text-amber-700 border-amber-200' },
+  PENDING_OWNER: { label: 'รอเจ้าของอนุมัติ', cls: 'bg-amber-50 text-amber-700 border-amber-200' },
   APPROVED: { label: 'อนุมัติแล้ว', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
   REJECTED: { label: 'ไม่อนุมัติ', cls: 'bg-red-50 text-red-700 border-red-200' },
 };
@@ -417,7 +418,10 @@ export function StockAdjustTab({ data, onCreate, canDelete = false }: { data: St
   const totalValue = rows.reduce((s, r) => s + valueOf(r), 0);
 
   const decide = (id: string, approve: boolean) => {
-    if (!confirm(approve ? 'อนุมัติปรับยอดสต็อกตามใบนี้?' : 'ไม่อนุมัติใบปรับปรุงยอดนี้?')) return;
+    const approveText = data.permissions.approveAdjustOwner
+      ? 'อนุมัติปรับยอดสต็อกตามใบนี้?'
+      : 'อนุมัติใบนี้แล้วส่งต่อให้เจ้าของอนุมัติ? ยอดสต็อกจะปรับเมื่อเจ้าของอนุมัติ';
+    if (!confirm(approve ? approveText : 'ไม่อนุมัติใบปรับปรุงยอดนี้?')) return;
     setError(null);
     startTransition(async () => {
       try {
@@ -514,7 +518,9 @@ export function StockAdjustTab({ data, onCreate, canDelete = false }: { data: St
                 </tr>
               ) : (
                 rows.map((r) => {
-                  const canDecide = data.permissions.approveAdjust && r.status === 'PENDING' && r.requestedBy !== data.me;
+                  const canDecide =
+                    (data.permissions.approveAdjust && r.status === 'PENDING' && r.requestedBy !== data.me) ||
+                    (data.permissions.approveAdjustOwner && r.status === 'PENDING_OWNER');
                   const up = r.differenceQty > 0;
                   return (
                     <tr key={r.id} className="hover:bg-slate-50">

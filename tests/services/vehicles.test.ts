@@ -112,7 +112,17 @@ describe('using a company vehicle', () => {
     // Only an approver decides, and a refusal needs a reason
     await expect(decideTrip(db, f.users.pm, trip.id, true)).rejects.toMatchObject({ status: 403 });
     await expect(decideTrip(db, f.users.buyerHead, trip.id, false)).rejects.toMatchObject({ code: 'REASON_REQUIRED' });
+    // The purchasing head's approval passes it on to the owner; the vehicle still cannot be taken
     await decideTrip(db, f.users.buyerHead, trip.id, true);
+    expect((await getTrip(db, f.users.foreman, trip.id)).status).toBe('OWNER_REVIEW');
+    expect((await db.select().from(notifications).where(eq(notifications.userId, f.users.owner.id))).map((n) => n.title)).toContain(`${trip.number} ขอใช้รถ รอเจ้าของอนุมัติ`);
+    await expect(startTrip(db, f.users.foreman, trip.id, { odometerKm: 50_010, fuel: 100, photos: [photo()] })).rejects.toMatchObject({ code: 'INVALID_STATE' });
+    await expect(decideTrip(db, f.users.buyerHead, trip.id, true)).rejects.toMatchObject({ status: 403 });
+    await expect(decideTrip(db, f.users.admin, trip.id, true)).rejects.toMatchObject({ status: 403 });
+    expect((await getTrip(db, f.users.owner, trip.id)).canApprove).toBe(true);
+    expect((await getTrip(db, f.users.buyerHead, trip.id)).canApprove).toBe(false);
+    await decideTrip(db, f.users.owner, trip.id, true);
+    expect((await getTrip(db, f.users.foreman, trip.id)).status).toBe('APPROVED');
 
     // Taking it out: photos are required and the odometer cannot go backwards
     await expect(startTrip(db, f.users.foreman, trip.id, { odometerKm: 50_010, fuel: 100, photos: [] })).rejects.toMatchObject({ code: 'PHOTO_REQUIRED' });
@@ -229,7 +239,7 @@ describe('using a company vehicle', () => {
     await expect(assertEntityAccess(db, f.users.foreman, 'VEHICLE_TRIP', trip.id)).resolves.toBeNull();
 
     // Only the named driver takes it out
-    await decideTrip(db, f.users.admin, trip.id, true);
+    await decideTrip(db, f.users.owner, trip.id, true);
     await expect(startTrip(db, f.users.foreman, trip.id, { odometerKm: 1, fuel: 100, photos: [photo()] })).rejects.toMatchObject({ status: 403 });
     await startTrip(db, f.users.otherForeman, trip.id, { odometerKm: 1, fuel: 100, photos: [photo()] });
     expect(await db.select().from(vehiclePositions)).toEqual([]);
@@ -238,7 +248,7 @@ describe('using a company vehicle', () => {
   test('trip costs are claimed back once, through the advance approval and payment', async () => {
     const { db, f, pickup } = await setup();
     const trip = await ask(db, f, pickup, 1, 4);
-    await decideTrip(db, f.users.admin, trip.id, true);
+    await decideTrip(db, f.users.owner, trip.id, true);
     await startTrip(db, f.users.foreman, trip.id, { odometerKm: 100, fuel: 100, photos: [photo()] });
     await addTripExpense(db, f.users.foreman, trip.id, { kind: 'FUEL', amount: 1200, liters: 35, note: 'ปตท.', receipt: photo() });
     const toll = await addTripExpense(db, f.users.foreman, trip.id, { kind: 'TOLL', amount: 60 });
