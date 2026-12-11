@@ -53,6 +53,9 @@ def save_config(cfg: dict) -> None:
         pass
 
 
+MIN_PASSWORD_LEN = 8  # the relay refuses anything shorter
+
+
 def random_password(n: int = 8) -> str:
     alphabet = string.ascii_lowercase + string.digits
     return "".join(secrets.choice(alphabet) for _ in range(n))
@@ -573,7 +576,9 @@ class Agent:
     def __init__(self, args):
         self.a = args
         self.cfg = load_config()
-        self.password = args.password or self.cfg.get("password") or random_password()
+        saved = str(self.cfg.get("password") or "")
+        # A short password saved by an older version is replaced by a random one
+        self.password = args.password or (saved if len(saved) >= MIN_PASSWORD_LEN else "") or random_password()
         self.session: str | None = None
         self.stream_task: asyncio.Task | None = None
         self.cursor_task: asyncio.Task | None = None
@@ -663,8 +668,9 @@ class Agent:
             await ws.send(json.dumps({"type": "auth_result", "session": sid, "ok": False, "reason": "busy"}))
             return
         who = f"{e.get('viewer_name') or 'ผู้ใช้'} ({e.get('viewer_addr')})"
-        ok = True if self.a.unattended else await asyncio.to_thread(ask_consent_blocking, who)
-        await ws.send(json.dumps({"type": "auth_result", "session": sid, "ok": ok,
+        # The person at this computer allows every session; there is no way to skip this
+        ok = await asyncio.to_thread(ask_consent_blocking, who)
+        await ws.send(json.dumps({"type": "auth_result", "session": sid, "ok": ok, "consent": ok,
                                   "reason": "" if ok else "denied"}))
         if ok:
             self.session = sid
@@ -745,8 +751,6 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="K Tec Remote (KDesk host)")
     ap.add_argument("--server", help=f"relay websocket URL (default {DEFAULT_SERVER})")
     ap.add_argument("--password", help="fixed password (default: random each start)")
-    ap.add_argument("--unattended", action="store_true",
-                    help="skip the consent dialog (only with a strong --password you set yourself)")
     ap.add_argument("--view-only", action="store_true", help="viewer can see but not control")
     ap.add_argument("--console", action="store_true", help="no window: print ID and password in the console")
     ap.add_argument("--fps", type=float, default=20)
@@ -755,8 +759,8 @@ def main() -> None:
     ap.add_argument("--monitor", type=int, default=1, help="1 = primary monitor, 0 = all monitors")
     a = ap.parse_args()
     a.server = normalize_server(a.server or os.environ.get("KDESK_SERVER") or DEFAULT_SERVER)
-    if a.unattended and (not a.password or len(a.password) < 10):
-        sys.exit("--unattended ต้องตั้ง --password เองและยาวอย่างน้อย 10 ตัวอักษร")
+    if a.password is not None and len(a.password) < MIN_PASSWORD_LEN:
+        sys.exit(f"--password ต้องยาวอย่างน้อย {MIN_PASSWORD_LEN} ตัวอักษร")
     make_dpi_aware()
     agent = Agent(a)
 
