@@ -234,7 +234,10 @@ describe('pv service', () => {
   }
 
   test('paying a bill before it falls due needs the owner to give a reason', async () => {
-    const pvId = await approvedCreditPv('IV-EARLY');
+    // Due a month from today, so the bill is never already due whatever day the suite runs
+    const future = new Date(`${bangkokDateString()}T00:00:00Z`);
+    future.setUTCDate(future.getUTCDate() + 30);
+    const pvId = await approvedCreditPv('IV-EARLY', future.toISOString().slice(0, 10));
     await expect(approvePv(db, f.users.owner, pvId)).rejects.toMatchObject({ code: 'EARLY_PAYMENT' });
     await approvePv(db, f.users.owner, pvId, 'ผู้ขายให้ส่วนลดเงินสด');
     expect((await getPv(db, f.users.finance, pvId)).overrideReason).toBe('ผู้ขายให้ส่วนลดเงินสด');

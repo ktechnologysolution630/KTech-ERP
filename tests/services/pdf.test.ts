@@ -175,7 +175,7 @@ describe('PO and PR pdfs print the K TECH form', () => {
       'เงื่อนไข/CONDITION',
       'การวางบิลวันที่20-25ของเดือน',
       'รับเช็คสำหรับSupplierวันที่30ของเดือน',
-      'รับเช็คสำหรับผู้รับเหมาวันที่15และ30ของเดือน',
+      'รับเช็คสำหรับผู้รับเหมาวันที่01และ16ของเดือน',
       // Beside the vendor: Quotation No. over the delivery date, the payment terms, then where and who
       'QuotationNo.:กำหนดส่งของ:',
       'เงื่อนไขการชำระเงิน:',
