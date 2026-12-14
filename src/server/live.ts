@@ -1,6 +1,6 @@
 /**
  * A change counter for live updates (อัปเดตเรียลไทม์). Every logged action, comment, attachment and
- * notification bumps it; open pages ask /api/live for it every few seconds and reload their data
+ * notification bumps it; open pages ask /api/live for it every 2 seconds and reload their data
  * (router.refresh, which keeps what is typed in forms) when it moves. Kept in the server's memory: the
  * app runs as one server process (Render, or one Docker container), so no database round trip is
  * needed. A restart starts a new boot id, which open pages also take as a change.
