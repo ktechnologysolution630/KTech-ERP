@@ -45,6 +45,7 @@ const ACTION_LABELS: Record<string, string> = {
   close_short_rejected: 'ปฏิเสธปิดยอดค้างรับ',
   wht_cert_voided: 'ยกเลิกหนังสือรับรอง 50 ทวิ',
   // แอดมินจัดซื้อ-บัญชี
+  'vendordocs.senttoadmin': 'จัดซื้อส่งเอกสาร PO ให้แอดมินแล้ว',
   'vendordocs.collected': 'แอดมินรับเอกสารจากจัดซื้อแล้ว',
   'vendordocs.billrecorded': 'แอดมินบันทึกใบแจ้งหนี้ / วางบิล',
   'vendordocs.billsent': 'แอดมินส่งบิลให้บัญชีแล้ว',

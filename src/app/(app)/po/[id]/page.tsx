@@ -19,7 +19,8 @@ import { listPoReceipts } from '@/server/services/receipt';
 import { ActivityFeed } from '@/components/activity-feed';
 import { ApprovalBar } from '@/components/approval-bar';
 import { AttachmentsBox } from '@/components/attachments';
-import { BILL_STATUS_LABELS, canSeeVendorDocs, listPoVendorBills } from '@/server/services/vendor-docs';
+import { BILL_STATUS_LABELS, canSeeVendorDocs, getPoDocFollow, listPoVendorBills, SENT_FOLDER } from '@/server/services/vendor-docs';
+import { sendPoDocsAction } from '@/app/(app)/vendor-docs/actions';
 import { SignedRow } from '@/components/signed-row';
 import { poSigners } from '@/server/services/doc-signers';
 import { PriceIncreasePanel } from '@/components/price-increase';
@@ -70,7 +71,7 @@ export default async function PoDetailPage({
   const { error: actionError } = await searchParams;
   const actor = await requireUser();
   const db = await getDb();
-  const [po, activities, attachments, comments, receipts, closeShortReqs, summary, vendorBills] =
+  const [po, activities, attachments, comments, receipts, closeShortReqs, summary, vendorBills, docFollow] =
     await Promise.all([
       getPoOrNotFound(db, actor, id),
       listActivity(db, 'PO', id),
@@ -80,6 +81,7 @@ export default async function PoDetailPage({
       getCloseShortRequestsForPo(db, id),
       getPoSummary(db, id),
       listPoVendorBills(db, id),
+      getPoDocFollow(db, id),
     ]);
   const prvsForPo = await listPrvsForPo(db, id);
   // Finance splits an installment PO by % while nothing has been claimed on it
@@ -658,6 +660,50 @@ export default async function PoDetailPage({
           />
         )}
       </div>
+
+      {['APPROVED', 'ORDERED', 'COMPLETED'].includes(po.status) && (can(actor, 'po.manage') || docFollow?.sentAt) && (
+        <section id="send-docs" className="rounded-xl border border-slate-200 bg-white p-4 print:hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-xs font-semibold text-slate-600">เอกสาร PO ส่งให้แอดมินจัดซื้อ-บัญชี</h2>
+            {docFollow?.collectedAt ? (
+              <span className="rounded-full border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[11px] text-emerald-800">
+                แอดมินรับเอกสารแล้ว {formatThaiDate(docFollow.collectedAt)}
+              </span>
+            ) : docFollow?.sentAt ? (
+              <span className="rounded-full border border-blue-300 bg-blue-50 px-2 py-0.5 text-[11px] text-blue-800">
+                ส่งแล้ว {formatThaiDate(docFollow.sentAt)} รอแอดมินรับ
+              </span>
+            ) : (
+              <span className="rounded-full border border-yellow-300 bg-yellow-50 px-2 py-0.5 text-[11px] text-yellow-800">ยังไม่ได้ส่ง</span>
+            )}
+          </div>
+          {docFollow?.sentAt && (
+            <p className="pt-2 text-xs text-slate-600">
+              ส่งโดย {docFollow.sentByName ?? '-'}
+              {docFollow.sentNote && <> · {docFollow.sentNote}</>}
+              {attachments.some((a) => a.folder === SENT_FOLDER) && <> · ไฟล์อยู่ในหัวข้อไฟล์แนบ โฟลเดอร์ “{SENT_FOLDER}”</>}
+            </p>
+          )}
+          {can(actor, 'po.manage') && (
+            <form action={sendPoDocsAction} className="mt-3 grid grid-cols-1 gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 sm:grid-cols-2">
+              <input type="hidden" name="poId" value={po.id} />
+              <label className="text-[11px] text-slate-600">
+                แนบไฟล์ (ใบ PO ที่ผู้ขายเซ็น ใบเสนอราคา ฯลฯ)
+                <input type="file" name="files" multiple accept="image/*,application/pdf" className="block w-full text-xs" />
+              </label>
+              <label className="text-[11px] text-slate-600">
+                หมายเหตุถึงแอดมิน
+                <input name="note" className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs" placeholder="เช่น ตัวจริงวางไว้ที่โต๊ะแล้ว" />
+              </label>
+              <div className="sm:col-span-2">
+                <button type="submit" className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-700">
+                  {docFollow?.sentAt ? 'ส่งเอกสารเพิ่มให้แอดมิน' : 'ส่งเอกสารให้แอดมิน'}
+                </button>
+              </div>
+            </form>
+          )}
+        </section>
+      )}
 
       {(vendorBills.length > 0 || canSeeVendorDocs(actor)) && ['APPROVED', 'ORDERED', 'COMPLETED'].includes(po.status) && (
         <section className="rounded-xl border border-slate-200 bg-white p-4 print:hidden">

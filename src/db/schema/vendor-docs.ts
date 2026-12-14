@@ -4,14 +4,18 @@ import { pos } from './po';
 import { pvs } from './finance';
 
 /**
- * แอดมินจัดซื้อ-บัญชี follows the paper side of a PO between purchasing and accounting: they collect the
- * PO's documents from purchasing, then close the follow-up once every bill is in. One row per PO, made
- * the first time they touch it.
+ * แอดมินจัดซื้อ-บัญชี follows the paper side of a PO between purchasing and accounting: purchasing sends
+ * the PO's documents to the admin in the system, the admin takes them in, then closes the follow-up once
+ * every bill is in. One row per PO, made the first time either side touches it.
  */
 export const poDocFollows = pgTable('po_doc_follows', {
   poId: uuid('po_id')
     .primaryKey()
     .references(() => pos.id, { onDelete: 'cascade' }),
+  /** ส่งเอกสารให้แอดมิน: purchasing handed the papers over (files filed on the PO) */
+  sentAt: timestamp('sent_at', { withTimezone: true }),
+  sentBy: uuid('sent_by').references(() => users.id),
+  sentNote: text('sent_note').default('').notNull(),
   collectedAt: timestamp('collected_at', { withTimezone: true }),
   collectedBy: uuid('collected_by').references(() => users.id),
   /** Every bill of the PO is in and with accounting: it leaves the follow-up list */

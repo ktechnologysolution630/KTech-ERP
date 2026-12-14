@@ -87,7 +87,7 @@ export default async function VendorDocsPage({
       <div>
         <h1 className="text-xl font-bold text-slate-900">ติดตามเอกสาร / วางบิลผู้ขาย</h1>
         <p className="mt-1 text-xs text-slate-600">
-          รับเอกสาร PO จากจัดซื้อ → บันทึกใบแจ้งหนี้ / วางบิล → ส่งบัญชี → บัญชีจ่ายเงิน → ส่งหลักฐานการชำระเงินให้ซัพพลายเออร์
+          จัดซื้อส่งเอกสาร PO มาในระบบ → รับเอกสาร → บันทึกใบแจ้งหนี้ / วางบิล → ส่งบัญชี → บัญชีจ่ายเงิน → ส่งหลักฐานการชำระเงินให้ซัพพลายเออร์
         </p>
       </div>
 
@@ -147,8 +147,12 @@ function PoTab({ pos, canManage, today }: { pos: FollowedPo[]; canManage: boolea
                     <span className="rounded-full border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[11px] text-emerald-800">
                       รับเอกสารจากจัดซื้อแล้ว {formatThaiDate(po.collectedAt)}
                     </span>
+                  ) : po.sentAt ? (
+                    <span className="rounded-full border border-blue-300 bg-blue-50 px-2 py-0.5 text-[11px] text-blue-800">
+                      จัดซื้อส่งเอกสารแล้ว {formatThaiDate(po.sentAt)} รอแอดมินรับ
+                    </span>
                   ) : (
-                    <span className="rounded-full border border-yellow-300 bg-yellow-50 px-2 py-0.5 text-[11px] text-yellow-800">รอรับเอกสารจากจัดซื้อ</span>
+                    <span className="rounded-full border border-yellow-300 bg-yellow-50 px-2 py-0.5 text-[11px] text-yellow-800">รอจัดซื้อส่งเอกสาร</span>
                   )}
                 </div>
                 <p className="mt-1 text-xs text-slate-600">
@@ -166,6 +170,27 @@ function PoTab({ pos, canManage, today }: { pos: FollowedPo[]; canManage: boolea
               </div>
             </div>
           </div>
+
+          {po.sentAt && (
+            <div className="mt-3 rounded-lg border border-blue-100 bg-blue-50/50 px-3 py-2 text-xs text-slate-700">
+              <span className="font-medium">เอกสารจากจัดซื้อ</span>
+              {po.sentByName && <> · ส่งโดย {po.sentByName}</>}
+              {po.sentNote && <> · {po.sentNote}</>}
+              {po.sentFiles.length > 0 ? (
+                <ul className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+                  {po.sentFiles.map((f) => (
+                    <li key={f.id}>
+                      <a href={f.url} target="_blank" rel="noreferrer" className="text-blue-700 hover:underline">
+                        {f.name}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <span className="text-slate-500"> · ไม่มีไฟล์แนบ</span>
+              )}
+            </div>
+          )}
 
           {po.bills.length > 0 && (
             <ul className="mt-3 space-y-1.5">
@@ -206,7 +231,7 @@ function PoTab({ pos, canManage, today }: { pos: FollowedPo[]; canManage: boolea
                   <input type="hidden" name="tab" value="po" />
                   <input type="hidden" name="poId" value={po.id} />
                   <button type="submit" className={`${btn} border border-emerald-300 bg-emerald-50 text-emerald-800`}>
-                    รับเอกสารจากจัดซื้อแล้ว
+                    {po.sentAt ? 'รับเอกสารแล้ว' : 'รับเอกสารจากจัดซื้อแล้ว (ได้ตัวจริงมา)'}
                   </button>
                 </form>
               )}

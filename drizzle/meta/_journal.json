@@ -491,6 +491,13 @@
       "when": 1797223096366,
       "tag": "0069_vendor_doc_follow",
       "breakpoints": true
+    },
+    {
+      "idx": 70,
+      "version": "7",
+      "when": 1797231320909,
+      "tag": "0070_po_docs_sent",
+      "breakpoints": true
     }
   ]
 }
