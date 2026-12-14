@@ -8,6 +8,7 @@ import { users } from '@/db/schema';
 import { formatThaiDate } from '@/domain/thai';
 import { formatMoneyDisplay } from '@/domain/money';
 import { requireUser } from '@/server/auth/current-user';
+import { canManageApprovedPr, isPmApproved } from '@/domain/pr-cancel';
 import { can } from '@/server/policy';
 import { listActivity } from '@/server/services/activity';
 import { listAttachments, listComments } from '@/server/services/attachments';
@@ -78,6 +79,12 @@ export default async function PrDetailPage({
     (pr.status === 'OWNER_REVIEW' && can(actor, 'pr.approveOverBoq', { projectId: pr.projectId }));
   // Over the BOQ (or outside it): the owner approves after the PM
   const { boqCheck } = pr;
+  // After the PM approved, only the PM, purchasing, the owner or an admin may close or cancel it
+  const manager = canManageApprovedPr(actor, pr.projectId);
+  const cancellable =
+    pr.status !== 'CANCELLED' &&
+    pr.status !== 'CLOSED' &&
+    (isPmApproved(pr.status) ? manager : can(actor, 'pr.create', { projectId: pr.projectId }));
   const sendable = pr.status === 'DRAFT' || (pr.status === 'REJECTED' && canEditPr(actor, pr));
   // Outside the BOQ or over it: the PM says why when approving
   const needsBoqReason = boqCheck.needsOwner && pr.status === 'SUBMITTED';
@@ -362,7 +369,7 @@ export default async function PrDetailPage({
             </button>
           </form>
         )}
-        {pr.status === 'APPROVED' && (
+        {pr.status === 'APPROVED' && manager && (
           <form
             action={async () => {
               'use server';
@@ -377,7 +384,7 @@ export default async function PrDetailPage({
             </ConfirmSubmitButton>
           </form>
         )}
-        {pr.status !== 'CANCELLED' && pr.status !== 'CLOSED' && (
+        {cancellable && (
           <form
             action={async () => {
               'use server';

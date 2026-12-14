@@ -354,7 +354,7 @@ describe('item quantity alerts', () => {
     const { db, f, steel } = await setup();
     const pr = await submittedPr(db, f, [steelLine(steel.id, 50)]);
     await approvePr(db, f.users.pm, pr.id, { boqReason: 'หน้างานใช้มากกว่าแบบ' });
-    await cancelPr(db, f.users.foreman, pr.id);
+    await cancelPr(db, f.users.pm, pr.id);
     const again = await submittedPr(db, f, [steelLine(steel.id, 50)]);
     await approvePr(db, f.users.pm, again.id, { boqReason: 'หน้างานใช้มากกว่าแบบ' });
     expect(await qtyAlerts(db, f.users.pm.id)).toEqual(['NOTICE', 'NOTICE']);

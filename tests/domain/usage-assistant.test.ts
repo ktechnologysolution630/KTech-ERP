@@ -92,6 +92,9 @@ describe('usage assistant', () => {
 
   test('answers from the right card for questions it used to miss', () => {
     expect(best('ยกเลิก PO', ['PURCHASING'])).toBe('ยกเลิกใบสั่งซื้อ (PO)');
+    expect(best('ยกเลิกใบขอซื้อ', ['PROJECT_CLERK'])).toBe('ยกเลิกใบขอซื้อ (PR)');
+    expect(best('ทำไมยกเลิก PR ไม่ได้', ['FOREMAN'])).toBe('ยกเลิกใบขอซื้อ (PR)');
+    expect(best('ยกเลิก PR หลัง PM อนุมัติ', ['PM'])).toBe('ยกเลิกใบขอซื้อ (PR)');
     expect(best('ยกเลิกใบสั่งซื้อได้ไหม', ['PURCHASING'])).toBe('ยกเลิกใบสั่งซื้อ (PO)');
     expect(best('เพิ่มผู้ขาย', ['PURCHASING'])).toBe('เพิ่มซัพพลายเออร์ (ผู้ขาย / ร้านค้า)');
     expect(best('เพิ่มซัพพลายเออร์', ['PURCHASING'])).toBe('เพิ่มซัพพลายเออร์ (ผู้ขาย / ร้านค้า)');

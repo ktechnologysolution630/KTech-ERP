@@ -28,6 +28,7 @@ import { assertCan, can, isSiteScopedOnly } from '@/server/policy';
 import { logActivity } from './activity';
 import { notify, usersWithRole, withStandInsOf } from './notifications';
 import { nextProjectDocNumber, wasDeleted } from './numbering';
+import { canManageApprovedPr, isPmApproved } from '@/domain/pr-cancel';
 import {
   assertPrBoqLinesChosen,
   assertPrBoqLinesValid,
@@ -802,7 +803,18 @@ export async function cancelPr(db: Db, actor: SessionUser, id: string): Promise<
   await db.transaction(async (tx) => {
     const [pr] = await tx.select().from(prs).where(eq(prs.id, id)).limit(1);
     if (!pr) throw new DomainError('NOT_FOUND', 'ไม่พบใบขอซื้อ', 404);
-    assertCan(actor, 'pr.create', { projectId: pr.projectId });
+    // Once the PM approved, the site team can no longer cancel it (see domain/pr-cancel)
+    if (isPmApproved(pr.status)) {
+      if (!canManageApprovedPr(actor, pr.projectId)) {
+        throw new DomainError(
+          'FORBIDDEN',
+          'PM อนุมัติใบขอซื้อนี้แล้ว ยกเลิกเองไม่ได้ ติดต่อ PM หรือฝ่ายจัดซื้อให้ยกเลิกให้',
+          403,
+        );
+      }
+    } else {
+      assertCan(actor, 'pr.create', { projectId: pr.projectId });
+    }
     // Already cancelled: nothing to do, and no second entry in the history
     if (pr.status === 'CANCELLED') return;
     if (pr.status === 'CLOSED') {
@@ -838,11 +850,7 @@ export async function closePr(db: Db, actor: SessionUser, id: string): Promise<v
   await db.transaction(async (tx) => {
     const [pr] = await tx.select().from(prs).where(eq(prs.id, id)).limit(1);
     if (!pr) throw new DomainError('NOT_FOUND', 'ไม่พบใบขอซื้อ', 404);
-    const isPm = actor.roles.includes('PM') && actor.projectIds.includes(pr.projectId);
-    const isPurchOrOwner = actor.roles.some((r) =>
-      ['PURCHASING', 'PURCHASING_HEAD', 'OWNER', 'ADMIN'].includes(r),
-    );
-    if (!isPm && !isPurchOrOwner) {
+    if (!canManageApprovedPr(actor, pr.projectId)) {
       throw new DomainError('FORBIDDEN', 'ไม่มีสิทธิ์ปิดใบขอซื้อนี้', 403);
     }
     if (pr.status !== 'APPROVED') {

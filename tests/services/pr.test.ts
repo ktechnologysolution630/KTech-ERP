@@ -115,6 +115,51 @@ describe('PR service', () => {
   });
 });
 
+describe('cancelling a PR after the PM approved', () => {
+  const sampleLine = {
+    description: 'ปูนซีเมนต์ปอร์ตแลนด์',
+    unitName: 'ถุง',
+    qty: D(100),
+    estUnitPrice: D(150),
+    neededDate: '2026-11-15',
+    note: 'เทพื้นชั้น 1',
+  };
+
+  test('the site team can cancel before approval but not after; PM, purchasing and owner still can', async () => {
+    const db = await createTestDb();
+    const f = await seedBasics(db);
+    const make = async () => {
+      const pr = await createPr(db, f.users.foreman, { projectId: f.projectA, lines: [sampleLine] });
+      await submitPr(db, f.users.foreman, pr.id);
+      return pr;
+    };
+
+    // Waiting on the PM: the requester may still cancel
+    const waiting = await make();
+    await cancelPr(db, f.users.foreman, waiting.id);
+    expect((await getPr(db, f.users.pm, waiting.id)).status).toBe('CANCELLED');
+
+    // Approved: the requester can neither cancel nor close it
+    const approved = await make();
+    await approvePr(db, f.users.pm, approved.id);
+    await expect(cancelPr(db, f.users.foreman, approved.id)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(closePr(db, f.users.foreman, approved.id)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect((await getPr(db, f.users.pm, approved.id)).status).toBe('APPROVED');
+
+    // The PM, purchasing and the owner can
+    await cancelPr(db, f.users.pm, approved.id);
+    expect((await getPr(db, f.users.pm, approved.id)).status).toBe('CANCELLED');
+    const byBuyer = await make();
+    await approvePr(db, f.users.pm, byBuyer.id);
+    await cancelPr(db, f.users.buyer, byBuyer.id);
+    expect((await getPr(db, f.users.pm, byBuyer.id)).status).toBe('CANCELLED');
+    const byOwner = await make();
+    await approvePr(db, f.users.pm, byOwner.id);
+    await cancelPr(db, f.users.owner, byOwner.id);
+    expect((await getPr(db, f.users.pm, byOwner.id)).status).toBe('CANCELLED');
+  });
+});
+
 describe('PR document header', () => {
   test('keeps the printed header, line detail and discount, and a vendor delete drops only the suggestion', async () => {
     const { createTestDb: mk } = await import('../helpers/test-db');
