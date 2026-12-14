@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { D } from '@/domain/money';
-import { attachments, pvs, userRoles, users, type SessionUser } from '@/db/schema';
+import { attachments, invoices, pvs, userRoles, users, type SessionUser } from '@/db/schema';
 import { approvePo, createPo, reviewPo, submitPo } from '@/server/services/po';
 import { getInbox } from '@/server/services/inbox';
 import { can } from '@/server/policy';
@@ -136,6 +136,34 @@ describe('แอดมินจัดซื้อ-บัญชี: PO papers, su
     await closePoDocFollow(db, docAdmin, [po.id]);
     board = await getVendorDocsBoard(db, docAdmin);
     expect(board.pos.map((p) => p.id)).not.toContain(po.id);
+  });
+
+  it('once the admin takes the papers in, the PO waits on accounting to record the ใบแจ้งหนี้ by itself', async () => {
+    const po = await approvedPo();
+    const toInvoice = async (u: SessionUser) =>
+      (await getInbox(db, u)).find((g) => g.key === 'VENDOR_DOCS_TO_INVOICE')?.items.map((i) => ({ id: i.id, href: i.href })) ?? [];
+    expect(await toInvoice(f.users.finance)).toEqual([]);
+
+    await markPoDocsCollected(db, docAdmin, po.id);
+    // Handed on: in accounting's inbox, a link straight to the ใบแจ้งหนี้ form; not in the admin's
+    expect(await toInvoice(f.users.finance)).toEqual([{ id: po.id, href: `/invoices/new?poId=${po.id}` }]);
+    expect(await toInvoice(docAdmin)).toEqual([]);
+    expect((await getVendorDocsBoard(db, f.users.finance)).toInvoice.map((p) => p.id)).toEqual([po.id]);
+
+    // Accounting records the supplier's bill for the whole PO: it leaves the queue
+    const gross = (await getVendorDocsBoard(db, f.users.finance)).toInvoice[0].gross;
+    await db.insert(invoices).values({
+      poId: po.id,
+      vendorId: f.vendorCo,
+      invoiceNo: 'INV-77',
+      invoiceDate: '2026-12-14',
+      beforeVat: gross,
+      vat: '0.00',
+      gross,
+      createdBy: f.users.finance.id,
+    });
+    expect(await toInvoice(f.users.finance)).toEqual([]);
+    expect((await getVendorDocsBoard(db, f.users.finance)).toInvoice).toHaveLength(0);
   });
 
   it('a paid PV waits until the admin sends the supplier the proof', async () => {

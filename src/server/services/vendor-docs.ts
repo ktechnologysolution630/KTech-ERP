@@ -130,6 +130,8 @@ export interface ProofToSend {
 
 export interface VendorDocsBoard {
   pos: FollowedPo[];
+  /** Papers taken in by the admin, and accounting has not booked the whole PO as ใบแจ้งหนี้ yet */
+  toInvoice: FollowedPo[];
   billsSent: VendorBillRow[];
   proofs: ProofToSend[];
 }
@@ -243,8 +245,7 @@ export async function getVendorDocsBoard(db: Db, actor: SessionUser): Promise<Ve
         .where(inArray(pvLines.pvId, pvIds))
     : [];
 
-  return {
-    pos: poRows.map((p) => {
+  const followed: FollowedPo[] = poRows.map((p) => {
       const bills = billsByPo.get(p.id) ?? [];
       return {
         id: p.id,
@@ -262,10 +263,21 @@ export async function getVendorDocsBoard(db: Db, actor: SessionUser): Promise<Ve
         bills,
         billed: (invoiced.get(p.id) ?? D(0)).toFixed(2),
       };
-    }),
+    });
+  return {
+    pos: followed,
+    toInvoice: followed.filter((p) => waitsOnInvoice(p.collectedAt, p.kind, p.gross, D(p.billed))),
     billsSent: liveBills.filter((b) => b.status === 'SENT'),
     proofs: proofs.map((p) => ({ ...p, poNumbers: pvPos.filter((x) => x.pvId === p.id).map((x) => x.number) })),
   };
+}
+
+/**
+ * Once the admin has taken a PO's papers in, the PO waits on accounting to record the supplier's
+ * ใบแจ้งหนี้ / วางบิล until the invoices cover the PO. Labour POs are paid through PRV, not invoices.
+ */
+function waitsOnInvoice(collectedAt: Date | null, kind: PoKind, gross: string, invoiced: ReturnType<typeof D>) {
+  return !!collectedAt && kind !== 'LABOR' && invoiced.lt(D(gross));
 }
 
 /** What accounting has booked as ใบแจ้งหนี้ (active AP invoices, gross) on each PO */
@@ -307,8 +319,17 @@ export async function vendorDocsCounts(db: Db) {
       .from(vendorBillNotices)
       .where(inArray(vendorBillNotices.status, ['WITH_ADMIN', 'SENT', 'ACCEPTED'])),
   ]);
+  const collected = poRows.filter((p) => p.collectedAt);
+  const [kinds, invoiced] = await Promise.all([
+    poKinds(db, collected.map((p) => p.id)),
+    invoicedByPo(db, collected.map((p) => p.id)),
+  ]);
   return {
     poRows,
+    /** Papers taken in by the admin: now waiting on accounting to record the ใบแจ้งหนี้ / วางบิล */
+    toInvoice: collected.filter((p) =>
+      waitsOnInvoice(p.collectedAt, kinds.get(p.id) ?? 'NO_PR', p.gross, invoiced.get(p.id) ?? D(0)),
+    ),
     /** Approved POs whose papers purchasing has not sent, and the admin has not taken in either */
     toSend: poRows.filter((p) => !p.sentAt && !p.collectedAt),
     sent,
