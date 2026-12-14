@@ -25,6 +25,8 @@ describe('usage assistant', () => {
     expect(best('เพิ่มผู้ใช้ใหม่')).toBe('ผู้ใช้งาน');
     expect(best('ลืมรหัสผ่าน')).toBe('เข้าสู่ระบบ');
     expect(best('ขอเบิกเงินทดรอง')).toBe('เงินทดรองจ่าย');
+    // Live updates: the tip says how often pages refresh by themselves
+    for (const q of ['ข้อมูลอัปเดตเรียลไทม์ไหม', 'ต้องกดรีโหลดไหม', 'ข้อมูลไม่อัปเดต']) expect(best(q), q).toBe('พิมพ์ PDF รวมไฟล์แนบ และข้อมูลอัปเดตเอง');
     // The note on the store-limited dialog may come first; the how-to card must be right behind it
     expect(searchGuide(index, 'ปรับยอดสต็อก', ['PM']).slice(0, 2).map((m) => m.topic.title)).toContain('นับและปรับยอด');
   });

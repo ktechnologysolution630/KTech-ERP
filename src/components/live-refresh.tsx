@@ -3,7 +3,7 @@
 import { useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 
-const POLL_MS = 5_000;
+const POLL_MS = 2_000;
 
 /**
  * อัปเดตข้อมูลเรียลไทม์: asks the server every few seconds whether anything changed (an approval, a new
