@@ -4,6 +4,7 @@ import { D } from '@/domain/money';
 import { attachments, invoices, pvs, userRoles, users, type SessionUser } from '@/db/schema';
 import { approvePo, createPo, reviewPo, submitPo } from '@/server/services/po';
 import { getInbox } from '@/server/services/inbox';
+import { addAttachment } from '@/server/services/attachments';
 import { can } from '@/server/policy';
 import { hiddenMenusForRole } from '@/domain/role-presets';
 import {
@@ -172,6 +173,10 @@ describe('แอดมินจัดซื้อ-บัญชี: PO papers, su
       .values({ number: 'PV-6912-0099', vendorId: f.vendorCo, status: 'PAID', createdBy: f.users.finance.id, paidAt: '2026-12-14', payMethod: 'TRANSFER', net: '1500.00', gross: '1500.00' })
       .returning();
     expect((await getVendorDocsBoard(db, docAdmin)).proofs.map((p) => p.number)).toEqual(['PV-6912-0099']);
+    // Accounting attaches the pay-in slip on the PV: the admin sees it here to forward, no re-upload
+    const payin = new File([new Uint8Array([7])], 'payin.jpg', { type: 'image/jpeg' });
+    await addAttachment(db, f.users.finance, { entityType: 'PV', entityId: pv.id, file: payin });
+    expect((await getVendorDocsBoard(db, docAdmin)).proofs[0].pvFiles.map((x) => x.name)).toEqual(['payin.jpg']);
     expect((await getInbox(db, docAdmin)).find((g) => g.key === 'PROOF_TO_SEND')?.count).toBe(1);
 
     const slip = new File([new Uint8Array([9])], 'slip.jpg', { type: 'image/jpeg' });
@@ -179,6 +184,6 @@ describe('แอดมินจัดซื้อ-บัญชี: PO papers, su
     expect((await getVendorDocsBoard(db, docAdmin)).proofs).toHaveLength(0);
     await expect(markPaymentProofSent(db, docAdmin, pv.id, {})).rejects.toThrow('ส่งหลักฐานไปแล้ว');
     const files = await db.select().from(attachments).where(eq(attachments.entityId, pv.id));
-    expect(files[0]?.folder).toBe('หลักฐานการชำระเงิน');
+    expect(files.map((x) => x.folder)).toContain('หลักฐานการชำระเงิน');
   });
 });

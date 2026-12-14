@@ -126,6 +126,8 @@ export interface ProofToSend {
   payMethod: string | null;
   net: string;
   poNumbers: string[];
+  /** Files accounting attached on the PV (pay-in slip / transfer slip), for the admin to forward to the supplier */
+  pvFiles: { id: string; name: string; url: string }[];
 }
 
 export interface VendorDocsBoard {
@@ -264,11 +266,16 @@ export async function getVendorDocsBoard(db: Db, actor: SessionUser): Promise<Ve
         billed: (invoiced.get(p.id) ?? D(0)).toFixed(2),
       };
     });
+  const pvFiles = await filesOf(db, 'PV', pvIds);
   return {
     pos: followed,
     toInvoice: followed.filter((p) => waitsOnInvoice(p.collectedAt, p.kind, p.gross, D(p.billed))),
     billsSent: liveBills.filter((b) => b.status === 'SENT'),
-    proofs: proofs.map((p) => ({ ...p, poNumbers: pvPos.filter((x) => x.pvId === p.id).map((x) => x.number) })),
+    proofs: proofs.map((p) => ({
+      ...p,
+      poNumbers: pvPos.filter((x) => x.pvId === p.id).map((x) => x.number),
+      pvFiles: pvFiles.get(p.id) ?? [],
+    })),
   };
 }
 
@@ -289,6 +296,22 @@ async function invoicedByPo(db: Db, poIds: string[]) {
     .from(invoices)
     .where(and(inArray(invoices.poId, poIds), eq(invoices.status, 'ACTIVE')));
   for (const r of rows) if (r.poId) out.set(r.poId, (out.get(r.poId) ?? D(0)).plus(D(r.gross)));
+  return out;
+}
+
+/** All files attached to the given documents, by document */
+async function filesOf(db: Db, entityType: 'PV', ids: string[]) {
+  const out = new Map<string, { id: string; name: string; url: string }[]>();
+  if (ids.length === 0) return out;
+  const rows = await db
+    .select({ id: attachments.id, entityId: attachments.entityId, name: attachments.name, url: attachments.url })
+    .from(attachments)
+    .where(and(eq(attachments.entityType, entityType), inArray(attachments.entityId, ids)))
+    .orderBy(attachments.createdAt);
+  for (const r of rows) {
+    if (!out.has(r.entityId)) out.set(r.entityId, []);
+    out.get(r.entityId)!.push({ id: r.id, name: r.name, url: r.url });
+  }
   return out;
 }
 
