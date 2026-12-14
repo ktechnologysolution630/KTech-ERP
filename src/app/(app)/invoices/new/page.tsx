@@ -3,12 +3,13 @@ import { bangkokDateString } from '@/domain/thai';
 import { requireUser } from '@/server/auth/current-user';
 import { listPoBillingInfo } from '@/server/services/invoice';
 import { listPos } from '@/server/services/po';
+import { getBillPrefill } from '@/server/services/vendor-docs';
 import { InvoiceForm } from './invoice-form';
 
 export default async function NewInvoicePage({
   searchParams,
 }: {
-  searchParams: Promise<{ poId?: string }>;
+  searchParams: Promise<{ poId?: string; billId?: string }>;
 }) {
   const sp = await searchParams;
   const actor = await requireUser();
@@ -18,6 +19,8 @@ export default async function NewInvoicePage({
     (p) => p.status === 'APPROVED' || p.status === 'ORDERED' || p.status === 'COMPLETED',
   );
   const billing = await listPoBillingInfo(db, actor, validPos.map((p) => p.id));
+  // Opened from รับบิล on ติดตามเอกสาร / วางบิล: the admin's bill fills the form in
+  const fromBill = sp.billId && sp.poId ? await getBillPrefill(db, actor, sp.billId, sp.poId) : null;
 
   return (
     <div className="max-w-xl space-y-6">
@@ -26,7 +29,7 @@ export default async function NewInvoicePage({
           บันทึกใบแจ้งหนี้ / ใบกำกับภาษี (วางบิล)
         </h1>
         <p className="text-xs text-slate-600">
-          สำหรับ PO เครดิต ต้องรับของก่อนจึงวางบิลได้ และระบบจะคำนวณวันครบกำหนดจ่ายตามรอบวางบิลและรอบรับเช็คให้อัตโนมัติ
+          PO เครดิต: รับของก่อนจึงวางบิลได้ ระบบตั้งเจ้าหนี้และคำนวณวันครบกำหนดจ่ายให้ · PO เงินสด: บันทึกใบกำกับภาษี/ใบเสร็จที่ได้หลังจ่ายเงิน เพื่อลงต้นทุนและภาษีซื้อ
         </p>
       </div>
 
@@ -41,6 +44,7 @@ export default async function NewInvoicePage({
         }))}
         billing={billing}
         initialPoId={sp.poId ?? ''}
+        fromBill={fromBill}
         today={bangkokDateString()}
       />
     </div>

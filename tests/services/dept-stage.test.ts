@@ -34,12 +34,12 @@ describe('department badges follow the work across departments', () => {
     return pr.id;
   }
 
-  async function poFrom(prId: string, creditDays: number) {
+  async function poFrom(prId: string, creditDays: number, paymentType: 'CREDIT' | 'PREPAID' = 'CREDIT') {
     const prLineId = (await getPr(db, f.users.buyer, prId)).lines[0]!.id;
     const po = await createPo(db, f.users.buyer, {
       projectId: f.projectA,
       vendorId: f.vendorCo,
-      paymentType: 'CREDIT',
+      paymentType,
       creditDays,
       vatMode: 'EXCLUSIVE',
       billDiscount: D(0),
@@ -61,7 +61,7 @@ describe('department badges follow the work across departments', () => {
     }
     expect(await prLabel(prId)).toMatchObject({ dept: 'PURCHASING', label: 'รอจัดซื้อเปิด PO' });
 
-    const poId = await poFrom(prId, 0);
+    const poId = await poFrom(prId, 0, 'PREPAID');
     expect(await prLabel(prId)).toMatchObject({ dept: 'PURCHASING', label: 'ร่าง (จัดซื้อ)' });
     await submitPo(db, f.users.buyer, poId);
     expect(await prLabel(prId)).toMatchObject({ dept: 'PURCHASING_HEAD', label: 'รอหัวหน้าจัดซื้อตรวจ' });
@@ -84,6 +84,9 @@ describe('department badges follow the work across departments', () => {
     await createReceipt(db, f.users.foreman, { poId, receivedAt: '2026-11-12', lines: [{ poLineId, qty: D(40) }] });
     expect(await prLabel(prId)).toMatchObject({ dept: 'SITE', label: 'จ่ายแล้ว รับของบางส่วน' });
     await createReceipt(db, f.users.foreman, { poId, receivedAt: '2026-11-13', lines: [{ poLineId, qty: D(60) }] });
+    // Cash: the vendor's tax invoice still has to be recorded
+    expect(await prLabel(prId)).toMatchObject({ dept: 'FINANCE', label: 'จ่ายแล้ว รอบันทึกใบกำกับภาษี' });
+    await createInvoice(db, f.users.finance, { poId, invoiceNo: 'TAX-1', invoiceDate: '2026-11-13', beforeVat: D(15000), vat: D(1050) });
     expect(await prLabel(prId)).toMatchObject({ dept: 'DONE' });
   });
 

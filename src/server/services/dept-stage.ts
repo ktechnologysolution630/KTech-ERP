@@ -164,6 +164,11 @@ export async function poStagesFor(db: Db, poIds: string[], today = bangkokDateSt
     ).map((r) => r.poId),
   );
 
+  const invRows = await db
+    .select({ poId: invoices.poId, gross: invoices.gross })
+    .from(invoices)
+    .where(and(inArray(invoices.poId, poIds), eq(invoices.status, 'ACTIVE')));
+
   for (const po of poRows) {
     const ordered = sum(lineRows.filter((l) => l.poId === po.id).map((l) => D(l.qty)));
     const received = sum(recRows.filter((r) => r.poId === po.id).map((r) => D(r.qty)));
@@ -215,6 +220,7 @@ export async function poStagesFor(db: Db, poIds: string[], today = bangkokDateSt
         fullyPaid: gross.gt(0) ? paid.gte(gross) : true,
         anyMoneyStarted: moneyStarted,
         billsCoverTotal: billed.gte(gross),
+        taxInvoicesCoverPaid: sum(invRows.filter((i) => i.poId === po.id).map((i) => D(i.gross))).gte(paid),
         inFlight,
         nextInstallment: nextIdx >= 0 ? { index: nextIdx + 1, count: myInsts.length } : null,
       }),

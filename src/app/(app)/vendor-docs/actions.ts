@@ -1,6 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { redirect } from 'next/navigation';
 import { getDb } from '@/db/client';
 import { returnOnRefusal } from '@/lib/action-outcome';
 import { requireWriter } from '@/server/auth/current-user';
@@ -74,7 +75,13 @@ export async function sendBillAction(fd: FormData) {
 export async function acceptBillAction(fd: FormData) {
   const actor = await requireWriter();
   const db = await getDb();
-  await run(fd, () => acceptVendorBill(db, actor, text(fd, 'billId')));
+  const billId = text(fd, 'billId');
+  let next: { poId: string; recordInvoiceNext: boolean } | undefined;
+  await run(fd, async () => {
+    next = await acceptVendorBill(db, actor, billId);
+  });
+  // Straight on to the ใบแจ้งหนี้ form, filled in from the bill: this is where the debt is set up
+  if (next?.recordInvoiceNext) redirect(`/invoices/new?poId=${next.poId}&billId=${billId}`);
 }
 
 export async function cancelBillAction(fd: FormData) {

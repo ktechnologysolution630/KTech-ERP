@@ -8,6 +8,7 @@ import { can } from '@/server/policy';
 import { hiddenMenusForRole } from '@/domain/role-presets';
 import {
   acceptVendorBill,
+  getBillPrefill,
   closePoDocFollow,
   getVendorDocsBoard,
   markPaymentProofSent,
@@ -119,7 +120,12 @@ describe('แอดมินจัดซื้อ-บัญชี: PO papers, su
     const financeGroup = (await getInbox(db, f.users.finance)).find((g) => g.key === 'VENDOR_BILLS_TO_ACCEPT');
     expect(financeGroup?.items[0]).toMatchObject({ id: bill.id, number: po.number });
     await expect(acceptVendorBill(db, docAdmin, bill.id)).rejects.toMatchObject({ status: 403 });
-    await acceptVendorBill(db, f.users.finance, bill.id);
+    const accepted = await acceptVendorBill(db, f.users.finance, bill.id);
+    // Accounting goes straight on to the ใบแจ้งหนี้ form, filled in from the bill
+    expect(accepted).toEqual({ poId: po.id, recordInvoiceNext: true });
+    expect(await getBillPrefill(db, f.users.finance, bill.id, po.id)).toEqual({ billNo: 'INV-001', billDate: '2026-12-14', amount: '1605.00', dueDate: null });
+    expect(await getBillPrefill(db, f.users.finance, bill.id, f.projectA)).toBeNull();
+    expect(await getBillPrefill(db, f.users.foreman, bill.id, po.id)).toBeNull();
 
     board = await getVendorDocsBoard(db, docAdmin);
     expect(board.billsSent).toHaveLength(0);

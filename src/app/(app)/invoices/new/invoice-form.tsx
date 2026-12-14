@@ -15,17 +15,24 @@ export function InvoiceForm({
   billing,
   initialPoId,
   today,
+  fromBill = null,
 }: {
   pos: { id: string; number: string; vendorName: string; gross: string; vatRate: number }[];
   billing: PoBillingInfo[];
   initialPoId: string;
   today: string;
+  /** The bill the admin sent accounting, when the form was opened from รับบิล */
+  fromBill?: { billNo: string; billDate: string; amount: string } | null;
 }) {
   const [poId, setPoId] = useState(initialPoId);
-  const [invoiceDate, setInvoiceDate] = useState(today);
+  const [invoiceDate, setInvoiceDate] = useState(fromBill?.billDate ?? today);
   const [error, setError] = useState<string | null>(null);
-  const [beforeVat, setBeforeVat] = useState('');
-  const [vat, setVat] = useState('0.00');
+  // A bill's amount includes VAT: split it at the PO's rate
+  const initialRate = pos.find((p) => p.id === initialPoId)?.vatRate ?? 0;
+  const billBeforeVat = fromBill ? (Math.round((Number(fromBill.amount) * 100) / (1 + initialRate / 100)) / 100).toFixed(2) : '';
+  const billVat = fromBill ? (Math.round((Number(fromBill.amount) - Number(billBeforeVat)) * 100) / 100).toFixed(2) : '0.00';
+  const [beforeVat, setBeforeVat] = useState(billBeforeVat);
+  const [vat, setVat] = useState(billVat);
   // VAT follows the amount at the PO's rate until someone types their own (a bill can differ by a satang)
   const [vatTouched, setVatTouched] = useState(false);
   const vatRate = pos.find((p) => p.id === poId)?.vatRate ?? 0;
@@ -66,6 +73,11 @@ export function InvoiceForm({
       }}
       className="rounded-xl border border-slate-200 bg-white p-6 space-y-4 text-sm"
     >
+      {fromBill && (
+        <p className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
+          กรอกให้จากบิลที่แอดมินส่งมา (ยอด ฿{fromBill.amount}) ตรวจกับใบจริงแล้วกดบันทึก ระบบจะตั้งเจ้าหนี้และนับวันครบกำหนดให้
+        </p>
+      )}
       <div>
         <label className={label}>ใบสั่งซื้อ (PO) *</label>
         <select
@@ -108,7 +120,7 @@ export function InvoiceForm({
       <div className="grid grid-cols-2 gap-3">
         <div>
           <label className={label}>เลขที่ใบแจ้งหนี้ / ใบกำกับภาษี *</label>
-          <input type="text" name="invoiceNo" required className={input} />
+          <input type="text" name="invoiceNo" required defaultValue={fromBill?.billNo ?? ''} className={input} />
         </div>
         <div>
           <label className={label}>วันที่เอกสาร *</label>

@@ -20,7 +20,7 @@ import { bangkokDateString, formatThaiDate } from '@/domain/thai';
 import { can } from '@/server/policy';
 import { type SerializedPoRevisionPayload } from './po';
 import { orderedQtyByPrLine, prApproveContexts } from './pr';
-import { goodsPoIds, listGoodsPosToPay } from './po-pay-route';
+import { goodsPoIds, hiredWorkPoIds, listGoodsPosToPay } from './po-pay-route';
 import { listPosToSplit } from './po-installments';
 import { canActOnOwnClaim, listClaimableInstallments, listClaimableReceivedPos, prvNextStep } from './prv';
 import { listReceivablePos } from './receipt';
@@ -38,6 +38,7 @@ export type InboxKey =
   | 'GOODS_PO_TO_PAY'
   | 'PO_TO_SPLIT'
   | 'PO_TO_BILL'
+  | 'PAID_TO_TAX_INVOICE'
   | 'PAYABLES_OPEN'
   | 'PV_TO_APPROVE'
   | 'PV_TO_PAY'
@@ -350,7 +351,7 @@ export async function getInbox(db: Db, actor: SessionUser): Promise<InboxGroup[]
     const creditGoodsRows = await db
       .select({ id: pos.id })
       .from(pos)
-      .where(and(isNotNull(pos.projectId), eq(pos.paymentType, 'CREDIT'), gt(pos.creditDays, 0), inArray(pos.status, ['APPROVED', 'ORDERED', 'COMPLETED'])));
+      .where(and(isNotNull(pos.projectId), eq(pos.paymentType, 'CREDIT'), inArray(pos.status, ['APPROVED', 'ORDERED', 'COMPLETED'])));
     const creditGoodsIds = [...(await goodsPoIds(db, creditGoodsRows.map((r) => r.id)))];
     const toBill = await db
       .select({ id: pos.id, number: pos.number, vendorId: pos.vendorId, gross: pos.gross, createdAt: pos.createdAt })
@@ -380,6 +381,55 @@ export async function getInbox(db: Db, actor: SessionUser): Promise<InboxGroup[]
           date: formatThaiDate(po.createdAt),
         })),
       });
+    }
+  }
+
+  // 5f. PAID_TO_TAX_INVOICE: bought for cash / paid ahead, and the vendor's tax invoice or receipt is not
+  // recorded yet for all that was paid: the purchase, stock cost and input VAT wait for it
+  if (can(actor, 'invoice.manage')) {
+    const paidAhead = await db
+      .select({ poId: payables.poId, gross: sql<string>`sum(${payables.gross})` })
+      .from(payables)
+      .innerJoin(pos, eq(pos.id, payables.poId))
+      .where(
+        and(
+          eq(payables.status, 'PAID'),
+          inArray(payables.sourceType, ['PREPAID_REQUEST', 'INSTALLMENT']),
+          inArray(pos.status, ['APPROVED', 'ORDERED', 'COMPLETED']),
+        ),
+      )
+      .groupBy(payables.poId);
+    const poIdsPaid = paidAhead.map((r) => r.poId).filter((x): x is string => !!x);
+    if (poIdsPaid.length > 0) {
+      const hired = await hiredWorkPoIds(db, poIdsPaid);
+      const billed = await db
+        .select({ poId: invoices.poId, gross: sql<string>`sum(${invoices.gross})` })
+        .from(invoices)
+        .where(and(inArray(invoices.poId, poIdsPaid), eq(invoices.status, 'ACTIVE')))
+        .groupBy(invoices.poId);
+      const billedBy = new Map(billed.map((b) => [b.poId, D(b.gross)]));
+      const waiting = paidAhead.filter((r) => r.poId && !hired.has(r.poId) && D(r.gross).gt(billedBy.get(r.poId) ?? D(0)));
+      if (waiting.length > 0) {
+        const poRows = await db
+          .select({ id: pos.id, number: pos.number, vendorId: pos.vendorId, createdAt: pos.createdAt })
+          .from(pos)
+          .where(inArray(pos.id, waiting.map((w) => w.poId!)))
+          .orderBy(desc(pos.createdAt));
+        const owedBy = new Map(waiting.map((w) => [w.poId!, D(w.gross).minus(billedBy.get(w.poId!) ?? D(0))]));
+        groups.push({
+          key: 'PAID_TO_TAX_INVOICE',
+          label: 'จ่ายเงินสดแล้ว รอบันทึกใบกำกับภาษี / ใบเสร็จ',
+          count: poRows.length,
+          items: poRows.map((po) => ({
+            id: po.id,
+            number: po.number,
+            title: vendorMap.get(po.vendorId)?.name ?? '',
+            href: `/invoices/new?poId=${po.id}`,
+            amount: owedBy.get(po.id)!.toFixed(2),
+            date: formatThaiDate(po.createdAt),
+          })),
+        });
+      }
     }
   }
 

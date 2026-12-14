@@ -176,7 +176,7 @@ export type PoRoute = 'GOODS_CASH' | 'GOODS_CREDIT' | 'LABOR' | 'OTHER';
 export interface PoStageInput {
   status: 'DRAFT' | 'PENDING_REVIEW' | 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED' | 'ORDERED' | 'COMPLETED' | 'CANCELLED';
   route: PoRoute;
-  /** PREPAID / INSTALLMENT / CREDIT without days pay before the goods; CREDIT with days after the bill */
+  /** PREPAID / INSTALLMENT pay before the goods; CREDIT (any days) after the goods and the bill */
   payFirst: boolean;
   /** An over-budget BOQ category request still waiting for the owner */
   overrunPending: boolean;
@@ -188,6 +188,8 @@ export interface PoStageInput {
   anyMoneyStarted: boolean;
   /** Bills recorded (payables) cover the PO total */
   billsCoverTotal: boolean;
+  /** Paid ahead: the vendor's tax invoices / receipts recorded cover what was paid (missing = true) */
+  taxInvoicesCoverPaid?: boolean;
   /** Money documents in flight, each with its own stage */
   inFlight: DeptStage[];
   /** Installments not claimed yet: "งวด 2/4" */
@@ -233,6 +235,8 @@ export function poStage(p: PoStageInput): DeptStage {
         ? st('SITE', 'จ่ายแล้ว รับของบางส่วน', 21)
         : st('EXTERNAL', 'จ่ายแล้ว รอผู้ขายส่งของ', 20);
     }
+    // Cash: the tax invoice / receipt that came with the goods still has to be recorded
+    if (p.taxInvoicesCoverPaid === false) return st('FINANCE', 'จ่ายแล้ว รอบันทึกใบกำกับภาษี', 36);
     return DONE_STAGE;
   }
 

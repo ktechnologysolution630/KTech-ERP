@@ -482,6 +482,20 @@ export async function acceptVendorBill(db: Db, actor: SessionUser, billId: strin
   if (bill.status !== 'SENT') throw new DomainError('INVALID_STATE', 'รับได้เฉพาะบิลที่แอดมินส่งมาแล้ว');
   await db.update(vendorBillNotices).set({ status: 'ACCEPTED', acceptedAt: new Date(), acceptedBy: actor.id }).where(eq(vendorBillNotices.id, billId));
   await logActivity(db, { entityType: 'PO', entityId: bill.poId, action: 'vendorDocs.billAccepted', userId: actor.id, actor, note: bill.billNo || undefined });
+  // Goods (and POs without a PR) are set up as a debt from the bill next; hired work is paid through its PRV
+  const kind = (await poKinds(db, [bill.poId])).get(bill.poId);
+  return { poId: bill.poId, recordInvoiceNext: kind !== 'LABOR' && can(actor, 'invoice.manage') };
+}
+
+/**
+ * The bill accounting just took in, to fill in the ใบแจ้งหนี้ form so nothing is typed twice. Null when
+ * it is not this PO's bill or the person may not see it.
+ */
+export async function getBillPrefill(db: Db, actor: SessionUser, billId: string, poId: string) {
+  if (!canSeeVendorDocs(actor)) return null;
+  const [bill] = await db.select().from(vendorBillNotices).where(eq(vendorBillNotices.id, billId)).limit(1);
+  if (!bill || bill.poId !== poId || bill.status === 'CANCELLED') return null;
+  return { billNo: bill.billNo, billDate: bill.billDate, amount: D(bill.amount).toFixed(2), dueDate: bill.dueDate };
 }
 
 /** Cancels a bill recorded by mistake; accounting's or the admin's, before accounting has taken it in */
