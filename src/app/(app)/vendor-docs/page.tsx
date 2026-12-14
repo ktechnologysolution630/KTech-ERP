@@ -3,7 +3,7 @@ import { redirect } from 'next/navigation';
 import { ActionErrorBanner } from '@/components/action-error-banner';
 import { ConfirmSubmitButton } from '@/components/confirm-submit-button';
 import { getDb } from '@/db/client';
-import { formatMoneyDisplay } from '@/domain/money';
+import { D, formatMoneyDisplay } from '@/domain/money';
 import { formatThaiDate } from '@/domain/thai';
 import { requireUser } from '@/server/auth/current-user';
 import { can } from '@/server/policy';
@@ -184,6 +184,11 @@ function PoTab({
                   {waitingOnAccounting.has(po.id) && (
                     <span className="rounded-full border border-violet-300 bg-violet-50 px-2 py-0.5 text-[11px] text-violet-800">
                       ส่งต่อบัญชีแล้ว รอบันทึกใบแจ้งหนี้
+                    </span>
+                  )}
+                  {po.collectedAt && po.kind !== 'LABOR' && D(po.billed).gte(D(po.gross)) && (
+                    <span className="rounded-full border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[11px] text-emerald-800">
+                      บัญชีบันทึกใบแจ้งหนี้ครบแล้ว
                     </span>
                   )}
                   {po.collectedAt ? (
