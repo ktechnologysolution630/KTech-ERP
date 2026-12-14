@@ -120,7 +120,7 @@ export default async function VendorDocsPage({
           pos={pos}
           canManage={canManage}
           canAccept={canAccept}
-          canRecordInvoice={canRecordInvoice}
+          canRecordInvoice={false} /* accounting records from the รับเอกสารแล้ว tab only, after the admin takes the papers in */
           waitingOnAccounting={waitingOnAccounting}
           emptyText="ไม่มี PO ที่ต้องติดตามเอกสาร"
         />
