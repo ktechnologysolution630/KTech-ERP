@@ -71,7 +71,7 @@ export type Action =
   | 'vehicle.manage'
   | 'gl.view'
   | 'gl.manage'
-  /** แอดมินจัดซื้อ-บัญชี: collect a PO's papers, record supplier bills, hand them to accounting, send payment proof */
+  /** แอดมินจัดซื้อ-บัญชี: collect a PO's papers and send payment proof (accounting records supplier bills itself) */
   | 'vendorDocs.manage'
   /** Accounting takes in the supplier bills the admin handed over */
   | 'vendorDocs.accept';

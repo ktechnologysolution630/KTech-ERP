@@ -97,31 +97,34 @@ describe('แอดมินจัดซื้อ-บัญชี: PO papers, su
     expect(card.sentFiles).toHaveLength(1);
   });
 
-  it('approved PO → papers collected → bill recorded with its scan → accounting takes it in → closed', async () => {
+  it('the admin only takes the papers in; accounting records the supplier bill itself', async () => {
     const po = await approvedPo();
     let board = await getVendorDocsBoard(db, docAdmin);
     expect(board.pos.map((p) => p.number)).toContain(po.number);
     expect((await getInbox(db, docAdmin)).find((g) => g.key === 'VENDOR_DOCS_TO_FOLLOW')?.items.map((i) => i.id)).toContain(po.id);
 
+    // The admin can no longer record or send a bill (user 2026-12-14)
+    await expect(recordVendorBill(db, docAdmin, po.id, { billNo: 'X', billDate: '2026-12-14', amount: '1' })).rejects.toMatchObject({ status: 403 });
     await expect(recordVendorBill(db, f.users.buyer, po.id, { billNo: 'X', billDate: '2026-12-14', amount: '1' })).rejects.toMatchObject({ status: 403 });
-    await markPoDocsCollected(db, docAdmin, po.id);
 
+    await markPoDocsCollected(db, docAdmin, po.id);
+    // Papers in: nothing more waits on the admin for this PO
+    expect((await getInbox(db, docAdmin)).find((g) => g.key === 'VENDOR_DOCS_TO_FOLLOW')?.items.map((i) => i.id) ?? []).not.toContain(po.id);
+    expect((await getVendorDocsBoard(db, docAdmin)).pos.find((p) => p.id === po.id)?.billed).toBe('0.00');
+
+    // An older bill still held at the admin desk: accounting may send, take it in and go to the ใบแจ้งหนี้ form
     const scan = new File([new Uint8Array([1, 2, 3])], 'bill.pdf', { type: 'application/pdf' });
-    const bill = await recordVendorBill(db, docAdmin, po.id, { billNo: 'INV-001', billDate: '2026-12-14', amount: '1,605.00', files: [scan] });
+    const bill = await recordVendorBill(db, f.users.finance, po.id, { billNo: 'INV-001', billDate: '2026-12-14', amount: '1,605.00', files: [scan] });
     expect(bill.status).toBe('WITH_ADMIN');
     const files = await db.select().from(attachments).where(eq(attachments.entityId, po.id));
     expect(files.map((a) => a.folder)).toContain('ใบแจ้งหนี้ / วางบิล');
-
-    // Not with accounting yet
-    expect((await getInbox(db, f.users.finance)).find((g) => g.key === 'VENDOR_BILLS_TO_ACCEPT')).toBeUndefined();
     await expect(closePoDocFollow(db, docAdmin, [po.id])).rejects.toThrow('ยังมีบิล');
-
-    await sendVendorBill(db, docAdmin, bill.id);
+    await expect(sendVendorBill(db, docAdmin, bill.id)).rejects.toMatchObject({ status: 403 });
+    await sendVendorBill(db, f.users.finance, bill.id);
     const financeGroup = (await getInbox(db, f.users.finance)).find((g) => g.key === 'VENDOR_BILLS_TO_ACCEPT');
     expect(financeGroup?.items[0]).toMatchObject({ id: bill.id, number: po.number });
     await expect(acceptVendorBill(db, docAdmin, bill.id)).rejects.toMatchObject({ status: 403 });
     const accepted = await acceptVendorBill(db, f.users.finance, bill.id);
-    // Accounting goes straight on to the ใบแจ้งหนี้ form, filled in from the bill
     expect(accepted).toEqual({ poId: po.id, recordInvoiceNext: true });
     expect(await getBillPrefill(db, f.users.finance, bill.id, po.id)).toEqual({ billNo: 'INV-001', billDate: '2026-12-14', amount: '1605.00', dueDate: null });
     expect(await getBillPrefill(db, f.users.finance, bill.id, f.projectA)).toBeNull();
@@ -129,9 +132,6 @@ describe('แอดมินจัดซื้อ-บัญชี: PO papers, su
 
     board = await getVendorDocsBoard(db, docAdmin);
     expect(board.billsSent).toHaveLength(0);
-    expect(board.pos.find((p) => p.id === po.id)?.billed).toBe('1605.00');
-    // Papers in and a bill handed over: no longer waiting in the inbox
-    expect((await getInbox(db, docAdmin)).find((g) => g.key === 'VENDOR_DOCS_TO_FOLLOW')?.items.map((i) => i.id) ?? []).not.toContain(po.id);
 
     await closePoDocFollow(db, docAdmin, [po.id]);
     board = await getVendorDocsBoard(db, docAdmin);

@@ -2,10 +2,9 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { ActionErrorBanner } from '@/components/action-error-banner';
 import { ConfirmSubmitButton } from '@/components/confirm-submit-button';
-import { DateInput } from '@/components/date-input';
 import { getDb } from '@/db/client';
 import { formatMoneyDisplay } from '@/domain/money';
-import { bangkokDateString, formatThaiDate } from '@/domain/thai';
+import { formatThaiDate } from '@/domain/thai';
 import { requireUser } from '@/server/auth/current-user';
 import { can } from '@/server/policy';
 import {
@@ -22,7 +21,6 @@ import {
   closePoFollowAction,
   collectPoDocsAction,
   proofSentAction,
-  recordBillAction,
   sendBillAction,
 } from './actions';
 
@@ -66,17 +64,20 @@ export default async function VendorDocsPage({
   const canManage = can(actor, 'vendorDocs.manage');
   const canAccept = can(actor, 'vendorDocs.accept');
   const canOpenPv = can(actor, 'pv.manage');
+  const canRecordInvoice = can(actor, 'invoice.manage');
   const tab: Tab = sp.tab === 'finance' || sp.tab === 'proof' || sp.tab === 'po' ? sp.tab : canManage ? 'po' : 'finance';
   const q = (sp.q ?? '').trim();
-  const today = bangkokDateString();
 
   const pos = board.pos.filter((p) => matches(q, p.number, p.vendorName, p.projectName));
   const sent = board.billsSent.filter((b) => matches(q, b.poNumber, b.vendorName, b.projectName, b.billNo));
   const proofs = board.proofs.filter((p) => matches(q, p.number, p.vendorName, ...p.poNumbers));
 
+  // The admin no longer records bills; the ส่งบัญชีแล้ว tab only shows while older bills are still waiting
   const tabs: { key: Tab; label: string; count: number }[] = [
-    { key: 'po', label: 'PO รอเอกสาร / วางบิล', count: board.pos.length },
-    { key: 'finance', label: 'ส่งบัญชีแล้ว รอบัญชีรับ', count: board.billsSent.length },
+    { key: 'po', label: 'PO รอเอกสาร', count: board.pos.length },
+    ...(board.billsSent.length > 0 || tab === 'finance'
+      ? [{ key: 'finance' as Tab, label: 'บิลเก่า ส่งบัญชีแล้ว รอบัญชีรับ', count: board.billsSent.length }]
+      : []),
     { key: 'proof', label: 'จ่ายแล้ว รอส่งหลักฐานให้ซัพพลายเออร์', count: board.proofs.length },
   ];
   const errorPath = `/vendor-docs?tab=${tab}`;
@@ -87,7 +88,7 @@ export default async function VendorDocsPage({
       <div>
         <h1 className="text-xl font-bold text-slate-900">ติดตามเอกสาร / วางบิลผู้ขาย</h1>
         <p className="mt-1 text-xs text-slate-600">
-          จัดซื้อส่งเอกสาร PO มาในระบบ → รับเอกสาร → บันทึกใบแจ้งหนี้ / วางบิล → ส่งบัญชี → บัญชีจ่ายเงิน → ส่งหลักฐานการชำระเงินให้ซัพพลายเออร์
+          จัดซื้อส่งเอกสาร PO มาในระบบ → แอดมินรับเอกสาร → บัญชีบันทึกใบแจ้งหนี้เอง → บัญชีจ่ายเงิน → แอดมินส่งหลักฐานการชำระเงินให้ซัพพลายเออร์
         </p>
       </div>
 
@@ -110,14 +111,24 @@ export default async function VendorDocsPage({
         </form>
       </div>
 
-      {tab === 'po' && <PoTab pos={pos} canManage={canManage} today={today} />}
+      {tab === 'po' && <PoTab pos={pos} canManage={canManage} canAccept={canAccept} canRecordInvoice={canRecordInvoice} />}
       {tab === 'finance' && <FinanceTab bills={sent} canAccept={canAccept} canManage={canManage} />}
       {tab === 'proof' && <ProofTab proofs={proofs} canManage={canManage} canOpenPv={canOpenPv} />}
     </div>
   );
 }
 
-function PoTab({ pos, canManage, today }: { pos: FollowedPo[]; canManage: boolean; today: string }) {
+function PoTab({
+  pos,
+  canManage,
+  canAccept,
+  canRecordInvoice,
+}: {
+  pos: FollowedPo[];
+  canManage: boolean;
+  canAccept: boolean;
+  canRecordInvoice: boolean;
+}) {
   if (pos.length === 0) return <Empty text="ไม่มี PO ที่ต้องติดตามเอกสาร" />;
   return (
     <div className="space-y-3">
@@ -166,7 +177,7 @@ function PoTab({ pos, canManage, today }: { pos: FollowedPo[]; canManage: boolea
                 ยอด PO <span className="font-semibold text-slate-900">฿{formatMoneyDisplay(po.gross)}</span>
               </div>
               <div>
-                วางบิลแล้ว <span className="font-semibold text-slate-900">฿{formatMoneyDisplay(po.billed)}</span>
+                บัญชีบันทึกใบแจ้งหนี้แล้ว <span className="font-semibold text-slate-900">฿{formatMoneyDisplay(po.billed)}</span>
               </div>
             </div>
           </div>
@@ -201,7 +212,7 @@ function PoTab({ pos, canManage, today }: { pos: FollowedPo[]; canManage: boolea
                     วันที่ {formatThaiDate(b.billDate)}
                     {b.dueDate && <> · ครบกำหนด {formatThaiDate(b.dueDate)}</>}
                   </span>
-                  {canManage && b.status === 'WITH_ADMIN' && (
+                  {canAccept && b.status === 'WITH_ADMIN' && (
                     <form action={sendBillAction}>
                       <input type="hidden" name="tab" value="po" />
                       <input type="hidden" name="billId" value={b.id} />
@@ -210,7 +221,7 @@ function PoTab({ pos, canManage, today }: { pos: FollowedPo[]; canManage: boolea
                       </button>
                     </form>
                   )}
-                  {canManage && b.status !== 'ACCEPTED' && (
+                  {(canManage || canAccept) && b.status !== 'ACCEPTED' && (
                     <form action={cancelBillAction}>
                       <input type="hidden" name="tab" value="po" />
                       <input type="hidden" name="billId" value={b.id} />
@@ -224,9 +235,9 @@ function PoTab({ pos, canManage, today }: { pos: FollowedPo[]; canManage: boolea
             </ul>
           )}
 
-          {canManage && (
+          {(canManage || canRecordInvoice) && (
             <div className="mt-3 flex flex-wrap items-start gap-2">
-              {!po.collectedAt && (
+              {canManage && !po.collectedAt && (
                 <form action={collectPoDocsAction}>
                   <input type="hidden" name="tab" value="po" />
                   <input type="hidden" name="poId" value={po.id} />
@@ -235,47 +246,15 @@ function PoTab({ pos, canManage, today }: { pos: FollowedPo[]; canManage: boolea
                   </button>
                 </form>
               )}
-              <details className="group flex-1 min-w-[260px]">
-                <summary className={`${btn} inline-block cursor-pointer list-none border border-blue-300 bg-blue-50 text-blue-800`}>
-                  + บันทึกใบแจ้งหนี้ / วางบิล
-                </summary>
-                <form action={recordBillAction} className="mt-2 grid grid-cols-1 gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 sm:grid-cols-2 lg:grid-cols-4">
-                  <input type="hidden" name="tab" value="po" />
-                  <input type="hidden" name="poId" value={po.id} />
-                  <label className="text-[11px] text-slate-600">
-                    เลขที่ใบแจ้งหนี้ / วางบิล
-                    <input name="billNo" className={field} />
-                  </label>
-                  <label className="text-[11px] text-slate-600">
-                    วันที่วางบิล *
-                    <DateInput name="billDate" required defaultValue={today} className={field} />
-                  </label>
-                  <label className="text-[11px] text-slate-600">
-                    ยอดเงิน (บาท) *
-                    <input name="amount" required inputMode="decimal" className={field} placeholder="0.00" />
-                  </label>
-                  <label className="text-[11px] text-slate-600">
-                    ครบกำหนดชำระ
-                    <DateInput name="dueDate" className={field} />
-                  </label>
-                  <label className="text-[11px] text-slate-600 sm:col-span-2">
-                    หมายเหตุ
-                    <input name="note" className={field} />
-                  </label>
-                  <label className="text-[11px] text-slate-600 sm:col-span-2">
-                    แนบไฟล์ / รูปบิล
-                    <input type="file" name="files" multiple accept="image/*,application/pdf" className="block w-full text-xs" />
-                  </label>
-                  <div className="flex flex-wrap gap-2 sm:col-span-2 lg:col-span-4">
-                    <button type="submit" name="send" value="1" className={`${btn} bg-blue-600 text-white`}>
-                      บันทึกและส่งบัญชี
-                    </button>
-                    <button type="submit" name="send" value="0" className={`${btn} border border-slate-300 bg-white text-slate-700`}>
-                      บันทึกไว้ก่อน (ยังไม่ส่งบัญชี)
-                    </button>
-                  </div>
-                </form>
-              </details>
+              {canRecordInvoice && po.kind !== 'LABOR' && (
+                <Link
+                  href={`/invoices/new?poId=${po.id}`}
+                  prefetch={false}
+                  className={`${btn} border border-blue-300 bg-blue-50 text-blue-800`}
+                >
+                  + บันทึกใบแจ้งหนี้ (บัญชี)
+                </Link>
+              )}
             </div>
           )}
         </div>

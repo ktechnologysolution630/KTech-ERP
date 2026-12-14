@@ -56,12 +56,20 @@ describe('usage assistant', () => {
     expect(best('รีโมทเข้าเครื่องพนักงาน', ['ADMIN'])).toMatch(/รีโมตช่วยเหลือ/);
     expect(best('ต้องใส่ relay server ไหม', ['ADMIN'])).toMatch(/รีโมตช่วยเหลือ/);
     // แอดมินจัดซื้อ-บัญชี
-    for (const q of ['แอดมินจัดซื้อ-บัญชีทำอะไร', 'บันทึกวางบิลส่งบัญชี', 'ซัพพลายเออร์วางบิลมาแล้วทำยังไง', 'ติดตามใบเสร็จจากร้าน', 'PO ที่ต้องติดตามเอกสาร']) {
+    for (const q of ['แอดมินจัดซื้อ-บัญชีทำอะไร', 'ซัพพลายเออร์วางบิลมาแล้วทำยังไง', 'ติดตามใบเสร็จจากร้าน', 'PO ที่ต้องติดตามเอกสาร']) {
       expect(best(q, ['PROCUREMENT_ADMIN']), q).toMatch(/แอดมินจัดซื้อ-บัญชี/);
     }
     expect(best('ส่งหลักฐานการชำระเงินให้ซัพพลายเออร์', ['PROCUREMENT_ADMIN'])).toMatch(/แอดมินจัดซื้อ-บัญชี/);
     expect(best('ส่งสลิปให้ร้าน', ['PROCUREMENT_ADMIN'])).toMatch(/แอดมินจัดซื้อ-บัญชี/);
     expect(best('รับบิลที่แอดมินส่งมา', ['FINANCE'])).toMatch(/แอดมินจัดซื้อ-บัญชี/);
+    // The admin no longer records bills: accounting does
+    for (const [q, roles] of [
+      ['แอดมินต้องบันทึกวางบิลไหม', ['PROCUREMENT_ADMIN']],
+      ['ปุ่มวางบิลหายไปไหน', ['PROCUREMENT_ADMIN']],
+      ['ใบแจ้งหนี้ผู้ขายใครบันทึก', ['FINANCE']],
+    ] as const) {
+      expect(best(q, [...roles]), q).toMatch(/ไม่ต้องบันทึกวางบิลแล้ว|บัญชีบันทึกใบแจ้งหนี้|แอดมินจัดซื้อ-บัญชี/);
+    }
     // จัดซื้อส่งเอกสาร PO ให้แอดมินในระบบ
     for (const [q, roles] of [
       ['ส่งเอกสาร PO ให้แอดมิน', ['PURCHASING']],
