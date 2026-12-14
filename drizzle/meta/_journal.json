@@ -484,6 +484,13 @@
       "when": 1796290876374,
       "tag": "0068_approval_delegations",
       "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1797223096366,
+      "tag": "0069_vendor_doc_follow",
+      "breakpoints": true
     }
   ]
 }

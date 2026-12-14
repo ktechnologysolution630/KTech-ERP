@@ -19,6 +19,7 @@ import { listPoReceipts } from '@/server/services/receipt';
 import { ActivityFeed } from '@/components/activity-feed';
 import { ApprovalBar } from '@/components/approval-bar';
 import { AttachmentsBox } from '@/components/attachments';
+import { BILL_STATUS_LABELS, canSeeVendorDocs, listPoVendorBills } from '@/server/services/vendor-docs';
 import { SignedRow } from '@/components/signed-row';
 import { poSigners } from '@/server/services/doc-signers';
 import { PriceIncreasePanel } from '@/components/price-increase';
@@ -69,7 +70,7 @@ export default async function PoDetailPage({
   const { error: actionError } = await searchParams;
   const actor = await requireUser();
   const db = await getDb();
-  const [po, activities, attachments, comments, receipts, closeShortReqs, summary] =
+  const [po, activities, attachments, comments, receipts, closeShortReqs, summary, vendorBills] =
     await Promise.all([
       getPoOrNotFound(db, actor, id),
       listActivity(db, 'PO', id),
@@ -78,6 +79,7 @@ export default async function PoDetailPage({
       listPoReceipts(db, id),
       getCloseShortRequestsForPo(db, id),
       getPoSummary(db, id),
+      listPoVendorBills(db, id),
     ]);
   const prvsForPo = await listPrvsForPo(db, id);
   // Finance splits an installment PO by % while nothing has been claimed on it
@@ -656,6 +658,31 @@ export default async function PoDetailPage({
           />
         )}
       </div>
+
+      {(vendorBills.length > 0 || canSeeVendorDocs(actor)) && ['APPROVED', 'ORDERED', 'COMPLETED'].includes(po.status) && (
+        <section className="rounded-xl border border-slate-200 bg-white p-4 print:hidden">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-xs font-semibold text-slate-600">ใบแจ้งหนี้ / วางบิลจากซัพพลายเออร์</h2>
+            {canSeeVendorDocs(actor) && (
+              <Link href={`/vendor-docs?tab=po&q=${encodeURIComponent(po.number)}`} prefetch={false} className="text-xs text-blue-700 hover:underline">
+                ไปหน้าติดตามเอกสาร
+              </Link>
+            )}
+          </div>
+          {vendorBills.length === 0 ? (
+            <p className="pt-2 text-xs text-slate-500">ยังไม่มีบิลที่บันทึกไว้</p>
+          ) : (
+            <ul className="space-y-1 pt-2 text-xs text-slate-700">
+              {vendorBills.map((b) => (
+                <li key={b.id}>
+                  {b.billNo || 'ไม่มีเลขที่'} · {formatThaiDate(b.billDate)} · ฿{formatMoneyDisplay(b.amount)} ·{' '}
+                  <span className="text-slate-500">{BILL_STATUS_LABELS[b.status]}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
 
       <section className="rounded-xl border border-slate-200 bg-white p-4 print:break-inside-avoid">
         <h2 className="text-xs font-semibold text-slate-600">การลงนาม</h2>

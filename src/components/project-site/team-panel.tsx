@@ -14,6 +14,7 @@ const ROLE_LABELS: Record<Role, string> = {
   PM: 'ผู้จัดการโครงการ',
   PURCHASING: 'จัดซื้อ',
   PURCHASING_HEAD: 'หัวหน้าจัดซื้อ',
+  PROCUREMENT_ADMIN: 'แอดมินจัดซื้อ-บัญชี',
   FINANCE: 'การเงิน',
   GENERAL_MANAGER: 'ผู้จัดการทั่วไป',
   OWNER: 'เจ้าของ',

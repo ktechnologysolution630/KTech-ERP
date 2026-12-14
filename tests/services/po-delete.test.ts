@@ -163,12 +163,15 @@ describe('deleting a PO', () => {
       'close_short_requests:c',
       'invoices:a',
       'payables:a',
+      // แอดมินจัดซื้อ-บัญชี's follow-up and the bills recorded against the PO go with it
+      'po_doc_follows:c',
       'po_installments:c',
       'po_lines:c',
       'po_revisions:c',
       'prvs:a',
       'receipt_lines:a',
       'receipts:a',
+      'vendor_bill_notices:c',
     ]);
   });
 });

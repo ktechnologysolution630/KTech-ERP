@@ -318,6 +318,7 @@ tbody tr.is-mine td { background: color-mix(in srgb, var(--brand) 8%, var(--surf
       <p>สรุปความสามารถที่เพิ่มเข้ามารอบนี้ กดลิงก์ในแต่ละข้อเพื่อไปดูขั้นตอน</p>
     </div>
     <ul class="tips">
+      <li data-roles="PROCUREMENT_ADMIN PURCHASING PURCHASING_HEAD FINANCE OWNER ADMIN"><b>ตำแหน่งใหม่ แอดมินจัดซื้อ-บัญชี: เก็บเอกสาร PO ติดตามวางบิล ส่งบัญชี และส่งหลักฐานการจ่ายให้ซัพพลายเออร์</b>ผู้ดูแลระบบเพิ่มตำแหน่ง <b>แอดมินจัดซื้อ-บัญชี</b> ให้พนักงานได้ที่ <b>ผู้ใช้งาน</b> · แอดมินเปิดเมนู <b>จัดซื้อ / สั่งซื้อ › ติดตามเอกสาร / วางบิลผู้ขาย</b> แท็บ <b>PO รอเอกสาร / วางบิล</b> จะเห็น PO ที่อนุมัติแล้วทุกใบ ทั้งค่าของและค่าแรงช่าง · ได้เอกสารจากจัดซื้อแล้วกด <b class="btn">รับเอกสารจากจัดซื้อแล้ว</b> · ซัพพลายเออร์ส่งใบแจ้งหนี้ / ใบวางบิลมา กด <b class="btn">+ บันทึกใบแจ้งหนี้ / วางบิล</b> ใส่เลขที่ วันที่ ยอดเงิน วันครบกำหนด แนบรูปหรือ PDF ของบิล แล้วกด <b class="btn">บันทึกและส่งบัญชี</b> (หรือ <b class="btn">บันทึกไว้ก่อน</b> แล้วค่อยกด <b class="btn">ส่งบัญชี</b>) · บัญชีเห็นบิลในแท็บ <b>ส่งบัญชีแล้ว รอบัญชีรับ</b> และในกล่องงานของฉัน กด <b class="btn">รับบิลแล้ว</b> · บัญชีจ่ายเงินแล้ว PV จะขึ้นในแท็บ <b>จ่ายแล้ว รอส่งหลักฐานให้ซัพพลายเออร์</b> ส่งสลิปให้ร้านแล้วใส่ว่าส่งทางไหน แนบสลิป กด <b class="btn">ส่งหลักฐานให้ซัพพลายเออร์แล้ว</b> · PO ที่บิลครบแล้ว ติ๊กเลือกแล้วกด <b class="btn">เอกสารครบ ปิดติดตาม</b> · แอดมินอนุมัติและจ่ายเงินไม่ได้ ดู <a href="#procure">จัดซื้อ → จ่ายเงิน</a></li>
       <li data-roles="ALL"><b>ถามวิธีใช้งาน ตอบตรงข้อขึ้น และบอกตรง ๆ เมื่อคู่มือไม่มี</b>กดปุ่มวงกลม <b>?</b> มุมขวาล่าง พิมพ์คำถาม เช่น “ยกเลิก PO ได้ไหม” “ของมาไม่ครบ” ระบบจะยกข้อที่ตอบคำถามขึ้นมาก่อน (แถบสีเหลือง) แล้วกด <b class="btn">ดูทั้งหัวข้อ</b> เพื่อดูขั้นตอนครบ · ถ้าคำตอบอาจไม่ตรง จะขึ้นว่า <b>ไม่แน่ใจว่าตรงคำถาม</b> ให้ลองพิมพ์ชื่อเมนูหรือชื่อเอกสาร · ถ้าคู่มือไม่มีเรื่องนั้น จะตอบว่า <b>ยังไม่พบในคู่มือ</b> แทนการเดา</li>
       <li data-roles="ADMIN OWNER"><b>รีโมตช่วยเหลือ: พนักงานต้องกดยอมทุกครั้ง</b>ทุกครั้งที่มีคนเชื่อมต่อ หน้าต่าง <b>KTec-Remote</b> บนเครื่องพนักงานจะถามว่าอนุญาตไหม ถ้าพนักงานไม่กด <b>Yes</b> จะเข้าเครื่องไม่ได้ ไม่มีโหมดข้ามการถามแล้ว · รหัสผ่านของโปรแกรมต้องยาวอย่างน้อย 8 ตัว ถ้าโปรแกรมรุ่นเก่าจำรหัสที่สั้นกว่านั้นไว้ จะสุ่มรหัสใหม่ให้เอง ดู <a href="#admin">รีโมตช่วยเหลือ</a></li>
       <li data-roles="ALL"><b>AI ขัดข้อง ระบบบอกว่าต้องรอหรือกรอกเอง</b>ปุ่มที่ใช้ AI (เช่น <b class="btn">AI ถอดแบบ</b> และนำเข้า PDF ใบสั่งซื้อ) ลองใหม่ให้เองก่อน ถ้ายังไม่ได้จะบอกสาเหตุ เช่น <b>AI มีคิวเต็ม</b> ให้รอสักครู่แล้วลองใหม่ · <b>AI ใช้เวลานานเกินไป</b> ให้ลองใหม่ด้วยจำนวนหน้าที่น้อยลง · <b>ติดต่อบริการ AI ไม่ได้</b> ให้ลองใหม่อีกสักครู่หรือกรอกข้อมูลเอง · ถ้าขึ้นว่า API key ไม่ถูกต้อง ให้แจ้งผู้ดูแลระบบ</li>
@@ -552,6 +553,7 @@ tbody tr.is-mine td { background: color-mix(in srgb, var(--brand) 8%, var(--surf
       <div class="rolecards">
         <button type="button" class="rolecard" data-role-card="PURCHASING"><span class="rn">จัดซื้อ</span><span class="rs">ทำ PO จัดการซัพพลายเออร์และสต็อก เห็นทุกโครงการ แต่อนุมัติไม่ได้</span><span class="rm">ดูเมนูที่เห็น →</span></button>
         <button type="button" class="rolecard" data-role-card="PURCHASING_HEAD"><span class="rn">หัวหน้าจัดซื้อ</span><span class="rs">เหมือนจัดซื้อ และตรวจ PO ทุกใบก่อนส่งให้เจ้าของอนุมัติ ยกเว้นใบที่ตัวเองสร้าง</span><span class="rm">ดูเมนูที่เห็น →</span></button>
+        <button type="button" class="rolecard" data-role-card="PROCUREMENT_ADMIN"><span class="rn">แอดมินจัดซื้อ-บัญชี</span><span class="rs">รับเอกสาร PO จากจัดซื้อ ติดตามใบแจ้งหนี้ / วางบิลจากซัพพลายเออร์ส่งให้บัญชี และส่งหลักฐานการชำระเงินให้ซัพพลายเออร์ เห็นทุกโครงการ แต่อนุมัติและจ่ายเงินไม่ได้</span><span class="rm">ดูเมนูที่เห็น →</span></button>
         <button type="button" class="rolecard" data-role-card="FINANCE"><span class="rn">การเงิน/บัญชี</span><span class="rs">บันทึกใบแจ้งหนี้ ทำใบสำคัญจ่าย จ่ายเงิน รับเงินจากลูกค้า และรายงานภาษี เห็นทุกโครงการ</span><span class="rm">ดูเมนูที่เห็น →</span></button>
       </div>
     </div>
@@ -777,6 +779,18 @@ tbody tr.is-mine td { background: color-mix(in srgb, var(--brand) 8%, var(--surf
     </ol>
   
     <div class="grid2" style="margin-top:16px">
+      <div class="card" data-roles="PROCUREMENT_ADMIN FINANCE OWNER ADMIN">
+        <h3>แอดมินจัดซื้อ-บัญชี: ติดตามเอกสาร วางบิล และส่งหลักฐานการจ่าย</h3>
+        <div class="meta"><span class="who pur">แอดมินจัดซื้อ-บัญชี</span><span class="who fin">การเงิน</span><span class="where">จัดซื้อ / สั่งซื้อ › ติดตามเอกสาร / วางบิลผู้ขาย</span></div>
+        <ul class="do">
+          <li>แท็บ <b>PO รอเอกสาร / วางบิล</b>: มี PO ที่อนุมัติแล้วทุกใบ (ค่าของ และค่าแรงช่าง / จ้างเหมา) ป้ายเหลือง <b>รอรับเอกสารจากจัดซื้อ</b> = ยังไม่ได้เอกสาร ได้แล้วกด <b class="btn">รับเอกสารจากจัดซื้อแล้ว</b></li>
+          <li>ซัพพลายเออร์ส่งใบแจ้งหนี้ / ใบวางบิล: กด <b class="btn">+ บันทึกใบแจ้งหนี้ / วางบิล</b> ใส่เลขที่บิล วันที่วางบิล ยอดเงิน วันครบกำหนด แนบรูปหรือ PDF แล้วกด <b class="btn">บันทึกและส่งบัญชี</b> · ไฟล์บิลจะอยู่ในหน้า PO หัวข้อไฟล์แนบด้วย</li>
+          <li>บัญชีเปิดแท็บ <b>ส่งบัญชีแล้ว รอบัญชีรับ</b> (หรือกล่องงานของฉัน) ตรวจบิลแล้วกด <b class="btn">รับบิลแล้ว</b> จากนั้นตั้งหนี้และทำ PV ตามปกติ · บิลที่ใส่ผิดกด <b>ยกเลิก</b> ได้ก่อนบัญชีรับ</li>
+          <li>บัญชีบันทึกจ่ายเงินแล้ว PV จะขึ้นในแท็บ <b>จ่ายแล้ว รอส่งหลักฐานให้ซัพพลายเออร์</b> พร้อมเบอร์โทรและอีเมลร้าน ส่งสลิปให้ร้าน ใส่ <b>ส่งทางไหน</b> (LINE / อีเมล / ส่งพร้อมเช็ค) แนบสลิป แล้วกด <b class="btn">ส่งหลักฐานให้ซัพพลายเออร์แล้ว</b></li>
+          <li>PO ที่บิลครบแล้ว ติ๊กช่องหน้า PO แล้วกด <b class="btn">เอกสารครบ ปิดติดตาม</b> ถ้ายังมีบิลที่ยังไม่ส่งบัญชี ระบบจะให้ส่งก่อน</li>
+          <li>งานที่รอแอดมินขึ้นในกล่องงานของฉัน: <b>PO รอรับเอกสาร / ติดตามวางบิลจากซัพพลายเออร์</b> และ <b>จ่ายเงินแล้ว รอส่งหลักฐานการชำระเงินให้ซัพพลายเออร์</b> · ของบัญชี: <b>บิลวางบิลที่แอดมินส่งมา รอบัญชีรับ</b></li>
+        </ul>
+      </div>
       <div class="card" data-roles="PURCHASING PURCHASING_HEAD OWNER ADMIN">
         <h3>ยกเลิกใบสั่งซื้อ (PO)</h3>
         <div class="meta"><span class="who pur">จัดซื้อ</span><span class="who pur">หัวหน้าจัดซื้อ</span><span class="who exec">เจ้าของ</span><span class="who admin">แอดมิน</span><span class="where">จัดซื้อ / สั่งซื้อ › ใบสั่งซื้อ › เปิด PO</span></div>
@@ -1641,15 +1655,15 @@ tbody tr.is-mine td { background: color-mix(in srgb, var(--brand) 8%, var(--surf
 <script>
 (function () {
   var SITE = ['FOREMAN', 'ENGINEER', 'ARCHITECT', 'PROJECT_CLERK'];
-  var ALL_ROLES = SITE.concat(['PM', 'PURCHASING', 'PURCHASING_HEAD', 'FINANCE', 'GENERAL_MANAGER', 'OWNER', 'ADMIN']);
-  var LABEL = { FOREMAN: 'โฟร์แมน', ENGINEER: 'วิศวกร', ARCHITECT: 'สถาปนิกโครงการ', PROJECT_CLERK: 'ธุรการโครงการ', PM: 'ผู้จัดการโครงการ (PM)', PURCHASING: 'จัดซื้อ', PURCHASING_HEAD: 'หัวหน้าจัดซื้อ', FINANCE: 'การเงิน/บัญชี', GENERAL_MANAGER: 'ผู้จัดการทั่วไป', OWNER: 'เจ้าของ', ADMIN: 'ผู้ดูแลระบบ' };
-  var FAM = { FOREMAN: 'site', ENGINEER: 'site', ARCHITECT: 'site', PROJECT_CLERK: 'site', PM: 'pm', PURCHASING: 'pur', PURCHASING_HEAD: 'pur', FINANCE: 'fin', GENERAL_MANAGER: 'exec', OWNER: 'exec', ADMIN: 'admin' };
+  var ALL_ROLES = SITE.concat(['PM', 'PURCHASING', 'PURCHASING_HEAD', 'PROCUREMENT_ADMIN', 'FINANCE', 'GENERAL_MANAGER', 'OWNER', 'ADMIN']);
+  var LABEL = { FOREMAN: 'โฟร์แมน', ENGINEER: 'วิศวกร', ARCHITECT: 'สถาปนิกโครงการ', PROJECT_CLERK: 'ธุรการโครงการ', PM: 'ผู้จัดการโครงการ (PM)', PURCHASING: 'จัดซื้อ', PURCHASING_HEAD: 'หัวหน้าจัดซื้อ', PROCUREMENT_ADMIN: 'แอดมินจัดซื้อ-บัญชี', FINANCE: 'การเงิน/บัญชี', GENERAL_MANAGER: 'ผู้จัดการทั่วไป', OWNER: 'เจ้าของ', ADMIN: 'ผู้ดูแลระบบ' };
+  var FAM = { FOREMAN: 'site', ENGINEER: 'site', ARCHITECT: 'site', PROJECT_CLERK: 'site', PM: 'pm', PURCHASING: 'pur', PURCHASING_HEAD: 'pur', PROCUREMENT_ADMIN: 'pur', FINANCE: 'fin', GENERAL_MANAGER: 'exec', OWNER: 'exec', ADMIN: 'admin' };
 
   // The sidebar, from src/domain/menu.ts
   var MENU = [
     ['DASHBOARD', 'Dashboard'], ['APPROVALS', 'K Tec Approve'], ['PROJECTS', 'โครงการ'], ['TIMELINE', 'Timeline โครงการ'], ['BOQ_TAKEOFF', 'ถอดแบบ BOQ (PDF)'],
     ['STOCK', 'สต็อก', [['STOCK_OVERVIEW', 'ภาพรวมสต็อก'], ['STOCK_MOVEMENTS', 'รายการเคลื่อนไหวล่าสุด'], ['STOCK_LOW', 'แจ้งเตือนวัสดุใกล้หมด'], ['STOCK_USAGE', 'บันทึกการใช้วัสดุ'], ['STOCK_ALL', 'สต็อกทั้งหมด'], ['STOCK_COUNT', 'นับสต็อก'], ['STOCK_ADJUST', 'ปรับปรุงยอดสต็อก'], ['STOCK_CARD', 'สมุดคุมสต็อก (Stock Card)']]],
-    ['PURCHASING', 'จัดซื้อ / สั่งซื้อ', [['PUR_PROJECT_REPORT', 'รายงานสรุปการจัดซื้อประจำโครงการ'], ['PUR_OVERVIEW', 'ภาพรวมจัดซื้อ'], ['PUR_PR', 'ใบขอซื้อ PR'], ['PUR_PO', 'ใบสั่งซื้อ PO'], ['PUR_APPROVE', 'อนุมัติจัดซื้อ'], ['PUR_AP', 'ใบ AP'], ['PUR_VENDORS', 'ซัพพลายเออร์'], ['PUR_ITEMS', 'ทะเบียนสินค้า'], ['PUR_RECEIVE', 'รอรับสินค้า']]],
+    ['PURCHASING', 'จัดซื้อ / สั่งซื้อ', [['PUR_PROJECT_REPORT', 'รายงานสรุปการจัดซื้อประจำโครงการ'], ['PUR_OVERVIEW', 'ภาพรวมจัดซื้อ'], ['PUR_PR', 'ใบขอซื้อ PR'], ['PUR_PO', 'ใบสั่งซื้อ PO'], ['PUR_APPROVE', 'อนุมัติจัดซื้อ'], ['PUR_AP', 'ใบ AP'], ['PUR_VENDORS', 'ซัพพลายเออร์'], ['PUR_ITEMS', 'ทะเบียนสินค้า'], ['PUR_RECEIVE', 'รอรับสินค้า'], ['PUR_VENDOR_DOCS', 'ติดตามเอกสาร / วางบิลผู้ขาย']]],
     ['LABOR', 'ค่าแรง / งวดงาน', [['LABOR_PAY', 'แผนงวดงานจ่าย'], ['LABOR_RECEIVE', 'แผนงวดงานรับ'], ['LABOR_REPORT', 'รายงานงวดงาน'], ['LABOR_CONTRACTORS', 'ผู้รับเหมาและทีมงาน'], ['LABOR_PRV', 'ใบสั่งจ่ายเงิน (PRV)'], ['LABOR_PAYABLES', 'คิวตั้งจ่าย']]],
     ['FIN_SALES', 'บัญชี / การเงิน › ขาย / ลูกหนี้', [['FIN_CUSTOMERS', 'ลูกค้า'], ['FIN_QUOTATIONS', 'ใบเสนอราคา'], ['FIN_SALES_ORDERS', 'ใบสั่งขาย (SO)'], ['FIN_AR_INVOICES', 'ใบแจ้งหนี้/วางบิล (ลูกค้า)'], ['FIN_TAX_INVOICES', 'ใบกำกับภาษี'], ['FIN_SHORT_TAX_INVOICES', 'ใบกำกับภาษีอย่างย่อ'], ['FIN_RECEIPTS', 'ใบเสร็จรับเงิน'], ['FIN_CREDIT_NOTES', 'ใบลดหนี้'], ['FIN_DEBIT_NOTES', 'ใบเพิ่มหนี้'], ['FIN_RECEIVABLES', 'ลูกหนี้']]],
     ['FIN_PURCHASE', 'บัญชี / การเงิน › ซื้อ / เจ้าหนี้', [['FIN_AP_INVOICES', 'ใบแจ้งหนี้ผู้ขาย (AP)'], ['FIN_PV', 'ใบสำคัญจ่าย (PV)'], ['FIN_CHEQUES', 'ตารางจ่ายเช็ค']]],
@@ -1671,7 +1685,8 @@ tbody tr.is-mine td { background: color-mix(in srgb, var(--brand) 8%, var(--surf
     PM: ENGINEER.concat(['APPROVALS', 'PUR_OVERVIEW', 'PUR_PROJECT_REPORT', 'PUR_PO', 'PUR_APPROVE', 'LABOR_PAY', 'LABOR_RECEIVE', 'LABOR_CONTRACTORS', 'AS_HANDOVER']),
     PURCHASING: PURCHASING,
     PURCHASING_HEAD: PURCHASING.concat(['APPROVALS', 'PUR_APPROVE', 'FIN_ASSETS']),
-    FINANCE: EVERYONE.concat(['DASHBOARD', 'APPROVALS', 'PUR_PO', 'PUR_VENDORS', 'PUR_ITEMS', 'LABOR_PAY', 'LABOR_RECEIVE', 'LABOR_REPORT', 'LABOR_CONTRACTORS', 'LABOR_PRV', 'LABOR_PAYABLES', 'FIN_CUSTOMERS', 'FIN_AR_INVOICES', 'FIN_ACCOUNTING_OVERVIEW', 'FIN_GL', 'FIN_BILL_SCAN', 'FIN_ACCOUNTING_SETTINGS', 'FIN_INPUT_VAT', 'FIN_WHT', 'FIN_ACCOUNTING_REPORTS', 'FIN_WHT_REPORT', 'FIN_PROJECT_BUDGET', 'FIN_INCOME', 'FIN_EXPENSE', 'FIN_CREDIT_NOTES', 'FIN_CASH_BANK', 'FIN_QUOTATIONS', 'FIN_SALES_ORDERS', 'FIN_RECEIPTS', 'FIN_TAX_INVOICES', 'FIN_DEBIT_NOTES', 'FIN_SHORT_TAX_INVOICES', 'FIN_RECEIVABLES', 'FIN_OUTPUT_VAT', 'FIN_AP_INVOICES', 'FIN_PV', 'FIN_CHEQUES', 'FIN_EXPORTS', 'FIN_ASSETS']),
+    PROCUREMENT_ADMIN: EVERYONE.concat(['PUR_PO', 'PUR_VENDORS', 'PUR_VENDOR_DOCS']),
+    FINANCE: EVERYONE.concat(['DASHBOARD', 'APPROVALS', 'PUR_PO', 'PUR_VENDOR_DOCS', 'PUR_VENDORS', 'PUR_ITEMS', 'LABOR_PAY', 'LABOR_RECEIVE', 'LABOR_REPORT', 'LABOR_CONTRACTORS', 'LABOR_PRV', 'LABOR_PAYABLES', 'FIN_CUSTOMERS', 'FIN_AR_INVOICES', 'FIN_ACCOUNTING_OVERVIEW', 'FIN_GL', 'FIN_BILL_SCAN', 'FIN_ACCOUNTING_SETTINGS', 'FIN_INPUT_VAT', 'FIN_WHT', 'FIN_ACCOUNTING_REPORTS', 'FIN_WHT_REPORT', 'FIN_PROJECT_BUDGET', 'FIN_INCOME', 'FIN_EXPENSE', 'FIN_CREDIT_NOTES', 'FIN_CASH_BANK', 'FIN_QUOTATIONS', 'FIN_SALES_ORDERS', 'FIN_RECEIPTS', 'FIN_TAX_INVOICES', 'FIN_DEBIT_NOTES', 'FIN_SHORT_TAX_INVOICES', 'FIN_RECEIVABLES', 'FIN_OUTPUT_VAT', 'FIN_AP_INVOICES', 'FIN_PV', 'FIN_CHEQUES', 'FIN_EXPORTS', 'FIN_ASSETS']),
     GENERAL_MANAGER: EVERYONE.concat(STOCK, ['BOQ_TAKEOFF', 'DASHBOARD', 'APPROVALS', 'PUR_OVERVIEW', 'PUR_PROJECT_REPORT', 'PUR_PR', 'PUR_PO', 'PUR_APPROVE', 'PUR_AP', 'PUR_VENDORS', 'PUR_ITEMS', 'PUR_RECEIVE', 'LABOR_PAY', 'LABOR_RECEIVE', 'LABOR_REPORT', 'LABOR_CONTRACTORS', 'LABOR_PRV', 'FIN_EXPORTS', 'FIN_ASSETS', 'AS_HANDOVER', 'AS_WARRANTY'])
   };
 

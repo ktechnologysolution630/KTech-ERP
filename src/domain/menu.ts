@@ -35,6 +35,7 @@ export const MENU_TREE = [
       { key: 'PUR_VENDORS', label: 'ซัพพลายเออร์' },
       { key: 'PUR_ITEMS', label: 'ทะเบียนสินค้า' },
       { key: 'PUR_RECEIVE', label: 'รอรับสินค้า' },
+      { key: 'PUR_VENDOR_DOCS', label: 'ติดตามเอกสาร / วางบิลผู้ขาย' },
     ],
   },
   {
@@ -179,6 +180,7 @@ const PATHS: [string, MenuKey[]][] = [
   ['/pr', ['PUR_PR']],
   ['/po', ['PUR_PO']],
   ['/receive', ['PUR_RECEIVE']],
+  ['/vendor-docs', ['PUR_VENDOR_DOCS']],
   ['/api/pdf/pr', ['PUR_PR']],
   ['/api/pdf/po', ['PUR_PO']],
   // A project's milestone sheet is reached from any of the three milestone views

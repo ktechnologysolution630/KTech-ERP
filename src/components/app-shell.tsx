@@ -94,7 +94,7 @@ export function AppShell({ user, unreadCount = 0, companyName, companyNameEn, lo
   // Accordion open states
   const [openStock, setOpenStock] = useState<boolean>(true);
   const [openPurchasing, setOpenPurchasing] = useState<boolean>(
-    pathname.startsWith('/pr') || pathname.startsWith('/po') || pathname.startsWith('/receive'),
+    pathname.startsWith('/pr') || pathname.startsWith('/po') || pathname.startsWith('/receive') || pathname.startsWith('/vendor-docs'),
   );
   const [openLabor, setOpenLabor] = useState<boolean>(
     pathname.startsWith('/labor-payments') || pathname.startsWith('/labor-po') || pathname.startsWith('/prv') || pathname.startsWith('/payables'),
@@ -477,7 +477,7 @@ export function AppShell({ user, unreadCount = 0, companyName, companyNameEn, lo
                   type="button"
                   onClick={() => setOpenPurchasing(!openPurchasing)}
                   className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg font-medium transition ${
-                    pathname.startsWith('/pr') || pathname.startsWith('/po') || pathname.startsWith('/receive')
+                    pathname.startsWith('/pr') || pathname.startsWith('/po') || pathname.startsWith('/receive') || pathname.startsWith('/vendor-docs')
                       ? 'bg-slate-100 text-slate-900 font-semibold'
                       : 'text-slate-700 hover:bg-slate-100'
                   }`}
@@ -621,6 +621,20 @@ export function AppShell({ user, unreadCount = 0, companyName, companyNameEn, lo
                     >
                       <Package className="w-3.5 h-3.5 shrink-0" />
                       <span>รอรับสินค้า</span>
+                    </Link>
+                    )}
+                    {canSee('PUR_VENDOR_DOCS') && (
+                    <Link
+                      href="/vendor-docs"
+                      prefetch={false}
+                      className={`flex items-center gap-2 px-2 py-1.5 rounded-md text-[11.5px] transition ${
+                        pathname.startsWith('/vendor-docs')
+                          ? 'bg-blue-50 text-blue-700 font-semibold'
+                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                      }`}
+                    >
+                      <FileText className="w-3.5 h-3.5 shrink-0" />
+                      <span>ติดตามเอกสาร / วางบิลผู้ขาย</span>
                     </Link>
                     )}
                   </div>
