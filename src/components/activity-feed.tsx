@@ -44,6 +44,15 @@ const ACTION_LABELS: Record<string, string> = {
   close_short_approved: 'อนุมัติปิดยอดค้างรับ',
   close_short_rejected: 'ปฏิเสธปิดยอดค้างรับ',
   wht_cert_voided: 'ยกเลิกหนังสือรับรอง 50 ทวิ',
+  // แอดมินจัดซื้อ-บัญชี
+  'vendordocs.collected': 'แอดมินรับเอกสารจากจัดซื้อแล้ว',
+  'vendordocs.billrecorded': 'แอดมินบันทึกใบแจ้งหนี้ / วางบิล',
+  'vendordocs.billsent': 'แอดมินส่งบิลให้บัญชีแล้ว',
+  'vendordocs.billaccepted': 'บัญชีรับบิลแล้ว',
+  'vendordocs.billcancelled': 'ยกเลิกบิลที่บันทึกไว้',
+  'vendordocs.closed': 'เอกสารครบ ปิดติดตาม',
+  'vendordocs.reopened': 'เปิดติดตามเอกสารอีกครั้ง',
+  'vendordocs.proofsent': 'ส่งหลักฐานการชำระเงินให้ซัพพลายเออร์แล้ว',
 };
 
 function actionLabel(action: string): string {

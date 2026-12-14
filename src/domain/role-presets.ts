@@ -9,6 +9,9 @@ const FOREMAN: MenuKey[] = [...EVERYONE, ...STOCK, 'PUR_PR', 'PUR_RECEIVE', 'LAB
 const ENGINEER: MenuKey[] = [...FOREMAN, 'LABOR_REPORT', 'BOQ_TAKEOFF'];
 const PURCHASING: MenuKey[] = [...EVERYONE, ...STOCK, 'BOQ_TAKEOFF', 'PUR_OVERVIEW', 'PUR_PROJECT_REPORT', 'PUR_PR', 'PUR_PO', 'PUR_AP', 'PUR_VENDORS', 'PUR_ITEMS', 'PUR_RECEIVE', 'LABOR_PRV', 'LABOR_CONTRACTORS'];
 
+/** แอดมินจัดซื้อ-บัญชี: reads POs and suppliers, follows their papers; no approving, no paying */
+const PROCUREMENT_ADMIN: MenuKey[] = [...EVERYONE, 'PUR_PO', 'PUR_VENDORS', 'PUR_VENDOR_DOCS'];
+
 const VISIBLE: Partial<Record<Role, MenuKey[]>> = {
   FOREMAN,
   ENGINEER,
@@ -16,6 +19,7 @@ const VISIBLE: Partial<Record<Role, MenuKey[]>> = {
   PROJECT_CLERK: ENGINEER,
   PM: [...ENGINEER, 'APPROVALS', 'PUR_OVERVIEW', 'PUR_PROJECT_REPORT', 'PUR_PO', 'PUR_APPROVE', 'LABOR_PAY', 'LABOR_RECEIVE', 'LABOR_CONTRACTORS', 'AS_HANDOVER'],
   PURCHASING,
+  PROCUREMENT_ADMIN,
   PURCHASING_HEAD: [...PURCHASING, 'APPROVALS', 'PUR_APPROVE', 'FIN_ASSETS'],
   FINANCE: [
     ...EVERYONE,
@@ -23,6 +27,7 @@ const VISIBLE: Partial<Record<Role, MenuKey[]>> = {
     'APPROVALS',
     // Supplier bills are entered from the PO
     'PUR_PO',
+    'PUR_VENDOR_DOCS',
     'PUR_VENDORS',
     'PUR_ITEMS',
     'LABOR_PAY',
@@ -104,6 +109,7 @@ export const ROLE_PRESETS: { role: Role; summary: string }[] = [
   { role: 'PM', summary: 'ดูแลโครงการที่สังกัด อนุมัติ PR ยืนยันใบขอเบิก จัดงวดงาน และส่งมอบงาน' },
   { role: 'PURCHASING', summary: 'ทำ PO จัดการซัพพลายเออร์และสต็อก เห็นทุกโครงการ แต่อนุมัติไม่ได้' },
   { role: 'PURCHASING_HEAD', summary: 'เหมือนจัดซื้อ และตรวจ PO ก่อนส่งให้เจ้าของอนุมัติทุกใบ (ตรวจใบที่ตัวเองสร้างไม่ได้)' },
+  { role: 'PROCUREMENT_ADMIN', summary: 'รับเอกสาร PO จากจัดซื้อ ติดตามใบแจ้งหนี้ / วางบิลจากซัพพลายเออร์ส่งให้บัญชี และส่งหลักฐานการชำระเงินให้ซัพพลายเออร์ เห็นทุกโครงการ แต่อนุมัติและจ่ายเงินไม่ได้' },
   { role: 'FINANCE', summary: 'บันทึกใบแจ้งหนี้ ทำใบสำคัญจ่าย จ่ายเงิน รับเงินจากลูกค้า และรายงานภาษี เห็นทุกโครงการ' },
   { role: 'GENERAL_MANAGER', summary: 'ดูแลทุกโครงการ เห็นตัวเลขการเงิน อนุมัติ PR และยืนยันใบขอเบิก แต่อนุมัติ PO อนุมัติจ่ายเงิน จ่ายเงิน และลบข้อมูลไม่ได้' },
   { role: 'OWNER', summary: 'เห็นทุกเมนู อนุมัติและจ่ายเงินได้ ลบโครงการได้ แต่จัดการผู้ใช้งานไม่ได้' },

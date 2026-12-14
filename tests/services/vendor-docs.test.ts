@@ -1,0 +1,118 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { eq } from 'drizzle-orm';
+import { D } from '@/domain/money';
+import { attachments, pvs, userRoles, users, type SessionUser } from '@/db/schema';
+import { approvePo, createPo, reviewPo, submitPo } from '@/server/services/po';
+import { getInbox } from '@/server/services/inbox';
+import { can } from '@/server/policy';
+import { hiddenMenusForRole } from '@/domain/role-presets';
+import {
+  acceptVendorBill,
+  closePoDocFollow,
+  getVendorDocsBoard,
+  markPaymentProofSent,
+  markPoDocsCollected,
+  recordVendorBill,
+  sendVendorBill,
+} from '@/server/services/vendor-docs';
+import { seedBasics, type SeededBasics } from '../helpers/fixtures';
+import { createTestDb } from '../helpers/test-db';
+import type { Db } from '@/db/client';
+
+describe('แอดมินจัดซื้อ-บัญชี: PO papers, supplier bills to accounting, payment proof to the supplier', () => {
+  let db: Db;
+  let f: SeededBasics;
+  let docAdmin: SessionUser;
+
+  beforeEach(async () => {
+    db = await createTestDb();
+    f = await seedBasics(db);
+    const [u] = await db
+      .insert(users)
+      .values({ email: 'docadmin@ktec.local', name: 'มาลี แอดมินจัดซื้อ', passwordHash: 'x' })
+      .returning();
+    await db.insert(userRoles).values({ userId: u.id, role: 'PROCUREMENT_ADMIN' });
+    docAdmin = { id: u.id, name: u.name, email: u.email, roles: ['PROCUREMENT_ADMIN'], projectIds: [], hiddenMenus: [] };
+  });
+
+  async function approvedPo() {
+    const po = await createPo(db, f.users.buyer, {
+      projectId: f.projectA,
+      vendorId: f.vendorCo,
+      paymentType: 'CREDIT',
+      creditDays: 30,
+      vatMode: 'EXCLUSIVE',
+      billDiscount: D(0),
+      shipping: D(0),
+      lines: [{ description: 'ปูนซีเมนต์', unitName: 'ถุง', qty: D(10), unitPrice: D(150), discount: D(0) }],
+    });
+    await submitPo(db, f.users.buyer, po.id);
+    await reviewPo(db, f.users.buyerHead, po.id);
+    await approvePo(db, f.users.owner, po.id);
+    return po;
+  }
+
+  it('the role sees every project and follows papers, but cannot approve or pay', () => {
+    expect(can(docAdmin, 'project.view', { projectId: f.projectA })).toBe(true);
+    expect(can(docAdmin, 'vendorDocs.manage')).toBe(true);
+    for (const action of ['po.approve', 'po.review', 'pv.manage', 'pv.approve', 'pv.pay', 'prv.approve', 'pr.approve'] as const) {
+      expect(can(docAdmin, action, { projectId: f.projectA })).toBe(false);
+    }
+    expect(can(f.users.buyer, 'vendorDocs.manage')).toBe(false);
+    expect(can(f.users.finance, 'vendorDocs.accept')).toBe(true);
+    expect(hiddenMenusForRole('PROCUREMENT_ADMIN')).not.toContain('PUR_VENDOR_DOCS');
+    expect(hiddenMenusForRole('FOREMAN')).toContain('PUR_VENDOR_DOCS');
+  });
+
+  it('approved PO → papers collected → bill recorded with its scan → accounting takes it in → closed', async () => {
+    const po = await approvedPo();
+    let board = await getVendorDocsBoard(db, docAdmin);
+    expect(board.pos.map((p) => p.number)).toContain(po.number);
+    expect((await getInbox(db, docAdmin)).find((g) => g.key === 'VENDOR_DOCS_TO_FOLLOW')?.items.map((i) => i.id)).toContain(po.id);
+
+    await expect(recordVendorBill(db, f.users.buyer, po.id, { billNo: 'X', billDate: '2026-12-14', amount: '1' })).rejects.toMatchObject({ status: 403 });
+    await markPoDocsCollected(db, docAdmin, po.id);
+
+    const scan = new File([new Uint8Array([1, 2, 3])], 'bill.pdf', { type: 'application/pdf' });
+    const bill = await recordVendorBill(db, docAdmin, po.id, { billNo: 'INV-001', billDate: '2026-12-14', amount: '1,605.00', files: [scan] });
+    expect(bill.status).toBe('WITH_ADMIN');
+    const files = await db.select().from(attachments).where(eq(attachments.entityId, po.id));
+    expect(files.map((a) => a.folder)).toContain('ใบแจ้งหนี้ / วางบิล');
+
+    // Not with accounting yet
+    expect((await getInbox(db, f.users.finance)).find((g) => g.key === 'VENDOR_BILLS_TO_ACCEPT')).toBeUndefined();
+    await expect(closePoDocFollow(db, docAdmin, [po.id])).rejects.toThrow('ยังมีบิล');
+
+    await sendVendorBill(db, docAdmin, bill.id);
+    const financeGroup = (await getInbox(db, f.users.finance)).find((g) => g.key === 'VENDOR_BILLS_TO_ACCEPT');
+    expect(financeGroup?.items[0]).toMatchObject({ id: bill.id, number: po.number });
+    await expect(acceptVendorBill(db, docAdmin, bill.id)).rejects.toMatchObject({ status: 403 });
+    await acceptVendorBill(db, f.users.finance, bill.id);
+
+    board = await getVendorDocsBoard(db, docAdmin);
+    expect(board.billsSent).toHaveLength(0);
+    expect(board.pos.find((p) => p.id === po.id)?.billed).toBe('1605.00');
+    // Papers in and a bill handed over: no longer waiting in the inbox
+    expect((await getInbox(db, docAdmin)).find((g) => g.key === 'VENDOR_DOCS_TO_FOLLOW')?.items.map((i) => i.id) ?? []).not.toContain(po.id);
+
+    await closePoDocFollow(db, docAdmin, [po.id]);
+    board = await getVendorDocsBoard(db, docAdmin);
+    expect(board.pos.map((p) => p.id)).not.toContain(po.id);
+  });
+
+  it('a paid PV waits until the admin sends the supplier the proof', async () => {
+    const [pv] = await db
+      .insert(pvs)
+      .values({ number: 'PV-6912-0099', vendorId: f.vendorCo, status: 'PAID', createdBy: f.users.finance.id, paidAt: '2026-12-14', payMethod: 'TRANSFER', net: '1500.00', gross: '1500.00' })
+      .returning();
+    expect((await getVendorDocsBoard(db, docAdmin)).proofs.map((p) => p.number)).toEqual(['PV-6912-0099']);
+    expect((await getInbox(db, docAdmin)).find((g) => g.key === 'PROOF_TO_SEND')?.count).toBe(1);
+
+    const slip = new File([new Uint8Array([9])], 'slip.jpg', { type: 'image/jpeg' });
+    await markPaymentProofSent(db, docAdmin, pv.id, { channel: 'LINE', files: [slip] });
+    expect((await getVendorDocsBoard(db, docAdmin)).proofs).toHaveLength(0);
+    await expect(markPaymentProofSent(db, docAdmin, pv.id, {})).rejects.toThrow('ส่งหลักฐานไปแล้ว');
+    const files = await db.select().from(attachments).where(eq(attachments.entityId, pv.id));
+    expect(files[0]?.folder).toBe('หลักฐานการชำระเงิน');
+  });
+});

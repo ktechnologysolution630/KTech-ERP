@@ -24,6 +24,7 @@ import { goodsPoIds, listGoodsPosToPay } from './po-pay-route';
 import { listPosToSplit } from './po-installments';
 import { canActOnOwnClaim, listClaimableInstallments, listClaimableReceivedPos, prvNextStep } from './prv';
 import { listReceivablePos } from './receipt';
+import { vendorDocsCounts } from './vendor-docs';
 
 export type InboxKey =
   | 'PR_TO_APPROVE'
@@ -43,6 +44,9 @@ export type InboxKey =
   | 'WHT_TO_ISSUE'
   | 'SO_TO_INVOICE'
   | 'TI_TO_COLLECT'
+  | 'VENDOR_DOCS_TO_FOLLOW'
+  | 'VENDOR_BILLS_TO_ACCEPT'
+  | 'PROOF_TO_SEND'
   | 'MY_REJECTED'
   | 'CLOSE_SHORT_TO_APPROVE';
 
@@ -527,6 +531,63 @@ export async function getInbox(db: Db, actor: SessionUser): Promise<InboxGroup[]
           href: `/sales/tax-invoices/${d.id}`,
           amount: d.left.toFixed(2),
           date: d.dueDate ?? d.docDate,
+        })),
+      });
+    }
+  }
+
+  // 8c. แอดมินจัดซื้อ-บัญชี: POs whose papers or supplier bill are still to come, bills waiting on accounting,
+  // and paid PVs whose proof has not gone to the supplier
+  const followsDocs = can(actor, 'vendorDocs.manage');
+  const takesBills = can(actor, 'vendorDocs.accept');
+  if (followsDocs || takesBills) {
+    const docs = await vendorDocsCounts(db);
+    if (followsDocs) {
+      // A PO waits while its papers are not in, or a bill is still with the admin, or no bill has been sent yet
+      const waiting = docs.poRows.filter((p) => !p.collectedAt || docs.withAdminPoIds.has(p.id) || !docs.handedPoIds.has(p.id));
+      if (waiting.length > 0) {
+        groups.push({
+          key: 'VENDOR_DOCS_TO_FOLLOW',
+          label: 'PO รอรับเอกสาร / ติดตามวางบิลจากซัพพลายเออร์',
+          count: waiting.length,
+          items: waiting.map((p) => ({
+            id: p.id,
+            number: p.number,
+            title: `${p.vendorName}${p.collectedAt ? '' : ' · รอรับเอกสารจากจัดซื้อ'}`,
+            href: `/vendor-docs?tab=po&q=${encodeURIComponent(p.number)}`,
+            amount: p.gross,
+            date: p.approvedAt ? formatThaiDate(p.approvedAt) : '',
+          })),
+        });
+      }
+      if (docs.proofs.length > 0) {
+        groups.push({
+          key: 'PROOF_TO_SEND',
+          label: 'จ่ายเงินแล้ว รอส่งหลักฐานการชำระเงินให้ซัพพลายเออร์',
+          count: docs.proofs.length,
+          items: docs.proofs.map((pv) => ({
+            id: pv.id,
+            number: pv.number,
+            title: pv.vendorName,
+            href: `/vendor-docs?tab=proof&q=${encodeURIComponent(pv.number)}`,
+            amount: pv.net,
+            date: pv.paidAt ? formatThaiDate(pv.paidAt) : '',
+          })),
+        });
+      }
+    }
+    if (takesBills && docs.sent.length > 0) {
+      groups.push({
+        key: 'VENDOR_BILLS_TO_ACCEPT',
+        label: 'บิลวางบิลที่แอดมินส่งมา รอบัญชีรับ',
+        count: docs.sent.length,
+        items: docs.sent.map((b) => ({
+          id: b.id,
+          number: b.poNumber,
+          title: `${b.vendorName} · บิล ${b.billNo || '-'}`,
+          href: `/vendor-docs?tab=finance&q=${encodeURIComponent(b.poNumber)}`,
+          amount: b.amount,
+          date: formatThaiDate(b.billDate),
         })),
       });
     }

@@ -70,7 +70,11 @@ export type Action =
   | 'vehicle.track'
   | 'vehicle.manage'
   | 'gl.view'
-  | 'gl.manage';
+  | 'gl.manage'
+  /** แอดมินจัดซื้อ-บัญชี: collect a PO's papers, record supplier bills, hand them to accounting, send payment proof */
+  | 'vendorDocs.manage'
+  /** Accounting takes in the supplier bills the admin handed over */
+  | 'vendorDocs.accept';
 
 export interface PolicyContext {
   projectId?: string | null;
@@ -88,6 +92,7 @@ const SITE_ROLES: Role[] = ['FOREMAN', 'ENGINEER', 'ARCHITECT', 'PROJECT_CLERK',
 const GLOBAL_PROJECT_VIEW_ROLES: Role[] = [
   'PURCHASING',
   'PURCHASING_HEAD',
+  'PROCUREMENT_ADMIN',
   'FINANCE',
   'GENERAL_MANAGER',
   'OWNER',
@@ -373,6 +378,12 @@ function canOwn(u: SessionUser, action: Action, ctx: PolicyContext = {}, asUserI
     case 'vehicle.track': {
       // The live map and every trip; finance sees them for the costs
       return hasRole(u, [...VEHICLE_OFFICE_ROLES, 'FINANCE']);
+    }
+    case 'vendorDocs.manage': {
+      return hasRole(u, ['PROCUREMENT_ADMIN', 'OWNER', 'ADMIN']);
+    }
+    case 'vendorDocs.accept': {
+      return hasRole(u, ['FINANCE', 'OWNER', 'ADMIN']);
     }
     case 'export.view': {
       return hasRole(u, ['FINANCE', 'GENERAL_MANAGER', 'OWNER', 'ADMIN']);

@@ -55,6 +55,13 @@ describe('usage assistant', () => {
     expect(best('รีโมตช่วยเหลือเครื่องพนักงาน', ['ADMIN'])).toMatch(/รีโมตช่วยเหลือ/);
     expect(best('รีโมทเข้าเครื่องพนักงาน', ['ADMIN'])).toMatch(/รีโมตช่วยเหลือ/);
     expect(best('ต้องใส่ relay server ไหม', ['ADMIN'])).toMatch(/รีโมตช่วยเหลือ/);
+    // แอดมินจัดซื้อ-บัญชี
+    for (const q of ['แอดมินจัดซื้อ-บัญชีทำอะไร', 'บันทึกวางบิลส่งบัญชี', 'ซัพพลายเออร์วางบิลมาแล้วทำยังไง', 'ติดตามใบเสร็จจากร้าน', 'PO ที่ต้องติดตามเอกสาร']) {
+      expect(best(q, ['PROCUREMENT_ADMIN']), q).toMatch(/แอดมินจัดซื้อ-บัญชี/);
+    }
+    expect(best('ส่งหลักฐานการชำระเงินให้ซัพพลายเออร์', ['PROCUREMENT_ADMIN'])).toMatch(/แอดมินจัดซื้อ-บัญชี/);
+    expect(best('ส่งสลิปให้ร้าน', ['PROCUREMENT_ADMIN'])).toMatch(/แอดมินจัดซื้อ-บัญชี/);
+    expect(best('รับบิลที่แอดมินส่งมา', ['FINANCE'])).toMatch(/แอดมินจัดซื้อ-บัญชี/);
   });
 
   test('stale notes replaced by later changes are gone from the manual', () => {
@@ -128,7 +135,7 @@ describe('usage assistant', () => {
     expect(starterQuestions(['ADMIN']).length).toBeLessThanOrEqual(6);
     expect(starterQuestions(['PURCHASING_HEAD'])).toContain('ตั้งผู้อนุมัติแทนตอนลา');
     // Every suggested chip must find an answer
-    const all = ['FOREMAN', 'PM', 'PURCHASING', 'FINANCE', 'OWNER', 'ADMIN'] as const;
+    const all = ['FOREMAN', 'PM', 'PURCHASING', 'PROCUREMENT_ADMIN', 'FINANCE', 'OWNER', 'ADMIN'] as const;
     for (const r of all) for (const q of starterQuestions([r])) expect(searchGuide(index, q, [r]).length, q).toBeGreaterThan(0);
   });
 });

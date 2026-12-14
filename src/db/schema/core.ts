@@ -20,6 +20,8 @@ export const ROLES = [
   'PM',
   'PURCHASING',
   'PURCHASING_HEAD',
+  // แอดมินจัดซื้อ-บัญชี: collects PO papers and supplier bills for accounting, sends payment proof back
+  'PROCUREMENT_ADMIN',
   'FINANCE',
   'GENERAL_MANAGER',
   'OWNER',
