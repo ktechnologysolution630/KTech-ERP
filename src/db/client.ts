@@ -15,6 +15,12 @@ export async function createDb(url: string): Promise<Db> {
     return drizzlePglite(client, { schema });
   }
   const pool = new Pool({ connectionString: url });
+  // An idle connection dropped by the database (restart, maintenance, network blip) emits 'error' on
+  // the pool. Without a listener Node treats it as uncaught and the whole web server crashes, which
+  // users see as "502 Bad Gateway" until Render restarts it. Log it; the pool reconnects on next use.
+  pool.on('error', (err) => {
+    console.error('[db] idle connection error:', err.message);
+  });
   return drizzleNodePg(pool, { schema });
 }
 
