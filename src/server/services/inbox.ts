@@ -614,12 +614,12 @@ export async function getInbox(db: Db, actor: SessionUser): Promise<InboxGroup[]
   if (followsDocs || takesBills) {
     const docs = await vendorDocsCounts(db);
     if (followsDocs) {
-      // A PO waits while its papers are not in, or a bill is still with the admin, or no bill has been sent yet
-      const waiting = docs.poRows.filter((p) => !p.collectedAt || docs.withAdminPoIds.has(p.id) || !docs.handedPoIds.has(p.id));
+      // A PO waits while its papers are not in; accounting records the supplier's bill itself
+      const waiting = docs.poRows.filter((p) => !p.collectedAt);
       if (waiting.length > 0) {
         groups.push({
           key: 'VENDOR_DOCS_TO_FOLLOW',
-          label: 'PO รอรับเอกสาร / ติดตามวางบิลจากซัพพลายเออร์',
+          label: 'PO รอรับเอกสารจากจัดซื้อ',
           count: waiting.length,
           items: waiting.map((p) => ({
             id: p.id,

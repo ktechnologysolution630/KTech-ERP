@@ -1,13 +1,14 @@
 /**
  * ติดตามเอกสาร / วางบิลผู้ขาย: the แอดมินจัดซื้อ-บัญชี sits between purchasing and accounting. For every
- * approved PO (goods or hired work) they collect the papers from purchasing, record the supplier's
- * ใบแจ้งหนี้ / ใบวางบิล and hand it to accounting; accounting takes it in. Once a PV is paid, the
- * admin sends the supplier the proof of payment.
+ * approved PO (goods or hired work) they collect the papers from purchasing. Accounting records the
+ * supplier's ใบแจ้งหนี้ itself (the admin no longer keys bills, user 2026-12-14). Once a PV is paid,
+ * the admin sends the supplier the proof of payment.
  */
 import { and, desc, eq, inArray, isNull, notExists, sql } from 'drizzle-orm';
 import { type Db } from '@/db/client';
 import {
   attachments,
+  invoices,
   payables,
   poDocFollows,
   pos,
@@ -223,6 +224,7 @@ export async function getVendorDocsBoard(db: Db, actor: SessionUser): Promise<Ve
     proofRows(db),
   ]);
   const kinds = await poKinds(db, poRows.map((p) => p.id));
+  const invoiced = await invoicedByPo(db, poRows.map((p) => p.id));
   const sentFiles = await sentFilesOf(db, poRows.filter((p) => p.sentAt).map((p) => p.id));
   const billsByPo = new Map<string, VendorBillRow[]>();
   for (const b of liveBills) {
@@ -258,12 +260,24 @@ export async function getVendorDocsBoard(db: Db, actor: SessionUser): Promise<Ve
         sentFiles: sentFiles.get(p.id) ?? [],
         collectedAt: p.collectedAt,
         bills,
-        billed: bills.reduce((s, b) => s.plus(D(b.amount)), D(0)).toFixed(2),
+        billed: (invoiced.get(p.id) ?? D(0)).toFixed(2),
       };
     }),
     billsSent: liveBills.filter((b) => b.status === 'SENT'),
     proofs: proofs.map((p) => ({ ...p, poNumbers: pvPos.filter((x) => x.pvId === p.id).map((x) => x.number) })),
   };
+}
+
+/** What accounting has booked as ใบแจ้งหนี้ (active AP invoices, gross) on each PO */
+async function invoicedByPo(db: Db, poIds: string[]) {
+  const out = new Map<string, ReturnType<typeof D>>();
+  if (poIds.length === 0) return out;
+  const rows = await db
+    .select({ poId: invoices.poId, gross: invoices.gross })
+    .from(invoices)
+    .where(and(inArray(invoices.poId, poIds), eq(invoices.status, 'ACTIVE')));
+  for (const r of rows) if (r.poId) out.set(r.poId, (out.get(r.poId) ?? D(0)).plus(D(r.gross)));
+  return out;
 }
 
 /** Files purchasing sent with a PO's papers, by PO */
@@ -414,9 +428,9 @@ export interface VendorBillInput {
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-/** บันทึกใบแจ้งหนี้ / วางบิล the supplier gave the admin, with its scans filed on the PO */
+/** A bill notice on the PO, with its scans filed on the PO. Accounting only: the admin no longer records bills */
 export async function recordVendorBill(db: Db, actor: SessionUser, poId: string, input: VendorBillInput) {
-  assertCan(actor, 'vendorDocs.manage');
+  assertCan(actor, 'vendorDocs.accept');
   const po = await followedPo(db, poId);
   if (!ISO_DATE.test(input.billDate)) throw new DomainError('VALIDATION', 'กรุณาใส่วันที่วางบิล');
   if (input.dueDate && !ISO_DATE.test(input.dueDate)) throw new DomainError('VALIDATION', 'วันครบกำหนดไม่ถูกต้อง');
@@ -466,9 +480,9 @@ async function getBill(db: Db, billId: string) {
   return bill;
 }
 
-/** ส่งบัญชี: the admin hands the bill to accounting */
+/** ส่งบัญชี: hands an older bill still held at the admin desk to accounting (accounting only now) */
 export async function sendVendorBill(db: Db, actor: SessionUser, billId: string) {
-  assertCan(actor, 'vendorDocs.manage');
+  assertCan(actor, 'vendorDocs.accept');
   const bill = await getBill(db, billId);
   if (bill.status !== 'WITH_ADMIN') throw new DomainError('INVALID_STATE', 'บิลนี้ส่งบัญชีไปแล้ว');
   await db.update(vendorBillNotices).set({ status: 'SENT', sentAt: new Date(), sentBy: actor.id }).where(eq(vendorBillNotices.id, billId));
