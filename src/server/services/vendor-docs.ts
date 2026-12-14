@@ -7,6 +7,7 @@
 import { and, desc, eq, inArray, isNull, notExists, sql } from 'drizzle-orm';
 import { type Db } from '@/db/client';
 import {
+  attachments,
   payables,
   poDocFollows,
   pos,
@@ -30,6 +31,7 @@ import { logActivity } from './activity';
 import { addAttachment } from './attachments';
 
 /** Folder names the scans are filed under on the PO / PV */
+export const SENT_FOLDER = 'เอกสารจากจัดซื้อ';
 export const BILL_FOLDER = 'ใบแจ้งหนี้ / วางบิล';
 export const PROOF_FOLDER = 'หลักฐานการชำระเงิน';
 
@@ -101,6 +103,12 @@ export interface FollowedPo {
   projectName: string | null;
   gross: string;
   approvedAt: Date | null;
+  /** Purchasing sent the papers in the system (ส่งเอกสารให้แอดมิน) */
+  sentAt: Date | null;
+  sentNote: string;
+  sentByName: string | null;
+  /** Files purchasing attached when sending */
+  sentFiles: { id: string; name: string; url: string }[];
   collectedAt: Date | null;
   bills: VendorBillRow[];
   /** Sum of the live bills recorded against it */
@@ -169,12 +177,16 @@ async function openPoRows(db: Db) {
       approvedAt: pos.approvedAt,
       vendorName: vendors.name,
       projectName: projects.name,
+      sentAt: poDocFollows.sentAt,
+      sentNote: poDocFollows.sentNote,
+      sentByName: users.name,
       collectedAt: poDocFollows.collectedAt,
     })
     .from(pos)
     .innerJoin(vendors, eq(vendors.id, pos.vendorId))
     .leftJoin(projects, eq(projects.id, pos.projectId))
     .leftJoin(poDocFollows, eq(poDocFollows.poId, pos.id))
+    .leftJoin(users, eq(users.id, poDocFollows.sentBy))
     .where(and(inArray(pos.status, [...FOLLOWED_PO_STATUSES]), isNull(poDocFollows.closedAt)))
     .orderBy(desc(pos.approvedAt), desc(pos.createdAt));
 }
@@ -211,6 +223,7 @@ export async function getVendorDocsBoard(db: Db, actor: SessionUser): Promise<Ve
     proofRows(db),
   ]);
   const kinds = await poKinds(db, poRows.map((p) => p.id));
+  const sentFiles = await sentFilesOf(db, poRows.filter((p) => p.sentAt).map((p) => p.id));
   const billsByPo = new Map<string, VendorBillRow[]>();
   for (const b of liveBills) {
     if (!billsByPo.has(b.poId)) billsByPo.set(b.poId, []);
@@ -239,6 +252,10 @@ export async function getVendorDocsBoard(db: Db, actor: SessionUser): Promise<Ve
         projectName: p.projectName,
         gross: p.gross,
         approvedAt: p.approvedAt,
+        sentAt: p.sentAt,
+        sentNote: p.sentNote ?? '',
+        sentByName: p.sentByName,
+        sentFiles: sentFiles.get(p.id) ?? [],
         collectedAt: p.collectedAt,
         bills,
         billed: bills.reduce((s, b) => s.plus(D(b.amount)), D(0)).toFixed(2),
@@ -247,6 +264,22 @@ export async function getVendorDocsBoard(db: Db, actor: SessionUser): Promise<Ve
     billsSent: liveBills.filter((b) => b.status === 'SENT'),
     proofs: proofs.map((p) => ({ ...p, poNumbers: pvPos.filter((x) => x.pvId === p.id).map((x) => x.number) })),
   };
+}
+
+/** Files purchasing sent with a PO's papers, by PO */
+async function sentFilesOf(db: Db, poIds: string[]) {
+  const out = new Map<string, { id: string; name: string; url: string }[]>();
+  if (poIds.length === 0) return out;
+  const rows = await db
+    .select({ id: attachments.id, poId: attachments.entityId, name: attachments.name, url: attachments.url })
+    .from(attachments)
+    .where(and(eq(attachments.entityType, 'PO'), inArray(attachments.entityId, poIds), eq(attachments.folder, SENT_FOLDER)))
+    .orderBy(attachments.createdAt);
+  for (const r of rows) {
+    if (!out.has(r.poId)) out.set(r.poId, []);
+    out.get(r.poId)!.push({ id: r.id, name: r.name, url: r.url });
+  }
+  return out;
 }
 
 /** Counts for the inbox: what waits on the admin, and what waits on accounting */
@@ -262,6 +295,8 @@ export async function vendorDocsCounts(db: Db) {
   ]);
   return {
     poRows,
+    /** Approved POs whose papers purchasing has not sent, and the admin has not taken in either */
+    toSend: poRows.filter((p) => !p.sentAt && !p.collectedAt),
     sent,
     proofs,
     /** POs with a bill the admin still holds */
@@ -285,6 +320,52 @@ async function upsertFollow(db: Db, poId: string, set: Partial<typeof poDocFollo
     .insert(poDocFollows)
     .values({ poId, ...set })
     .onConflictDoUpdate({ target: poDocFollows.poId, set });
+}
+
+/** Where a PO's papers stand, for its page */
+export async function getPoDocFollow(db: Db, poId: string) {
+  const [row] = await db
+    .select({ follow: poDocFollows, sentByName: users.name })
+    .from(poDocFollows)
+    .leftJoin(users, eq(users.id, poDocFollows.sentBy))
+    .where(eq(poDocFollows.poId, poId))
+    .limit(1);
+  if (!row) return null;
+  return { ...row.follow, sentByName: row.sentByName };
+}
+
+/**
+ * ส่งเอกสารให้แอดมิน: purchasing hands the PO's papers (signed PO, quotation…) to the แอดมินจัดซื้อ-บัญชี
+ * in the system. The files are filed on the PO. Sending again (more papers) puts the PO back in front of
+ * the admin to take in, and back on the follow-up list if it had been closed.
+ */
+export async function sendPoDocsToAdmin(db: Db, actor: SessionUser, poId: string, input: { note?: string; files?: File[] }) {
+  assertCan(actor, 'po.manage');
+  const po = await followedPo(db, poId);
+  const files = (input.files ?? []).filter((f) => f.size > 0);
+  const note = (input.note ?? '').trim().slice(0, 500);
+  if (files.length === 0 && !note) throw new DomainError('VALIDATION', 'แนบไฟล์เอกสาร หรือพิมพ์หมายเหตุ (เช่น ส่งตัวจริงให้แล้ว) ก่อนกดส่ง');
+  for (const file of files) {
+    await addAttachment(db, actor, { entityType: 'PO', entityId: poId, file, folder: SENT_FOLDER });
+  }
+  await upsertFollow(db, poId, {
+    sentAt: new Date(),
+    sentBy: actor.id,
+    sentNote: note,
+    collectedAt: null,
+    collectedBy: null,
+    closedAt: null,
+    closedBy: null,
+  });
+  await logActivity(db, {
+    entityType: 'PO',
+    entityId: poId,
+    action: 'vendorDocs.sentToAdmin',
+    userId: actor.id,
+    actor,
+    note: [files.length ? `${files.length} ไฟล์` : '', note].filter(Boolean).join(' · ') || undefined,
+    data: { poNumber: po.number },
+  });
 }
 
 /** รับเอกสารจากจัดซื้อแล้ว: the PO's papers are with the admin */

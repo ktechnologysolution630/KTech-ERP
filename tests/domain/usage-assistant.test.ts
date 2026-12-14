@@ -62,6 +62,15 @@ describe('usage assistant', () => {
     expect(best('ส่งหลักฐานการชำระเงินให้ซัพพลายเออร์', ['PROCUREMENT_ADMIN'])).toMatch(/แอดมินจัดซื้อ-บัญชี/);
     expect(best('ส่งสลิปให้ร้าน', ['PROCUREMENT_ADMIN'])).toMatch(/แอดมินจัดซื้อ-บัญชี/);
     expect(best('รับบิลที่แอดมินส่งมา', ['FINANCE'])).toMatch(/แอดมินจัดซื้อ-บัญชี/);
+    // จัดซื้อส่งเอกสาร PO ให้แอดมินในระบบ
+    for (const [q, roles] of [
+      ['ส่งเอกสาร PO ให้แอดมิน', ['PURCHASING']],
+      ['จัดซื้อส่งไฟล์ PO ยังไง', ['PURCHASING']],
+      ['ได้เอกสาร PO จากจัดซื้อแล้ว ได้จากไหน', ['PROCUREMENT_ADMIN']],
+      ['รับเอกสารที่จัดซื้อส่งมา', ['PROCUREMENT_ADMIN']],
+    ] as const) {
+      expect(best(q, [...roles]), q).toBe('จัดซื้อส่งเอกสาร PO ให้แอดมิน');
+    }
   });
 
   test('stale notes replaced by later changes are gone from the manual', () => {

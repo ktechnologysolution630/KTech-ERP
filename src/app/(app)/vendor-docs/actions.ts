@@ -12,6 +12,7 @@ import {
   markPoDocsCollected,
   recordVendorBill,
   reopenPoDocFollow,
+  sendPoDocsToAdmin,
   sendVendorBill,
 } from '@/server/services/vendor-docs';
 
@@ -26,6 +27,17 @@ function back(fd: FormData) {
 
 async function run(fd: FormData, work: () => Promise<unknown>) {
   await returnOnRefusal(back(fd), work);
+  revalidatePath('/vendor-docs');
+  revalidatePath('/inbox');
+}
+
+/** จัดซื้อส่งเอกสาร PO ให้แอดมิน, from the PO page */
+export async function sendPoDocsAction(fd: FormData) {
+  const actor = await requireWriter();
+  const db = await getDb();
+  const poId = text(fd, 'poId');
+  await returnOnRefusal(`/po/${poId}`, () => sendPoDocsToAdmin(db, actor, poId, { note: text(fd, 'note'), files: files(fd) }));
+  revalidatePath(`/po/${poId}`);
   revalidatePath('/vendor-docs');
   revalidatePath('/inbox');
 }

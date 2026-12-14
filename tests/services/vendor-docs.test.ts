@@ -13,6 +13,7 @@ import {
   markPaymentProofSent,
   markPoDocsCollected,
   recordVendorBill,
+  sendPoDocsToAdmin,
   sendVendorBill,
 } from '@/server/services/vendor-docs';
 import { seedBasics, type SeededBasics } from '../helpers/fixtures';
@@ -62,6 +63,37 @@ describe('แอดมินจัดซื้อ-บัญชี: PO papers, su
     expect(can(f.users.finance, 'vendorDocs.accept')).toBe(true);
     expect(hiddenMenusForRole('PROCUREMENT_ADMIN')).not.toContain('PUR_VENDOR_DOCS');
     expect(hiddenMenusForRole('FOREMAN')).toContain('PUR_VENDOR_DOCS');
+  });
+
+  it('purchasing sends the PO papers to the admin in the system; the admin takes them in', async () => {
+    const po = await approvedPo();
+    const toSend = async (u: SessionUser) => (await getInbox(db, u)).find((g) => g.key === 'PO_DOCS_TO_SEND')?.items.map((i) => i.id) ?? [];
+    expect(await toSend(f.users.buyer)).toContain(po.id);
+    expect(await toSend(docAdmin)).not.toContain(po.id);
+
+    await expect(sendPoDocsToAdmin(db, docAdmin, po.id, { note: 'x' })).rejects.toMatchObject({ status: 403 });
+    await expect(sendPoDocsToAdmin(db, f.users.buyer, po.id, {})).rejects.toThrow('แนบไฟล์');
+
+    const signed = new File([new Uint8Array([1, 2, 3])], 'po-signed.pdf', { type: 'application/pdf' });
+    await sendPoDocsToAdmin(db, f.users.buyer, po.id, { note: 'ใบเสนอราคาแนบด้วย', files: [signed] });
+    expect(await toSend(f.users.buyer)).not.toContain(po.id);
+
+    let card = (await getVendorDocsBoard(db, docAdmin)).pos.find((p) => p.id === po.id)!;
+    expect(card.sentAt).not.toBeNull();
+    expect(card.sentNote).toBe('ใบเสนอราคาแนบด้วย');
+    expect(card.sentFiles.map((x) => x.name)).toEqual(['po-signed.pdf']);
+    expect(card.collectedAt).toBeNull();
+    expect((await getInbox(db, docAdmin)).find((g) => g.key === 'VENDOR_DOCS_TO_FOLLOW')?.items.find((i) => i.id === po.id)?.title).toContain('จัดซื้อส่งเอกสารแล้ว');
+
+    await markPoDocsCollected(db, docAdmin, po.id);
+    card = (await getVendorDocsBoard(db, docAdmin)).pos.find((p) => p.id === po.id)!;
+    expect(card.collectedAt).not.toBeNull();
+
+    // More papers later: back in front of the admin to take in
+    await sendPoDocsToAdmin(db, f.users.buyer, po.id, { note: 'ใบส่งของเพิ่ม' });
+    card = (await getVendorDocsBoard(db, docAdmin)).pos.find((p) => p.id === po.id)!;
+    expect(card.collectedAt).toBeNull();
+    expect(card.sentFiles).toHaveLength(1);
   });
 
   it('approved PO → papers collected → bill recorded with its scan → accounting takes it in → closed', async () => {

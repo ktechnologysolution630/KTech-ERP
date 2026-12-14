@@ -44,6 +44,7 @@ export type InboxKey =
   | 'WHT_TO_ISSUE'
   | 'SO_TO_INVOICE'
   | 'TI_TO_COLLECT'
+  | 'PO_DOCS_TO_SEND'
   | 'VENDOR_DOCS_TO_FOLLOW'
   | 'VENDOR_BILLS_TO_ACCEPT'
   | 'PROOF_TO_SEND'
@@ -536,6 +537,26 @@ export async function getInbox(db: Db, actor: SessionUser): Promise<InboxGroup[]
     }
   }
 
+  // 8b2. Purchasing: approved POs whose papers have not gone to the แอดมินจัดซื้อ-บัญชี yet
+  if (can(actor, 'po.manage')) {
+    const { toSend } = await vendorDocsCounts(db);
+    if (toSend.length > 0) {
+      groups.push({
+        key: 'PO_DOCS_TO_SEND',
+        label: 'PO อนุมัติแล้ว รอส่งเอกสารให้แอดมิน',
+        count: toSend.length,
+        items: toSend.map((p) => ({
+          id: p.id,
+          number: p.number,
+          title: p.vendorName,
+          href: `/po/${p.id}#send-docs`,
+          amount: p.gross,
+          date: p.approvedAt ? formatThaiDate(p.approvedAt) : '',
+        })),
+      });
+    }
+  }
+
   // 8c. แอดมินจัดซื้อ-บัญชี: POs whose papers or supplier bill are still to come, bills waiting on accounting,
   // and paid PVs whose proof has not gone to the supplier
   const followsDocs = can(actor, 'vendorDocs.manage');
@@ -553,7 +574,7 @@ export async function getInbox(db: Db, actor: SessionUser): Promise<InboxGroup[]
           items: waiting.map((p) => ({
             id: p.id,
             number: p.number,
-            title: `${p.vendorName}${p.collectedAt ? '' : ' · รอรับเอกสารจากจัดซื้อ'}`,
+            title: `${p.vendorName}${p.collectedAt ? '' : p.sentAt ? ' · จัดซื้อส่งเอกสารแล้ว รอรับ' : ' · รอจัดซื้อส่งเอกสาร'}`,
             href: `/vendor-docs?tab=po&q=${encodeURIComponent(p.number)}`,
             amount: p.gross,
             date: p.approvedAt ? formatThaiDate(p.approvedAt) : '',
