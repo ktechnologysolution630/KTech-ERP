@@ -48,6 +48,7 @@ export type InboxKey =
   | 'PO_DOCS_TO_SEND'
   | 'VENDOR_DOCS_TO_FOLLOW'
   | 'VENDOR_BILLS_TO_ACCEPT'
+  | 'VENDOR_DOCS_TO_INVOICE'
   | 'PROOF_TO_SEND'
   | 'MY_REJECTED'
   | 'CLOSE_SHORT_TO_APPROVE';
@@ -611,7 +612,8 @@ export async function getInbox(db: Db, actor: SessionUser): Promise<InboxGroup[]
   // and paid PVs whose proof has not gone to the supplier
   const followsDocs = can(actor, 'vendorDocs.manage');
   const takesBills = can(actor, 'vendorDocs.accept');
-  if (followsDocs || takesBills) {
+  const recordsInvoices = can(actor, 'invoice.manage');
+  if (followsDocs || takesBills || recordsInvoices) {
     const docs = await vendorDocsCounts(db);
     if (followsDocs) {
       // A PO waits while its papers are not in; accounting records the supplier's bill itself
@@ -643,6 +645,29 @@ export async function getInbox(db: Db, actor: SessionUser): Promise<InboxGroup[]
             href: `/vendor-docs?tab=proof&q=${encodeURIComponent(pv.number)}`,
             amount: pv.net,
             date: pv.paidAt ? formatThaiDate(pv.paidAt) : '',
+          })),
+        });
+      }
+    }
+    // The admin took the papers in: the PO goes on to accounting to record the ใบแจ้งหนี้ / วางบิล
+    // (skip POs already listed above as received on credit or paid in cash)
+    if (recordsInvoices) {
+      const listed = new Set(
+        groups.filter((g) => g.key === 'PO_TO_BILL' || g.key === 'PAID_TO_TAX_INVOICE').flatMap((g) => g.items.map((i) => i.id)),
+      );
+      const toInvoice = docs.toInvoice.filter((p) => !listed.has(p.id));
+      if (toInvoice.length > 0) {
+        groups.push({
+          key: 'VENDOR_DOCS_TO_INVOICE',
+          label: 'แอดมินรับเอกสารแล้ว รอบัญชีบันทึกใบแจ้งหนี้ / วางบิล',
+          count: toInvoice.length,
+          items: toInvoice.map((p) => ({
+            id: p.id,
+            number: p.number,
+            title: p.vendorName,
+            href: `/invoices/new?poId=${p.id}`,
+            amount: p.gross,
+            date: p.collectedAt ? formatThaiDate(p.collectedAt) : '',
           })),
         });
       }

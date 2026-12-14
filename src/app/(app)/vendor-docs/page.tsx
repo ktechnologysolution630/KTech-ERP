@@ -24,7 +24,7 @@ import {
   sendBillAction,
 } from './actions';
 
-type Tab = 'po' | 'finance' | 'proof';
+type Tab = 'po' | 'invoice' | 'finance' | 'proof';
 
 const PAY_METHOD_LABELS: Record<string, string> = { TRANSFER: 'โอน', CHEQUE: 'เช็ค', CASH: 'เงินสด' };
 
@@ -65,16 +65,20 @@ export default async function VendorDocsPage({
   const canAccept = can(actor, 'vendorDocs.accept');
   const canOpenPv = can(actor, 'pv.manage');
   const canRecordInvoice = can(actor, 'invoice.manage');
-  const tab: Tab = sp.tab === 'finance' || sp.tab === 'proof' || sp.tab === 'po' ? sp.tab : canManage ? 'po' : 'finance';
+  const tab: Tab =
+    sp.tab === 'finance' || sp.tab === 'proof' || sp.tab === 'po' || sp.tab === 'invoice' ? sp.tab : canManage ? 'po' : 'invoice';
   const q = (sp.q ?? '').trim();
 
   const pos = board.pos.filter((p) => matches(q, p.number, p.vendorName, p.projectName));
+  const toInvoice = board.toInvoice.filter((p) => matches(q, p.number, p.vendorName, p.projectName));
+  const waitingOnAccounting = new Set(board.toInvoice.map((p) => p.id));
   const sent = board.billsSent.filter((b) => matches(q, b.poNumber, b.vendorName, b.projectName, b.billNo));
   const proofs = board.proofs.filter((p) => matches(q, p.number, p.vendorName, ...p.poNumbers));
 
   // The admin no longer records bills; the ส่งบัญชีแล้ว tab only shows while older bills are still waiting
   const tabs: { key: Tab; label: string; count: number }[] = [
     { key: 'po', label: 'PO รอเอกสาร', count: board.pos.length },
+    { key: 'invoice', label: 'รับเอกสารแล้ว รอบัญชีบันทึกใบแจ้งหนี้', count: board.toInvoice.length },
     ...(board.billsSent.length > 0 || tab === 'finance'
       ? [{ key: 'finance' as Tab, label: 'บิลเก่า ส่งบัญชีแล้ว รอบัญชีรับ', count: board.billsSent.length }]
       : []),
@@ -88,7 +92,7 @@ export default async function VendorDocsPage({
       <div>
         <h1 className="text-xl font-bold text-slate-900">ติดตามเอกสาร / วางบิลผู้ขาย</h1>
         <p className="mt-1 text-xs text-slate-600">
-          จัดซื้อส่งเอกสาร PO มาในระบบ → แอดมินรับเอกสาร → บัญชีบันทึกใบแจ้งหนี้เอง → บัญชีจ่ายเงิน → แอดมินส่งหลักฐานการชำระเงินให้ซัพพลายเออร์
+          จัดซื้อส่งเอกสาร PO มาในระบบ → แอดมินกดรับเอกสาร งานไปรอที่บัญชีเอง → บัญชีบันทึกใบแจ้งหนี้ / วางบิล แล้วจ่ายเงิน → งานกลับมารอแอดมินส่งหลักฐานการชำระเงินให้ซัพพลายเออร์
         </p>
       </div>
 
@@ -111,7 +115,26 @@ export default async function VendorDocsPage({
         </form>
       </div>
 
-      {tab === 'po' && <PoTab pos={pos} canManage={canManage} canAccept={canAccept} canRecordInvoice={canRecordInvoice} />}
+      {tab === 'po' && (
+        <PoTab
+          pos={pos}
+          canManage={canManage}
+          canAccept={canAccept}
+          canRecordInvoice={canRecordInvoice}
+          waitingOnAccounting={waitingOnAccounting}
+          emptyText="ไม่มี PO ที่ต้องติดตามเอกสาร"
+        />
+      )}
+      {tab === 'invoice' && (
+        <PoTab
+          pos={toInvoice}
+          canManage={false}
+          canAccept={canAccept}
+          canRecordInvoice={canRecordInvoice}
+          waitingOnAccounting={waitingOnAccounting}
+          emptyText="ไม่มี PO ที่รอบัญชีบันทึกใบแจ้งหนี้"
+        />
+      )}
       {tab === 'finance' && <FinanceTab bills={sent} canAccept={canAccept} canManage={canManage} />}
       {tab === 'proof' && <ProofTab proofs={proofs} canManage={canManage} canOpenPv={canOpenPv} />}
     </div>
@@ -123,13 +146,17 @@ function PoTab({
   canManage,
   canAccept,
   canRecordInvoice,
+  waitingOnAccounting,
+  emptyText,
 }: {
   pos: FollowedPo[];
   canManage: boolean;
   canAccept: boolean;
   canRecordInvoice: boolean;
+  waitingOnAccounting: Set<string>;
+  emptyText: string;
 }) {
-  if (pos.length === 0) return <Empty text="ไม่มี PO ที่ต้องติดตามเอกสาร" />;
+  if (pos.length === 0) return <Empty text={emptyText} />;
   return (
     <div className="space-y-3">
       {canManage && (
@@ -154,6 +181,11 @@ function PoTab({
                     {po.number}
                   </Link>
                   <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-700">{PO_KIND_LABELS[po.kind]}</span>
+                  {waitingOnAccounting.has(po.id) && (
+                    <span className="rounded-full border border-violet-300 bg-violet-50 px-2 py-0.5 text-[11px] text-violet-800">
+                      ส่งต่อบัญชีแล้ว รอบันทึกใบแจ้งหนี้
+                    </span>
+                  )}
                   {po.collectedAt ? (
                     <span className="rounded-full border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[11px] text-emerald-800">
                       รับเอกสารจากจัดซื้อแล้ว {formatThaiDate(po.collectedAt)}
