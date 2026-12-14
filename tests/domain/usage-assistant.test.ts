@@ -143,6 +143,12 @@ describe('usage assistant', () => {
   test('starter questions follow the position', () => {
     expect(starterQuestions(['FOREMAN'])).toContain('รับของหน้างานยังไง');
     expect(starterQuestions(['FINANCE'])).toContain('จ่ายเงินค่าของตาม PO');
+    expect(searchGuide(index, 'จ่ายเงินสดแล้วบันทึกใบกำกับภาษี', ['FINANCE']).slice(0, 3).map((m) => m.topic.title)).toContain(
+      'เงินสดกับเครดิต: จ่ายเงินสดแล้วต้องบันทึกใบกำกับภาษี และเครดิต 0 วันต้องรับของก่อนจ่าย',
+    );
+    expect(searchGuide(index, 'เครดิต 0 วันต้องรับของก่อนไหม', ['FINANCE']).slice(0, 3).map((m) => m.topic.title)).toContain(
+      'เงินสดกับเครดิต: จ่ายเงินสดแล้วต้องบันทึกใบกำกับภาษี และเครดิต 0 วันต้องรับของก่อนจ่าย',
+    );
     expect(starterQuestions(['PM'])).toContain('PM ตรวจใบขอเบิก PRV');
     expect(starterQuestions(['ADMIN']).length).toBeLessThanOrEqual(6);
     expect(starterQuestions(['PURCHASING_HEAD'])).toContain('ตั้งผู้อนุมัติแทนตอนลา');

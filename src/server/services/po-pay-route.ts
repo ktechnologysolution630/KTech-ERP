@@ -36,11 +36,12 @@ export async function goodsPoIds(db: Db, poIds: string[]): Promise<Set<string>> 
 }
 
 /**
- * A PO bought on credit (เครดิต N วัน): finance pays it only after the goods arrive, the vendor's bill is
- * recorded, and the credit days run out. It never sits on the PV menu straight after approval.
+ * A PO bought on credit (เครดิต N วัน, 0 days included): finance pays it only after the goods arrive, the
+ * vendor's bill is recorded, and the credit days run out. It never sits on the PV menu straight after
+ * approval; paying before the goods arrive is เงินสด / จ่ายก่อนรับของ (PREPAID).
  */
-export function isOnCredit(po: { paymentType: string; creditDays: number | null }): boolean {
-  return po.paymentType === 'CREDIT' && (po.creditDays ?? 0) > 0;
+export function isOnCredit(po: { paymentType: string; creditDays?: number | null }): boolean {
+  return po.paymentType === 'CREDIT';
 }
 
 export async function isGoodsPo(db: Db, poId: string): Promise<boolean> {
@@ -141,7 +142,7 @@ export async function requestGoodsPoPayment(db: Db, actor: SessionUser, poId: st
     if (isOnCredit(po)) {
       throw new DomainError(
         'PO_ON_CREDIT',
-        `${po.number} เป็น PO เครดิต ${po.creditDays} วัน ให้รับของและบันทึกใบวางบิลก่อน ระบบจะขึ้นรอทำจ่ายเมื่อครบกำหนด`,
+        `${po.number} เป็น PO เครดิต ${po.creditDays ?? 0} วัน ให้รับของและบันทึกใบวางบิลก่อน ระบบจะขึ้นรอทำจ่ายเมื่อครบกำหนด`,
         409,
       );
     }
