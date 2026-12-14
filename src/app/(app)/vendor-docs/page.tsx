@@ -407,6 +407,22 @@ function ProofTab({
               </div>
             </div>
           </div>
+          <div className="mt-3 rounded-lg border border-emerald-100 bg-emerald-50/50 px-3 py-2 text-xs text-slate-700">
+            <span className="font-medium">ไฟล์จากบัญชี (Pay-in / สลิปโอน)</span>
+            {pv.pvFiles.length > 0 ? (
+              <ul className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+                {pv.pvFiles.map((f) => (
+                  <li key={f.id}>
+                    <a href={f.url} target="_blank" rel="noreferrer" className="text-blue-700 hover:underline">
+                      {f.name}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <span className="text-slate-500"> · บัญชียังไม่ได้แนบไฟล์ที่ใบสำคัญจ่าย</span>
+            )}
+          </div>
           {canManage && (
             <form action={proofSentAction} className="mt-3 grid grid-cols-1 gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 sm:grid-cols-3">
               <input type="hidden" name="tab" value="proof" />
@@ -420,7 +436,7 @@ function ProofTab({
                 <input name="note" className={field} />
               </label>
               <label className="text-[11px] text-slate-600">
-                แนบสลิป / หลักฐาน
+                แนบสลิป / หลักฐานเพิ่ม (ไม่ต้องแนบซ้ำถ้าใช้ไฟล์จากบัญชี)
                 <input type="file" name="files" multiple accept="image/*,application/pdf" className="block w-full text-xs" />
               </label>
               <div className="sm:col-span-3">

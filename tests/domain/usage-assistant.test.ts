@@ -81,6 +81,13 @@ describe('usage assistant', () => {
 
     expect(best('ปุ่มบันทึกใบแจ้งหนี้อยู่ตรงไหน', ['FINANCE'])).toMatch(/ส่งต่อไปรอที่บัญชีเอง|แอดมินจัดซื้อ-บัญชี/);
 
+    for (const [q, roles] of [
+      ['ไฟล์ Pay-in จากบัญชีอยู่ไหน', ['PROCUREMENT_ADMIN']],
+      ['แนบไฟล์ payin ใน PV แล้วแอดมินเห็นไหม', ['FINANCE']],
+    ] as const) {
+      expect(best(q, [...roles]), q).toMatch(/Pay-in/);
+    }
+
     // จัดซื้อส่งเอกสาร PO ให้แอดมินในระบบ
     for (const [q, roles] of [
       ['ส่งเอกสาร PO ให้แอดมิน', ['PURCHASING']],
