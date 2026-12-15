@@ -63,15 +63,23 @@ export function estimateSteelWeight(description: string): WeightEstimate | null 
       return { unit: 'แผ่น', kgPerUnit: kg, basis: `หนา ${t} มม. แผ่น 4×8 ฟุต` };
     }
   }
-  const bar = d.match(/(?:db|rb|sd\s*\d*|sr\s*\d*|dia\.?|ø|⌀)\s*(\d+(?:\.\d+)?)/);
-  if (bar && /db|rb|sd|sr|dia|ø|⌀|เหล็กเส้น|ข้ออ้อย|เส้นกลม/.test(d)) {
-    const dia = num(bar[1]);
-    // SD/SR 40 is a grade: take the size after "dia" when both are written
-    const size = d.match(/dia\.?\s*(\d+(?:\.\d+)?)/) ? num(d.match(/dia\.?\s*(\d+(?:\.\d+)?)/)![1]) : dia;
+  // Size after Ø / dia / DB / RB first: in "SD 40 Ø 12" or "SR 24 Ø 6" the number after SD/SR is the grade
+  const sized = d.match(/(?:ø|⌀|dia\.?|(?<![a-z])db|(?<![a-z])rb)\s*(\d+(?:\.\d+)?)/);
+  const graded = d.match(/(?:sd|sr)\s*-?\s*(\d+)\s*[-/,]?\s*(\d+(?:\.\d+)?)\s*(?:มม|mm)/);
+  const lone = d.match(/(?:sd|sr)\s*(\d+(?:\.\d+)?)(?!\s*\d)/);
+  const sizeText = sized?.[1] ?? graded?.[2] ?? (lone && !/^(24|30|40|50)$/.test(lone[1]) ? lone[1] : undefined);
+  if (sizeText && /db|rb|sd|sr|dia|ø|⌀|เหล็กเส้น|ข้ออ้อย|เส้นกลม/.test(d)) {
+    const size = num(sizeText);
     if (size >= 6 && size <= 40) {
       const kg = r3(((size * size) / 162) * REBAR_BAR_M);
       return { unit: 'เส้น', kgPerUnit: kg, basis: `เหล็กเส้น ⌀${size} มม. ยาว ${REBAR_BAR_M} ม.` };
     }
+  }
+  // Any section that states its weight per metre (w=5.50 kg/m), e.g. C-channel or lip channel
+  const w = d.match(/w\s*=?\s*(\d+(?:[.,]\d+)?)\s*(?:kg|กก)\.?\s*\/\s*(?:m|ม)/);
+  if (w) {
+    const perM = num(w[1]);
+    if (perM > 0) return { unit: 'เส้น', kgPerUnit: r3(perM * SECTION_BAR_M), basis: `${perM} กก./ม. ยาว ${SECTION_BAR_M} ม.` };
   }
   return null;
 }
@@ -166,6 +174,8 @@ export interface CountEstimate {
   askPerNew?: boolean;
   /** When askPerNew: a standard value of old units one new unit covers (1 ถุง ≈ 1.85 ตร.ม.), still editable */
   perNew?: number;
+  /** The value is a general guess (kind of work not recognised): filled in but left for the person to tick */
+  guess?: boolean;
   /** How it was worked out, for the person to check */
   basis: string;
 }
@@ -212,7 +222,32 @@ export function estimateBricksPerM2(description: string): CountEstimate | null {
 }
 
 /** Sheets, boards and paint whose names hold "ซีเมนต์" but are not bought as bagged cement */
-const NOT_BAGGED = /ไฟเบอร์\s*ซีเมนต์|fib(?:er|re)\s*-?\s*cement|ซีเมนต์บอร์ด|cement\s*board|ทาสี|สีทา|สีรองพื้น|สีน้ำ|สีย้อม|ซิด[ดี]ิ้ง|siding|ไม้/i;
+const NOT_BAGGED = /ไฟเบอร์\s*ซีเมนต์|fib(?:er|re)\s*-?\s*cement|ซีเมนต์บอร์ด|cement\s*board|ทาสี|สีทา|สีรองพื้น|สีน้ำ|สีย้อม|ซิด[ดี]ิ้ง|siding|ไม้|แผ่นซีเมนต์|แผ่นคอนกรีต|ทางเท้า|กระเบื้อง/i;
+
+/** Ready-made cement or concrete slabs bought by the piece (แผ่นซีเมนต์ทางเท้า 40 x 40 ซม.) */
+const SLAB = /แผ่นซีเมนต์|แผ่นคอนกรีต|แผ่นปูทางเท้า|ทางเท้า|paver/i;
+
+/** Two sizes written as "40 x 40 cm", "0.15 x 0.10 ม." or "300x300 มม.", in metres */
+function sizePairM(d: string): [number, number] | null {
+  const m = d.match(/(\d+(?:[.,]\d+)?)\s*[x×*]\s*(\d+(?:[.,]\d+)?)(?:\s*[x×*]\s*(\d+(?:[.,]\d+)?))?\s*(ซม|ซ\.ม|cm|มม|ม\.ม|mm|ม|m)?/i);
+  if (!m) return null;
+  const [a, b] = [num(m[1]), num(m[2])];
+  const u = (m[4] ?? '').toLowerCase();
+  const scale = /มม|ม\.ม|mm/.test(u) ? 0.001 : /ซม|ซ\.ม|cm/.test(u) ? 0.01 : /^(ม|m)$/.test(u) ? 1 : Math.max(a, b) > 3 ? 0.01 : 1;
+  const out: [number, number] = [a * scale, b * scale];
+  return out[0] > 0 && out[1] > 0 ? out : null;
+}
+
+/** Slabs in one ตร.ม. for a BOQ row about ready-made cement slabs, from their size */
+export function estimateSlabsPerM2(description: string): CountEstimate | null {
+  const d = description.toLowerCase();
+  if (!SLAB.test(d)) return null;
+  const size = sizePairM(d);
+  if (!size) return null;
+  const per = Math.round((1 / (size[0] * size[1])) * 100) / 100;
+  const cm = size.map((v) => Math.round(v * 1000) / 10);
+  return { unit: 'แผ่น', newPerOld: per, basis: `แผ่น ${cm[0]}×${cm[1]} ซม. ≈ ${per} แผ่น/ตร.ม.` };
+}
 
 /** Ready-mixed mortar on a wall or floor: about 18 kg for each ตร.ม. at 1 cm thick */
 const MORTAR_KG_PER_M2_CM = 18;
@@ -238,6 +273,9 @@ function m2PerCementBag(d: string): { m2: number; basis: string } | null {
     const aac = /มวลเบา|aac/.test(d);
     work = aac ? 'ฉาบอิฐมวลเบา' : 'ฉาบปูน';
     cm = aac ? 1 : 1.5;
+  } else if (/สลัด|สาด|spray|tyrolean/.test(d)) {
+    work = 'ปูนสลัด/สาดผิว';
+    cm = 1;
   } else if (/ขัดมัน|ขัดหยาบ|ปรับระดับ|เทปูน|ทับหน้า|topping|screed|พื้น/.test(d)) {
     work = /ขัดมัน/.test(d) ? 'ผิวซีเมนต์ขัดมัน/ปรับระดับ' : 'ปูนปรับระดับพื้น';
     cm = 2.5;
@@ -247,6 +285,33 @@ function m2PerCementBag(d: string): { m2: number; basis: string } | null {
   const kg = MORTAR_KG_PER_M2_CM * cm;
   const m2 = Math.round((CEMENT_BAG_KG / kg) * 100) / 100;
   return { m2, basis: `${work} หนา ${cm} ซม. ใช้ปูนราว ${kg} กก./ตร.ม. → 1 ถุง (${CEMENT_BAG_KG} กก.) ≈ ${m2} ตร.ม.` };
+}
+
+/** Mortar is about 1,800 kg per ลบ.ม. (18 kg per ตร.ม. per cm) */
+const MORTAR_KG_PER_M3 = MORTAR_KG_PER_M2_CM * 100;
+
+/**
+ * Metres one 50 kg bag makes for cement work counted by length: a moulding (บัวปูนปั้น 0.15 x 0.10 ม.)
+ * from its section; a concrete drain finish (ราง ... ขัดมัน) from its inside surface at 1 cm,
+ * 0.30 × 0.30 ม. when no size is written. Null when the kind of work is not known.
+ */
+function metresPerCementBag(d: string): { m: number; basis: string } | null {
+  const size = sizePairM(d);
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  if (/ราง|drain|รางระบาย/.test(d) && /ขัดมัน|ฉาบ|ผิวซีเมนต์|ปูน/.test(d)) {
+    const [w, h] = size ?? [0.3, 0.3];
+    const area = w + 2 * h;
+    const kg = r2(area * MORTAR_KG_PER_M2_CM * 1);
+    const m = r2(CEMENT_BAG_KG / kg);
+    return { m, basis: `รางกว้าง ${w} ลึก ${h} ม.${size ? '' : ' (ขนาดทั่วไป)'} ผิวด้านใน ${r2(area)} ตร.ม./ม. หนา 1 ซม. ≈ ${kg} กก./ม. → 1 ถุง ≈ ${m} ม.` };
+  }
+  if (size && /บัว|ปูนปั้น|คิ้ว|moulding|molding|cornice/.test(d)) {
+    const kg = r2(size[0] * size[1] * MORTAR_KG_PER_M3);
+    if (!(kg > 0)) return null;
+    const m = r2(CEMENT_BAG_KG / kg);
+    return { m, basis: `หน้าตัด ${size[0]}×${size[1]} ม. ≈ ${kg} กก./ม. → 1 ถุง ≈ ${m} ม.` };
+  }
+  return null;
 }
 
 /**
@@ -259,7 +324,33 @@ export function estimateCementBags(description: string, unit: string, isKg: bool
   if (isKg) return { unit: 'ถุง', newPerOld: 1 / CEMENT_BAG_KG, basis: `1 ถุง = ${CEMENT_BAG_KG} กก.` };
   if (isTon) return { unit: 'ถุง', newPerOld: 1000 / CEMENT_BAG_KG, basis: `1 ตัน = ${1000 / CEMENT_BAG_KG} ถุง (ถุงละ ${CEMENT_BAG_KG} กก.)` };
   if (!unit.trim()) return null;
-  const cover = sameUnit(unit, 'ตร.ม.') ? m2PerCementBag(description.toLowerCase()) : null;
-  if (cover) return { unit: 'ถุง', newPerOld: null, askPerNew: true, perNew: cover.m2, basis: cover.basis };
+  const d = description.toLowerCase();
+  const area = sameUnit(unit, 'ตร.ม.') ? m2PerCementBag(d) : null;
+  if (area) return { unit: 'ถุง', newPerOld: null, askPerNew: true, perNew: area.m2, basis: area.basis };
+  const length = sameUnit(unit, 'ม.') ? metresPerCementBag(d) : null;
+  if (length) return { unit: 'ถุง', newPerOld: null, askPerNew: true, perNew: length.m, basis: length.basis };
+  // Kind of work not recognised: a general guess, filled in for the person to check and tick
+  const guessKg = MORTAR_KG_PER_M2_CM * 1.5;
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  if (sameUnit(unit, 'ตร.ม.')) {
+    const m2 = r2(CEMENT_BAG_KG / guessKg);
+    return { unit: 'ถุง', newPerOld: null, askPerNew: true, perNew: m2, guess: true, basis: `ค่าประมาณทั่วไป: ผิวปูนหนา 1.5 ซม. ≈ ${guessKg} กก./ตร.ม. → 1 ถุง ≈ ${m2} ตร.ม. ตรวจแล้วติ๊กเอง` };
+  }
+  if (sameUnit(unit, 'ม.')) {
+    const kg = r2(guessKg * 0.3);
+    const m = r2(CEMENT_BAG_KG / kg);
+    return { unit: 'ถุง', newPerOld: null, askPerNew: true, perNew: m, guess: true, basis: `ค่าประมาณทั่วไป: ผิวปูนกว้าง 0.30 ม. หนา 1.5 ซม. ≈ ${kg} กก./ม. → 1 ถุง ≈ ${m} ม. ตรวจแล้วติ๊กเอง` };
+  }
+  if (sameUnit(unit, 'ลบ.ม.')) {
+    const per = r2(MORTAR_KG_PER_M3 / CEMENT_BAG_KG);
+    return { unit: 'ถุง', newPerOld: per, guess: true, basis: `ปูนสำเร็จรูป ≈ ${MORTAR_KG_PER_M3.toLocaleString('th-TH')} กก./ลบ.ม. → ${per} ถุง/ลบ.ม. ตรวจแล้วติ๊กเอง` };
+  }
   return { unit: 'ถุง', newPerOld: null, askPerNew: true, basis: `ใส่ว่า 1 ถุง ใช้ได้กี่ ${unit.trim()}` };
+}
+
+/** Pieces in one metre for roof ridge caps and similar pieces counted by length (ครอบสันหลังคา ≈ 3 แผ่น/ม.) */
+export function estimatePiecesPerMetre(description: string): CountEstimate | null {
+  const d = description.toLowerCase();
+  if (/ครอบ(สัน|ข้าง|ปั้นลม|มุม)|ridge/.test(d)) return { unit: 'แผ่น', newPerOld: 3, basis: 'ครอบหลังคา ประมาณ 3 แผ่น/ม. (รวมระยะทับซ้อน)' };
+  return null;
 }

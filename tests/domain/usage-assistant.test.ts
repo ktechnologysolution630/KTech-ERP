@@ -29,6 +29,8 @@ describe('usage assistant', () => {
     for (const q of ['ข้อมูลอัปเดตเรียลไทม์ไหม', 'ต้องกดรีโหลดไหม', 'ข้อมูลไม่อัปเดต']) expect(best(q), q).toBe('พิมพ์ PDF รวมไฟล์แนบ และข้อมูลอัปเดตเอง');
     // BOQ cement ตร.ม. → ถุง: the rate is filled in for the person
     for (const q of ['แปลงปูนใน BOQ เป็นถุง', 'ฉาบปูน 1 ถุงได้กี่ ตร.ม.', 'อัตราแปลงปูนไม่ขึ้น']) expect(best(q), q).toBe('แปลงปูน ตร.ม. เป็น ถุง: ระบบใส่อัตราแปลงให้เลย');
+    for (const q of ['ทำไมกดแปลงหน่วยแล้วเหล็กไม่แปลงเป็นเส้น', 'เหล็ก SD 40 Ø 12 แปลงเป็นเส้น', 'แปลงหน่วยไม่คำนวณให้', 'บัวปูนปั้นแปลงเป็นถุง'])
+      expect(best(q), q).toBe('แปลงหน่วย เส้น/ก้อน/ถุง: ทุกแถวที่ระบบเจอมีอัตราแปลงใส่ไว้ให้');
     // The note on the store-limited dialog may come first; the how-to card must be right behind it
     expect(searchGuide(index, 'ปรับยอดสต็อก', ['PM']).slice(0, 2).map((m) => m.topic.title)).toContain('นับและปรับยอด');
   });

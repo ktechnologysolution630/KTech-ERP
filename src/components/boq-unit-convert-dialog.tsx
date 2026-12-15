@@ -5,7 +5,14 @@ import { D } from '@/domain/money';
 import { X } from 'lucide-react';
 import { computeBoqLine } from '@/domain/boq';
 import { formatMoneyDisplay } from '@/domain/money';
-import { convertRowExact, estimateBricksPerM2, estimateCementBags, estimateSteelWeight } from '@/domain/unit-convert';
+import {
+  convertRowExact,
+  estimateBricksPerM2,
+  estimateCementBags,
+  estimatePiecesPerMetre,
+  estimateSlabsPerM2,
+  estimateSteelWeight,
+} from '@/domain/unit-convert';
 import { boqUnitStatus, sameUnit, type UnitReference } from '@/domain/unit-match';
 import { toRowInput, type BoqRow } from '@/components/boq-line-grid';
 
@@ -27,17 +34,21 @@ export function convertCandidates(rows: BoqRow[], unitRef: UnitReference | null)
     const status = unitRef ? boqUnitStatus(r, unitRef) : { kind: 'ok' as const };
     const isKg = sameUnit(r.unit, 'กก.');
     const isTon = sameUnit(r.unit, 'ตัน');
-    const brick = sameUnit(r.unit, 'ตร.ม.') ? estimateBricksPerM2(r.description) : null;
-    const cement = !brick && !sameUnit(r.unit, 'ถุง') ? estimateCementBags(r.description, r.unit, isKg, isTon) : null;
-    const count = brick ?? cement;
+    const isM2 = sameUnit(r.unit, 'ตร.ม.');
+    const brick = isM2 ? estimateBricksPerM2(r.description) : null;
+    const slab = !brick && isM2 ? estimateSlabsPerM2(r.description) : null;
+    const pieces = sameUnit(r.unit, 'ม.') ? estimatePiecesPerMetre(r.description) : null;
+    const cement = !brick && !slab && !pieces && !sameUnit(r.unit, 'ถุง') ? estimateCementBags(r.description, r.unit, isKg, isTon) : null;
+    const count = brick ?? slab ?? pieces ?? cement;
     if (count) {
       const toUnit = status.kind === 'item-differs' && !sameUnit(status.itemUnit, r.unit) ? status.itemUnit : count.unit;
+      const ratio = count.perNew ?? count.newPerOld;
       plans.push({
         id: r.id,
-        on: count.newPerOld !== null || !!count.perNew,
+        on: ratio !== null && ratio !== undefined && !count.guess,
         toUnit,
         mode: count.askPerNew ? 'per' : 'count',
-        ratio: count.perNew ? String(count.perNew) : count.newPerOld === null ? '' : String(Number(count.newPerOld.toFixed(6))),
+        ratio: ratio === null || ratio === undefined ? '' : String(Number(ratio.toFixed(6))),
         basis: count.basis,
       });
       continue;
@@ -49,6 +60,15 @@ export function convertCandidates(rows: BoqRow[], unitRef: UnitReference | null)
     const kg = est ? (isTon ? est.kgPerUnit / 1000 : est.kgPerUnit) : null;
     const toUnit = status.kind === 'item-differs' ? status.itemUnit : (est?.unit ?? '');
     if (!toUnit && !est) continue;
+    if (kg === null && toUnit) {
+      // A row already counted in the unit it is bought in (ถุง, ก้อน, เส้น) while the register keeps the
+      // BOQ unit: the rate back is the same standard, turned around; left for the person to tick
+      const back = backRatio(r, toUnit);
+      if (back) {
+        plans.push({ id: r.id, on: false, toUnit, mode: 'per', ratio: String(Number(back.ratio.toFixed(6))), basis: back.basis });
+        continue;
+      }
+    }
     plans.push({
       id: r.id,
       on: !!toUnit && kg !== null,
@@ -59,6 +79,28 @@ export function convertCandidates(rows: BoqRow[], unitRef: UnitReference | null)
     });
   }
   return plans;
+}
+
+/** Old units in one register unit for a row already converted to its bought unit: 1 ตร.ม. = 0.54 ถุง */
+function backRatio(r: BoqRow, toUnit: string): { ratio: number; basis: string } | null {
+  if (sameUnit(r.unit, 'ถุง')) {
+    const c = estimateCementBags(r.description, toUnit, sameUnit(toUnit, 'กก.'), sameUnit(toUnit, 'ตัน'));
+    const per = c?.perNew ?? (c?.newPerOld ? 1 / c.newPerOld : null);
+    if (c && per) return { ratio: c.askPerNew ? 1 / per : (c.newPerOld ?? 0), basis: `แปลงกลับเป็นหน่วยในทะเบียน · ${c.basis}` };
+  }
+  if (sameUnit(r.unit, 'ก้อน') && sameUnit(toUnit, 'ตร.ม.')) {
+    const b = estimateBricksPerM2(r.description) ?? estimateSlabsPerM2(r.description);
+    if (b?.newPerOld) return { ratio: b.newPerOld, basis: `แปลงกลับเป็นหน่วยในทะเบียน · ${b.basis}` };
+  }
+  if (sameUnit(r.unit, 'แผ่น')) {
+    const s = sameUnit(toUnit, 'ตร.ม.') ? estimateSlabsPerM2(r.description) : sameUnit(toUnit, 'ม.') ? estimatePiecesPerMetre(r.description) : null;
+    if (s?.newPerOld) return { ratio: s.newPerOld, basis: `แปลงกลับเป็นหน่วยในทะเบียน · ${s.basis}` };
+  }
+  if (sameUnit(toUnit, 'กก.')) {
+    const w = estimateSteelWeight(r.description);
+    if (w && sameUnit(r.unit, w.unit)) return { ratio: 1 / w.kgPerUnit, basis: `แปลงกลับเป็นหน่วยในทะเบียน · ${w.basis} ≈ ${w.kgPerUnit} กก.` };
+  }
+  return null;
 }
 
 const money = (r: BoqRow) => computeBoqLine(toRowInput(r)).total.toNumber();
