@@ -3,6 +3,7 @@
  * quantity is divided by how many old units make one new unit, unit rates are multiplied by it.
  */
 import { D, Decimal, round2 } from '@/domain/money';
+import { sameUnit } from '@/domain/unit-match';
 
 /** Density of steel, kg per m per mm² of section */
 const STEEL_KG_PER_M_PER_MM2 = 0.00785;
@@ -163,11 +164,16 @@ export interface CountEstimate {
   newPerOld: number | null;
   /** When newPerOld is null: the person is asked for old units per new unit (ตร.ม. one ถุง covers) */
   askPerNew?: boolean;
+  /** When askPerNew: a standard value of old units one new unit covers (1 ถุง ≈ 1.85 ตร.ม.), still editable */
+  perNew?: number;
   /** How it was worked out, for the person to check */
   basis: string;
 }
 
 const BRICK = /อิฐ|บล็อ[กค]|บล๊อ[กค]|block|มวลเบา|aac/i;
+const PLASTER = /ฉาบ|plaster|render/i;
+/** Plastering an existing wall: the row does not also lay (ก่อ) the bricks */
+const plasterOnly = (d: string) => PLASTER.test(d) && !/ก่อ|laying/i.test(d);
 const CEMENT = /ปูน|ซีเมนต์|cement|mortar/i;
 /** Thai cement and ready-mixed mortar come in 50 kg bags */
 const CEMENT_BAG_KG = 50;
@@ -189,7 +195,8 @@ function blockFaceCm(d: string): [number, number] | null {
  */
 export function estimateBricksPerM2(description: string): CountEstimate | null {
   const d = description.toLowerCase().replace(/\s+/g, ' ');
-  if (!BRICK.test(d)) return null;
+  // Plastering a brick wall (no laying ก่อ in the row) is mortar work, not bricks
+  if (!BRICK.test(d) || plasterOnly(d)) return null;
   const r2 = (n: number) => Math.round(n * 100) / 100;
   const face = blockFaceCm(d);
   if (/มวลเบา|aac|q-?con|superblock|ซุปเปอร์บล็อก/.test(d)) {
@@ -204,13 +211,55 @@ export function estimateBricksPerM2(description: string): CountEstimate | null {
   return { unit: 'ก้อน', newPerOld: r2(10000 / ((a + 1) * (b + 1))), basis: `คอนกรีตบล็อก ${b}×${a} ซม. รวมแนวปูน 1 ซม.` };
 }
 
+/** Sheets, boards and paint whose names hold "ซีเมนต์" but are not bought as bagged cement */
+const NOT_BAGGED = /ไฟเบอร์\s*ซีเมนต์|fib(?:er|re)\s*-?\s*cement|ซีเมนต์บอร์ด|cement\s*board|ทาสี|สีทา|สีรองพื้น|สีน้ำ|สีย้อม|ซิด[ดี]ิ้ง|siding|ไม้/i;
+
+/** Ready-mixed mortar on a wall or floor: about 18 kg for each ตร.ม. at 1 cm thick */
+const MORTAR_KG_PER_M2_CM = 18;
+
+/** Thickness written in the row ("หนา 2 ซม.", "หนา 15 มม."), in cm */
+function thicknessCm(d: string): number | null {
+  const m = d.match(/หนา\s*(\d+(?:[.,]\d+)?)\s*(ซม|ซ\.ม|cm|มม|ม\.ม|mm)/i);
+  if (!m) return null;
+  const v = num(m[1]);
+  const cm = /มม|ม\.ม|mm/i.test(m[2]) ? v / 10 : v;
+  return cm > 0 && cm <= 10 ? cm : null;
+}
+
+/**
+ * ตร.ม. one 50 kg bag covers for work done with bagged mortar, from the kind of work in the row:
+ * plaster 1.5 cm (1 cm on AAC blocks), floor screed and cement topping 2.5 cm; a thickness written
+ * in the row wins. Null when the kind of work is not known.
+ */
+function m2PerCementBag(d: string): { m2: number; basis: string } | null {
+  let work: string;
+  let cm: number;
+  if (PLASTER.test(d)) {
+    const aac = /มวลเบา|aac/.test(d);
+    work = aac ? 'ฉาบอิฐมวลเบา' : 'ฉาบปูน';
+    cm = aac ? 1 : 1.5;
+  } else if (/ขัดมัน|ขัดหยาบ|ปรับระดับ|เทปูน|ทับหน้า|topping|screed|พื้น/.test(d)) {
+    work = /ขัดมัน/.test(d) ? 'ผิวซีเมนต์ขัดมัน/ปรับระดับ' : 'ปูนปรับระดับพื้น';
+    cm = 2.5;
+  } else return null;
+  const written = thicknessCm(d);
+  if (written) cm = written;
+  const kg = MORTAR_KG_PER_M2_CM * cm;
+  const m2 = Math.round((CEMENT_BAG_KG / kg) * 100) / 100;
+  return { m2, basis: `${work} หนา ${cm} ซม. ใช้ปูนราว ${kg} กก./ตร.ม. → 1 ถุง (${CEMENT_BAG_KG} กก.) ≈ ${m2} ตร.ม.` };
+}
+
 /**
  * Bags for a BOQ row about cement or mortar: 50 kg a bag for rows counted by weight; for rows counted
- * by area or volume the coverage of a bag depends on the work, so the person fills it in.
+ * by area the coverage of a bag comes from the kind of work (m2PerCementBag) and stays editable; when
+ * the work is unknown the person fills it in. Fiber-cement boards and paint are not bagged cement.
  */
 export function estimateCementBags(description: string, unit: string, isKg: boolean, isTon: boolean): CountEstimate | null {
-  if (!CEMENT.test(description) || BRICK.test(description)) return null;
+  if (!CEMENT.test(description) || (BRICK.test(description) && !plasterOnly(description)) || NOT_BAGGED.test(description)) return null;
   if (isKg) return { unit: 'ถุง', newPerOld: 1 / CEMENT_BAG_KG, basis: `1 ถุง = ${CEMENT_BAG_KG} กก.` };
   if (isTon) return { unit: 'ถุง', newPerOld: 1000 / CEMENT_BAG_KG, basis: `1 ตัน = ${1000 / CEMENT_BAG_KG} ถุง (ถุงละ ${CEMENT_BAG_KG} กก.)` };
-  return unit.trim() ? { unit: 'ถุง', newPerOld: null, askPerNew: true, basis: `ใส่ว่า 1 ถุง ใช้ได้กี่ ${unit.trim()}` } : null;
+  if (!unit.trim()) return null;
+  const cover = sameUnit(unit, 'ตร.ม.') ? m2PerCementBag(description.toLowerCase()) : null;
+  if (cover) return { unit: 'ถุง', newPerOld: null, askPerNew: true, perNew: cover.m2, basis: cover.basis };
+  return { unit: 'ถุง', newPerOld: null, askPerNew: true, basis: `ใส่ว่า 1 ถุง ใช้ได้กี่ ${unit.trim()}` };
 }
