@@ -13,6 +13,16 @@ describe('unit conversion', () => {
     expect(estimateSteelWeight('- PLATE 9 มม. Thk.')).toMatchObject({ unit: 'แผ่น' });
     expect(estimateSteelWeight('- SD 40 Dia 12 มม.')?.kgPerUnit).toBeCloseTo(8.89, 1);
     expect(estimateSteelWeight('ทาสีกันสนิม')).toBeNull();
+    // Grade before the size: SR 24 / SD 40 is the grade, Ø is the size (10 m bars)
+    expect(estimateSteelWeight('- งานเหล็ก SR 24 Ø 6 มม.')?.kgPerUnit).toBeCloseTo(2.222, 2);
+    expect(estimateSteelWeight('- งานเหล็ก SD 40 Ø 12 มม.')?.kgPerUnit).toBeCloseTo(8.889, 2);
+    expect(estimateSteelWeight('- เหล็ก SD 40 Ø 16 มม.')?.kgPerUnit).toBeCloseTo(15.802, 2);
+    expect(estimateSteelWeight('เหล็กข้ออ้อย SD40 12 มม.')?.kgPerUnit).toBeCloseTo(8.889, 2);
+    expect(estimateSteelWeight('เหล็กเส้น DB16')?.kgPerUnit).toBeCloseTo(15.802, 2);
+    expect(estimateSteelWeight('เหล็กเส้นกลม RB9')?.kgPerUnit).toBeCloseTo(5, 1);
+    // Weight per metre written in the row
+    expect(estimateSteelWeight('- โครงเหล็กรูปพรรณ เหล็ก C -100x50x20x3.2 mm. (w=5.50 kg/m)')).toMatchObject({ unit: 'เส้น', kgPerUnit: 33 });
+    expect(estimateSteelWeight('- ลวดผูกเหล็ก')).toBeNull();
   });
 
   it('keeps the money of a converted row', () => {
@@ -50,10 +60,26 @@ describe('unit conversion', () => {
     // A written thickness wins: 2 cm ≈ 36 kg
     expect(estimateCementBags('ฉาบปูน หนา 20 มม.', 'ตร.ม.', false, false)?.perNew).toBe(1.39);
     expect(estimateBricksPerM2('ฉาบปูนผนังอิฐมวลเบา')).toBeNull();
-    // Unknown work by area: the person fills it in
-    expect(estimateCementBags('งานปูนอื่น ๆ', 'ตร.ม.', false, false)?.perNew).toBeUndefined();
+    // Unknown work by area: a general guess, marked so the person ticks it
+    expect(estimateCementBags('งานปูนอื่น ๆ', 'ตร.ม.', false, false)).toMatchObject({ perNew: 1.85, guess: true });
     expect(estimateCementBags('- กรุไม้สังเคราะห์ไฟเบอร์ซีเมนต์ ขนาด 8" หนา 8 มม.', 'ตร.ม.', false, false)).toBeNull();
     expect(estimateCementBags('- ทาสีซิดดิ้งไม้ไฟเบอร์ซีเมนต์ ภายนอก', 'ตร.ม.', false, false)).toBeNull();
+  });
+
+  it('converts rebar กก. → เส้น from the screenshot without moving a satang', () => {
+    const cases = [
+      { description: '- งานเหล็ก SR 24 Ø 6 มม.', qty: 1931, unit: 'กก.', matRate: 21.26, labRate: 4.9 },
+      { description: '- งานเหล็ก SD 40 Ø 12 มม.', qty: 3879.5, unit: 'กก.', matRate: 20.21, labRate: 3.9 },
+      { description: '- เหล็ก SD 40 Ø 16 มม.', qty: 8456, unit: 'กก.', matRate: 19.87, labRate: 3.9 },
+    ];
+    for (const { description, ...row } of cases) {
+      const kg = estimateSteelWeight(description)!.kgPerUnit;
+      const out = convertRowExact(row, 'เส้น', D(1).div(kg));
+      expect(out, description).not.toBeNull();
+      const money = (r: { qty: number | ''; matRate: number | ''; labRate: number | '' }) =>
+        D(r.qty || 0).mul(r.matRate || 0).toDecimalPlaces(2).plus(D(r.qty || 0).mul(r.labRate || 0).toDecimalPlaces(2)).toFixed(2);
+      expect(money(out!)).toBe(money(row));
+    }
   });
 
   it('converts the screenshot rows ตร.ม. → ถุง without moving a satang', () => {
