@@ -27,6 +27,8 @@ describe('usage assistant', () => {
     expect(best('ขอเบิกเงินทดรอง')).toBe('เงินทดรองจ่าย');
     // Live updates: the tip says how often pages refresh by themselves
     for (const q of ['ข้อมูลอัปเดตเรียลไทม์ไหม', 'ต้องกดรีโหลดไหม', 'ข้อมูลไม่อัปเดต']) expect(best(q), q).toBe('พิมพ์ PDF รวมไฟล์แนบ และข้อมูลอัปเดตเอง');
+    // BOQ cement ตร.ม. → ถุง: the rate is filled in for the person
+    for (const q of ['แปลงปูนใน BOQ เป็นถุง', 'ฉาบปูน 1 ถุงได้กี่ ตร.ม.', 'อัตราแปลงปูนไม่ขึ้น']) expect(best(q), q).toBe('แปลงปูน ตร.ม. เป็น ถุง: ระบบใส่อัตราแปลงให้เลย');
     // The note on the store-limited dialog may come first; the how-to card must be right behind it
     expect(searchGuide(index, 'ปรับยอดสต็อก', ['PM']).slice(0, 2).map((m) => m.topic.title)).toContain('นับและปรับยอด');
   });

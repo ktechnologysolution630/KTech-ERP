@@ -34,10 +34,10 @@ export function convertCandidates(rows: BoqRow[], unitRef: UnitReference | null)
       const toUnit = status.kind === 'item-differs' && !sameUnit(status.itemUnit, r.unit) ? status.itemUnit : count.unit;
       plans.push({
         id: r.id,
-        on: count.newPerOld !== null,
+        on: count.newPerOld !== null || !!count.perNew,
         toUnit,
         mode: count.askPerNew ? 'per' : 'count',
-        ratio: count.newPerOld === null ? '' : String(Number(count.newPerOld.toFixed(6))),
+        ratio: count.perNew ? String(count.perNew) : count.newPerOld === null ? '' : String(Number(count.newPerOld.toFixed(6))),
         basis: count.basis,
       });
       continue;
@@ -106,7 +106,7 @@ export function BoqUnitConvertDialog({
           <div>
             <h2 className="text-sm font-bold text-slate-900">แปลงหน่วยและจำนวน</h2>
             <p className="mt-0.5 text-slate-600">
-              เช่น เหล็ก กก. เป็น เส้น, อิฐ ตร.ม. เป็น ก้อน, ปูน กก. เป็น ถุง: จำนวนและราคาต่อหน่วยคิดใหม่ ยอดเงินแต่ละแถวเท่าเดิมทุกสตางค์ ตรวจอัตราแปลงให้ตรงกับที่ซื้อจริงก่อนกดแปลง
+              เช่น เหล็ก กก. เป็น เส้น, อิฐ ตร.ม. เป็น ก้อน, ปูน กก. หรือ ตร.ม. เป็น ถุง: จำนวนและราคาต่อหน่วยคิดใหม่ ยอดเงินแต่ละแถวเท่าเดิมทุกสตางค์ ตรวจอัตราแปลงให้ตรงกับที่ซื้อจริงก่อนกดแปลง
             </p>
           </div>
           <button type="button" onClick={onClose} className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="ปิด">
