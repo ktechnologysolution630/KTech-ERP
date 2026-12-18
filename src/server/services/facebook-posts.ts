@@ -155,10 +155,13 @@ export async function createDraftsForNewPhotos(
   db: Db,
   now: Date,
   writeCaption: CaptionWriter = claudeCaptionWriter,
+  /** An admin asked for drafts now: any day, and the post time is now */
+  opts: { anyDay?: boolean } = {},
 ): Promise<{ projectId: string; postId: string; photos: number }[]> {
   const { start: today, weekday } = bangkokDay(now);
-  if (!draftDays().includes(weekday)) return [];
-  const scheduledAt = new Date(today.getTime() + postHour() * 60 * 60 * 1000);
+  if (!opts.anyDay && !draftDays().includes(weekday)) return [];
+  const atHour = new Date(today.getTime() + postHour() * 60 * 60 * 1000);
+  const scheduledAt = opts.anyDay && atHour < now ? now : atHour;
 
   const active = await db
     .select({ id: projects.id, name: projects.name, location: projects.location })
@@ -223,6 +226,12 @@ export async function createDraftsForNewPhotos(
     made.push({ projectId: p.id, postId: post!.id, photos: chosen.length });
   }
   return made;
+}
+
+/** The "ร่างโพสต์ตอนนี้" button: today's drafts without waiting for a draft day or the scheduler */
+export async function createDraftsNow(db: Db, actor: SessionUser, now = new Date(), writeCaption: CaptionWriter = claudeCaptionWriter) {
+  assertCan(actor, 'settings.manage');
+  return createDraftsForNewPhotos(db, now, writeCaption, { anyDay: true });
 }
 
 // ---------------------------------------------------------------------------
@@ -359,6 +368,19 @@ export async function skipFacebookPost(db: Db, actor: SessionUser, id: string) {
     .update(facebookPosts)
     .set({ status: 'SKIPPED', approvedBy: null, approvedAt: null, updatedAt: new Date() })
     .where(eq(facebookPosts.id, id));
+}
+
+/**
+ * For posting by hand (page not connected yet, or posted from Meta Business Suite): records the post as on the
+ * page, so the system never posts it again and its photos stay used.
+ */
+export async function markFacebookPostPosted(db: Db, actor: SessionUser, id: string, now = new Date()) {
+  assertCan(actor, 'settings.manage');
+  await loadEditable(db, id);
+  await db
+    .update(facebookPosts)
+    .set({ status: 'POSTED', postedAt: now, facebookPostId: null, approvedBy: actor.id, approvedAt: now, error: '', updatedAt: now })
+    .where(and(eq(facebookPosts.id, id), ne(facebookPosts.status, 'POSTED')));
 }
 
 // ---------------------------------------------------------------------------

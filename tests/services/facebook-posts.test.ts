@@ -8,7 +8,9 @@ import {
   approveFacebookPost,
   bangkokDay,
   createDraftsForNewPhotos,
+  createDraftsNow,
   listFacebookPosts,
+  markFacebookPostPosted,
   MAX_PHOTOS_PER_POST,
   publishDuePosts,
   saveFacebookPost,
@@ -155,5 +157,35 @@ describe('facebook posts', () => {
     // Approving again retries it
     await approveFacebookPost(db, f.users.admin, made[1]!.postId, late);
     expect((await publishDuePosts(db, late, ok)).posted).toEqual([made[1]!.postId]);
+  });
+
+  test('a post put on the page by hand is recorded and never posted by the system', async () => {
+    const { db, f } = await setup();
+    await addPhotos(db, f.users.foreman, f.projectA, 2, 'ภาพมุมสูง', new Date('2026-12-18T02:00:00Z'));
+    const postId = (await createDraftsForNewPhotos(db, MONDAY_7AM, caption))[0]!.postId;
+    await approveFacebookPost(db, f.users.admin, postId, MONDAY_7AM);
+    await expect(markFacebookPostPosted(db, f.users.pm, postId)).rejects.toMatchObject({ status: 403 });
+    await markFacebookPostPosted(db, f.users.admin, postId, MONDAY_7AM);
+    const publish: PagePublisher = async () => {
+      throw new Error('must not be called');
+    };
+    expect(await publishDuePosts(db, new Date('2026-12-21T03:00:00Z'), publish)).toEqual({ posted: [], failed: [] });
+    const [row] = await db.select().from(facebookPosts);
+    expect(row).toMatchObject({ status: 'POSTED', facebookPostId: null });
+    // Its photos are not offered again on the next draft day
+    expect(await createDraftsForNewPhotos(db, THURSDAY, caption)).toEqual([]);
+  });
+
+  test('admins can draft now on any day, once a day', async () => {
+    const { db, f } = await setup();
+    await addPhotos(db, f.users.foreman, f.projectA, 2, 'ภาพมุมสูง', new Date('2026-12-18T02:00:00Z'));
+    await expect(createDraftsNow(db, f.users.pm, TUESDAY, caption)).rejects.toMatchObject({ status: 403 });
+    const late = new Date('2026-12-22T06:00:00Z');
+    const made = await createDraftsNow(db, f.users.admin, late, caption);
+    expect(made).toHaveLength(1);
+    const [row] = await db.select().from(facebookPosts);
+    // Past 09:00 already: due as soon as it is approved
+    expect(row!.scheduledAt.toISOString()).toBe(late.toISOString());
+    expect(await createDraftsNow(db, f.users.admin, late, caption)).toEqual([]);
   });
 });

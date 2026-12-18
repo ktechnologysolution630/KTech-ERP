@@ -2,10 +2,10 @@
 
 import React, { useMemo, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { Check, ExternalLink, Facebook } from 'lucide-react';
+import { Check, Copy, Download, ExternalLink, Facebook } from 'lucide-react';
 import type { FacebookPostDto } from '@/server/services/facebook-posts';
 import type { FacebookPostStatus } from '@/db/schema';
-import { saveFacebookPostAction, skipFacebookPostAction } from './actions';
+import { createDraftsNowAction, markFacebookPostPostedAction, saveFacebookPostAction, skipFacebookPostAction } from './actions';
 
 const STATUS: Record<FacebookPostStatus, { label: string; cls: string }> = {
   DRAFT: { label: 'รออนุมัติ', cls: 'bg-amber-100 text-amber-800' },
@@ -18,12 +18,13 @@ const STATUS: Record<FacebookPostStatus, { label: string; cls: string }> = {
 const when = (iso: string) =>
   new Date(iso).toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Bangkok' });
 
-function PostCard({ post, maxPhotos }: { post: FacebookPostDto; maxPhotos: number }) {
+function PostCard({ post, maxPhotos, configured }: { post: FacebookPostDto; maxPhotos: number; configured: boolean }) {
   const router = useRouter();
   const [caption, setCaption] = useState(post.caption);
   const [chosen, setChosen] = useState<string[]>(post.photoIds);
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+  const [copied, setCopied] = useState(false);
   const editable = post.status !== 'POSTED';
   const status = STATUS[post.status];
 
@@ -117,6 +118,62 @@ function PostCard({ post, maxPhotos }: { post: FacebookPostDto; maxPhotos: numbe
 
       {error && <p className="text-sm text-rose-600">{error}</p>}
       {editable && (
+        <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
+          <span className="text-xs text-slate-500 mr-1">โพสต์เอง:</span>
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(caption);
+                setCopied(true);
+                setTimeout(() => setCopied(false), 2000);
+              } catch {
+                setError('คัดลอกไม่สำเร็จ กรุณาเลือกข้อความแล้วคัดลอกเอง');
+              }
+            }}
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 text-sm text-slate-700 hover:bg-slate-50"
+          >
+            <Copy className="w-4 h-4" /> {copied ? 'คัดลอกแล้ว' : 'คัดลอกข้อความ'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              // One link per chosen photo; the browser may ask once to allow several downloads
+              for (const p of post.photos.filter((x) => chosen.includes(x.id))) {
+                const a = document.createElement('a');
+                a.href = p.url;
+                a.download = '';
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+              }
+            }}
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 text-sm text-slate-700 hover:bg-slate-50"
+          >
+            <Download className="w-4 h-4" /> ดาวน์โหลดรูปที่เลือก ({chosen.length})
+          </button>
+          <a
+            href="https://business.facebook.com/latest/composer"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 text-sm text-slate-700 hover:bg-slate-50"
+          >
+            เปิด Meta Business Suite <ExternalLink className="w-3.5 h-3.5" />
+          </a>
+          <button
+            type="button"
+            disabled={isPending}
+            onClick={() => {
+              if (!confirm('ยืนยันว่าโพสต์นี้ขึ้นเพจแล้ว? ระบบจะไม่โพสต์ซ้ำ')) return;
+              act(() => markFacebookPostPostedAction(post.id, { caption, photoIds: chosen }));
+            }}
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-emerald-300 text-sm text-emerald-700 hover:bg-emerald-50 disabled:opacity-50"
+          >
+            <Check className="w-4 h-4" /> โพสต์เองแล้ว
+          </button>
+        </div>
+      )}
+      {editable && (
         <div className="flex flex-wrap justify-end gap-2">
           {post.status !== 'SKIPPED' && (
             <button
@@ -136,6 +193,7 @@ function PostCard({ post, maxPhotos }: { post: FacebookPostDto; maxPhotos: numbe
           >
             บันทึกร่าง
           </button>
+          {configured && (
           <button
             type="button"
             disabled={isPending}
@@ -144,6 +202,7 @@ function PostCard({ post, maxPhotos }: { post: FacebookPostDto; maxPhotos: numbe
           >
             {post.status === 'APPROVED' ? 'บันทึกและอนุมัติใหม่' : 'อนุมัติและตั้งเวลาโพสต์'}
           </button>
+          )}
         </div>
       )}
     </section>
@@ -152,6 +211,9 @@ function PostCard({ post, maxPhotos }: { post: FacebookPostDto; maxPhotos: numbe
 
 export function FacebookPostsClient({ posts, configured, maxPhotos }: { posts: FacebookPostDto[]; configured: boolean; maxPhotos: number }) {
   const [filter, setFilter] = useState<'OPEN' | 'ALL'>('OPEN');
+  const router = useRouter();
+  const [drafting, startDrafting] = useTransition();
+  const [note, setNote] = useState<string | null>(null);
   const shown = useMemo(
     () => (filter === 'ALL' ? posts : posts.filter((p) => p.status === 'DRAFT' || p.status === 'APPROVED' || p.status === 'FAILED')),
     [filter, posts],
@@ -161,7 +223,23 @@ export function FacebookPostsClient({ posts, configured, maxPhotos }: { posts: F
       <div className="flex flex-wrap items-center gap-3">
         <Facebook className="w-6 h-6 text-blue-700" />
         <h1 className="text-xl font-bold text-slate-900">โพสต์ Facebook</h1>
-        <div className="ml-auto flex gap-2">
+        <div className="ml-auto flex flex-wrap gap-2">
+          <button
+            type="button"
+            disabled={drafting}
+            onClick={() =>
+              startDrafting(async () => {
+                setNote(null);
+                const r = await createDraftsNowAction();
+                if (!r.ok) return setNote(r.error);
+                setNote(r.made ? `ร่างใหม่ ${r.made} โพสต์` : 'ไม่มีรูปใหม่ หรือวันนี้ร่างไปแล้ว');
+                router.refresh();
+              })
+            }
+            className="px-3 py-1.5 rounded-full text-sm bg-blue-700 text-white font-semibold hover:bg-blue-800 disabled:opacity-50"
+          >
+            {drafting ? 'กำลังร่าง…' : 'ร่างโพสต์จากรูปใหม่ตอนนี้'}
+          </button>
           {(['OPEN', 'ALL'] as const).map((f) => (
             <button
               key={f}
@@ -175,18 +253,19 @@ export function FacebookPostsClient({ posts, configured, maxPhotos }: { posts: F
           ))}
         </div>
       </div>
+      {note && <p className="text-sm text-slate-700 bg-blue-50 border border-blue-200 rounded-lg p-3">{note}</p>}
       <p className="text-sm text-slate-600">
         ระบบร่างโพสต์ให้แต่ละโครงการจากรูปที่อัปโหลดเข้าอัลบั้มใหม่ ทุกวันจันทร์และพฤหัส ตรวจข้อความและรูป แล้วกดอนุมัติ โพสต์จะขึ้นเพจตามเวลาที่กำหนด
       </p>
       {!configured && (
         <p className="text-sm bg-amber-50 border border-amber-200 text-amber-800 rounded-lg p-3">
-          ยังไม่ได้เชื่อมเพจ Facebook (FACEBOOK_PAGE_ID / FACEBOOK_PAGE_ACCESS_TOKEN) อนุมัติไว้ได้ แต่ระบบจะยังไม่โพสต์จนกว่าจะเชื่อมเพจ
+          ยังไม่ได้เชื่อมเพจ Facebook ระหว่างนี้โพสต์เองได้: กด “คัดลอกข้อความ” และ “ดาวน์โหลดรูปที่เลือก” แล้วโพสต์หรือตั้งเวลาใน Meta Business Suite จากนั้นกด “โพสต์เองแล้ว” เพื่อไม่ให้รูปชุดนี้ถูกเสนอซ้ำ
         </p>
       )}
       {shown.length === 0 ? (
         <p className="text-sm text-slate-500 bg-white border border-slate-200 rounded-xl p-8 text-center">ยังไม่มีโพสต์ที่รอดำเนินการ</p>
       ) : (
-        shown.map((p) => <PostCard key={p.id} post={p} maxPhotos={maxPhotos} />)
+        shown.map((p) => <PostCard key={p.id} post={p} maxPhotos={maxPhotos} configured={configured} />)
       )}
     </div>
   );

@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { getDb } from '@/db/client';
 import { DomainError } from '@/domain/errors';
 import { requireWriter } from '@/server/auth/current-user';
-import { approveFacebookPost, saveFacebookPost, skipFacebookPost } from '@/server/services/facebook-posts';
+import { approveFacebookPost, createDraftsNow, markFacebookPostPosted, saveFacebookPost, skipFacebookPost } from '@/server/services/facebook-posts';
 
 export type FacebookPostResult = { ok: true } | { ok: false; error: string };
 
@@ -33,4 +33,24 @@ export async function skipFacebookPostAction(id: string): Promise<FacebookPostRe
   const actor = await requireWriter();
   const db = await getDb();
   return run(() => skipFacebookPost(db, actor, id));
+}
+
+/** Saves the words and photos as they stand, then records the post as put on the page by hand */
+export async function markFacebookPostPostedAction(id: string, input: { caption: string; photoIds: string[] }): Promise<FacebookPostResult> {
+  const actor = await requireWriter();
+  const db = await getDb();
+  return run(async () => {
+    await saveFacebookPost(db, actor, id, input);
+    await markFacebookPostPosted(db, actor, id);
+  });
+}
+
+export async function createDraftsNowAction(): Promise<FacebookPostResult & { made?: number }> {
+  const actor = await requireWriter();
+  const db = await getDb();
+  let made = 0;
+  const r = await run(async () => {
+    made = (await createDraftsNow(db, actor)).length;
+  });
+  return r.ok ? { ok: true, made } : r;
 }
