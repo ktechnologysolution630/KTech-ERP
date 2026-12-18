@@ -66,6 +66,8 @@ export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
   if (
     pathname.startsWith('/login') ||
+    // Checks its own secret: called by the scheduler, which has no session
+    pathname.startsWith('/api/cron/') ||
     pathname.startsWith('/_next') ||
     pathname.startsWith('/favicon') ||
     pathname.includes('.')

@@ -329,7 +329,7 @@ describe('deleting a project', () => {
       ['advances', 'ar_invoices', 'assets', 'boq_overrun_requests', 'boq_takeoffs', 'journal_entries', 'payables', 'petty_cash_funds', 'petty_cash_vouchers', 'pos', 'prs', 'prvs', 'receipt_substitutes', 'sales_docs', 'stock_adjust_requests', 'stock_docs', 'stock_movements', 'vehicle_trips'].sort(),
     );
     expect(rows.filter((r) => r.on_delete === 'c').map((r) => r.table_name).sort()).toEqual(
-      ['boqs', 'daily_reports', 'milestones', 'notifications', 'project_events', 'project_handovers', 'project_members', 'project_tasks', 'stock_balances', 'stock_count_lines', 'variation_orders', 'warranty_defects'].sort(),
+      ['boqs', 'daily_reports', 'facebook_posts', 'milestones', 'notifications', 'project_events', 'project_handovers', 'project_members', 'project_tasks', 'stock_balances', 'stock_count_lines', 'variation_orders', 'warranty_defects'].sort(),
     );
   });
 });

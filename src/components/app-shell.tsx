@@ -10,6 +10,7 @@ import {
   LayoutGrid,
   Folder,
   Calendar,
+  Facebook,
   Package,
   ShoppingCart,
   Wrench,
@@ -316,6 +317,25 @@ export function AppShell({ user, unreadCount = 0, companyName, companyNameEn, lo
                   {!collapsed && <span>ถอดแบบ BOQ (PDF)</span>}
                 </div>
                 {!collapsed && <span className="text-[10px] text-slate-400">Take-off</span>}
+              </Link>
+              )}
+
+              {/* โพสต์ Facebook: drafts from new project photos, approved by admins */}
+              {canSee('FACEBOOK_POSTS') && (user.roles.includes('ADMIN') || user.roles.includes('OWNER')) && (
+              <Link
+                href="/facebook-posts"
+                prefetch={false}
+                className={`flex items-center justify-between px-2.5 py-2 rounded-lg font-medium transition ${
+                  pathname.startsWith('/facebook-posts')
+                    ? 'bg-blue-50 text-brand font-semibold'
+                    : 'text-slate-700 hover:bg-slate-100'
+                }`}
+                title="โพสต์ Facebook"
+              >
+                <div className="flex items-center gap-2.5">
+                  <Facebook className="w-4 h-4 text-slate-500 shrink-0" />
+                  {!collapsed && <span>โพสต์ Facebook</span>}
+                </div>
               </Link>
               )}
 

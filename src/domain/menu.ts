@@ -8,6 +8,7 @@ export const MENU_TREE = [
   { key: 'PROJECTS', label: 'โครงการ' },
   { key: 'TIMELINE', label: 'Timeline โครงการ' },
   { key: 'BOQ_TAKEOFF', label: 'ถอดแบบ BOQ จาก PDF' },
+  { key: 'FACEBOOK_POSTS', label: 'โพสต์ Facebook' },
   {
     key: 'STOCK',
     label: 'สต็อก',
@@ -168,6 +169,7 @@ const PATHS: [string, MenuKey[]][] = [
   ['/projects', ['PROJECTS']],
   ['/timeline', ['TIMELINE']],
   ['/boq-takeoff', ['BOQ_TAKEOFF']],
+  ['/facebook-posts', ['FACEBOOK_POSTS']],
   ['/stock', ['STOCK_OVERVIEW', 'STOCK_MOVEMENTS', 'STOCK_LOW', 'STOCK_USAGE', 'STOCK_ALL', 'STOCK_COUNT', 'STOCK_ADJUST']],
   ['/stock/card', ['STOCK_CARD']],
   ['/purchasing', ['PUR_OVERVIEW']],

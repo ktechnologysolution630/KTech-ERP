@@ -1,0 +1,159 @@
+import { describe, expect, test } from 'vitest';
+import { eq } from 'drizzle-orm';
+import { createTestDb } from '../helpers/test-db';
+import { seedBasics } from '../helpers/fixtures';
+import { attachments, facebookPosts } from '@/db/schema';
+import { addAttachment } from '@/server/services/attachments';
+import {
+  approveFacebookPost,
+  bangkokDay,
+  createDraftsForNewPhotos,
+  listFacebookPosts,
+  MAX_PHOTOS_PER_POST,
+  publishDuePosts,
+  saveFacebookPost,
+  skipFacebookPost,
+  spreadPick,
+  templateCaption,
+  type CaptionWriter,
+  type PagePublisher,
+} from '@/server/services/facebook-posts';
+
+const photo = (name: string) => new File([new Uint8Array([0xff, 0xd8, 0xff, 1, 2, 3])], name, { type: 'image/jpeg' });
+const caption: CaptionWriter = async (i) => `อัปเดต ${i.projectName} (${i.albums.join(',')})`;
+
+// Monday 21 Dec 2026, 07:00 in Bangkok (00:00 UTC); Tuesday is the next day
+const MONDAY_7AM = new Date('2026-12-21T00:00:00Z');
+const TUESDAY = new Date('2026-12-22T00:00:00Z');
+const THURSDAY = new Date('2026-12-24T03:00:00Z');
+
+async function setup() {
+  const db = await createTestDb();
+  const f = await seedBasics(db);
+  return { db, f };
+}
+
+async function addPhotos(db: Awaited<ReturnType<typeof createTestDb>>, actor: Parameters<typeof addAttachment>[1], projectId: string, n: number, folder: string, at: Date) {
+  const ids: string[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = await addAttachment(db, actor, { entityType: 'PROJECT', entityId: projectId, file: photo(`p${i}.jpg`), kind: 'PHOTO', folder });
+    await db.update(attachments).set({ createdAt: new Date(at.getTime() + i * 60_000) }).where(eq(attachments.id, a.id));
+    ids.push(a.id);
+  }
+  return ids;
+}
+
+describe('facebook posts', () => {
+  test('bangkokDay works in Bangkok time', () => {
+    // 23:30 UTC Sunday is 06:30 Monday in Bangkok
+    const d = bangkokDay(new Date('2026-12-20T23:30:00Z'));
+    expect(d.weekday).toBe(1);
+    expect(d.start.toISOString()).toBe('2026-12-20T17:00:00.000Z');
+  });
+
+  test('spreadPick keeps at most max items spread over the list', () => {
+    expect(spreadPick([1, 2, 3], 10)).toEqual([1, 2, 3]);
+    const picked = spreadPick(Array.from({ length: 30 }, (_, i) => i), 10);
+    expect(picked).toHaveLength(10);
+    expect(picked[0]).toBe(0);
+    expect(picked[9]).toBe(27);
+  });
+
+  test('template caption never carries more than the facts given', () => {
+    const text = templateCaption({ projectName: 'ศูนย์พักพิง', location: 'ปากช่อง', albums: ['ภาพมุมสูง'], photoCaptions: [], workDone: ['เทพื้น'], from: TUESDAY, to: TUESDAY });
+    expect(text).toContain('ศูนย์พักพิง');
+    expect(text).toContain('✅ เทพื้น');
+    expect(text).toContain('#KTechnologySolution');
+  });
+
+  test('a draft per project with new photos, only on draft days, once a day, never reusing photos', async () => {
+    const { db, f } = await setup();
+    await addPhotos(db, f.users.foreman, f.projectA, 14, 'ภาพมุมสูง', new Date('2026-12-18T02:00:00Z'));
+
+    // Tuesday is not a draft day
+    expect(await createDraftsForNewPhotos(db, TUESDAY, caption)).toEqual([]);
+
+    const made = await createDraftsForNewPhotos(db, MONDAY_7AM, caption);
+    expect(made).toHaveLength(1);
+    expect(made[0]).toMatchObject({ projectId: f.projectA, photos: MAX_PHOTOS_PER_POST });
+    const [post] = await db.select().from(facebookPosts);
+    expect(post!.status).toBe('DRAFT');
+    expect(post!.caption).toBe('อัปเดต โครงการก่อสร้างคลังสินค้า A (ภาพมุมสูง)');
+    expect(post!.sourcePhotoIds).toHaveLength(14);
+    // Due at 09:00 Bangkok that day
+    expect(post!.scheduledAt.toISOString()).toBe('2026-12-21T02:00:00.000Z');
+
+    // Same day again: nothing new
+    expect(await createDraftsForNewPhotos(db, new Date(MONDAY_7AM.getTime() + 3600_000), caption)).toEqual([]);
+    // Thursday with no new photos: nothing
+    expect(await createDraftsForNewPhotos(db, THURSDAY, caption)).toEqual([]);
+    // New photos by Thursday make a second draft with only those
+    const fresh = await addPhotos(db, f.users.foreman, f.projectA, 3, 'งานหลังคา', new Date('2026-12-23T02:00:00Z'));
+    const second = await createDraftsForNewPhotos(db, THURSDAY, caption);
+    expect(second).toHaveLength(1);
+    const [row] = await db.select().from(facebookPosts).where(eq(facebookPosts.id, second[0]!.postId));
+    expect(row!.photoIds).toEqual(fresh);
+  });
+
+  test('only admins and owners see and act on posts; edits stay within the draft’s photos', async () => {
+    const { db, f } = await setup();
+    const ids = await addPhotos(db, f.users.foreman, f.projectA, 4, 'ภาพมุมสูง', new Date('2026-12-18T02:00:00Z'));
+    const postId = (await createDraftsForNewPhotos(db, MONDAY_7AM, caption))[0]!.postId;
+
+    await expect(listFacebookPosts(db, f.users.pm)).rejects.toMatchObject({ status: 403 });
+    await expect(approveFacebookPost(db, f.users.foreman, postId)).rejects.toMatchObject({ status: 403 });
+
+    const list = await listFacebookPosts(db, f.users.admin);
+    expect(list[0]!.photos.map((p) => p.id)).toEqual(ids);
+
+    await expect(saveFacebookPost(db, f.users.admin, postId, { caption: 'x', photoIds: [crypto.randomUUID()] })).rejects.toMatchObject({ status: 400 });
+    await expect(saveFacebookPost(db, f.users.admin, postId, { caption: 'x', photoIds: [] })).rejects.toThrow();
+
+    await saveFacebookPost(db, f.users.owner, postId, { caption: 'ข้อความใหม่', photoIds: [ids[2]!, ids[0]!] });
+    await skipFacebookPost(db, f.users.owner, postId);
+    const [skipped] = await db.select().from(facebookPosts);
+    expect(skipped).toMatchObject({ status: 'SKIPPED', caption: 'ข้อความใหม่', photoIds: [ids[2], ids[0]] });
+  });
+
+  test('approved posts go out when due, once, and failures are kept with the reason', async () => {
+    const { db, f } = await setup();
+    await addPhotos(db, f.users.foreman, f.projectA, 2, 'ภาพมุมสูง', new Date('2026-12-18T02:00:00Z'));
+    await addPhotos(db, f.users.owner, f.projectB, 2, 'ภาพมุมสูง', new Date('2026-12-18T02:00:00Z'));
+    const made = await createDraftsForNewPhotos(db, MONDAY_7AM, caption);
+    expect(made).toHaveLength(2);
+
+    const calls: { caption: string; photos: number }[] = [];
+    const ok: PagePublisher = async (input) => {
+      calls.push({ caption: input.caption, photos: input.photos.length });
+      return '123_456';
+    };
+
+    // Drafts are never posted
+    expect(await publishDuePosts(db, new Date('2026-12-21T03:00:00Z'), ok)).toEqual({ posted: [], failed: [] });
+
+    await approveFacebookPost(db, f.users.admin, made[0]!.postId, MONDAY_7AM);
+    // Not yet 09:00
+    expect((await publishDuePosts(db, new Date('2026-12-21T01:00:00Z'), ok)).posted).toEqual([]);
+    expect((await publishDuePosts(db, new Date('2026-12-21T02:00:00Z'), ok)).posted).toEqual([made[0]!.postId]);
+    expect(calls).toEqual([{ caption: expect.stringContaining('อัปเดต'), photos: 2 }]);
+    // Run again: not posted twice, and a posted post cannot be edited
+    expect((await publishDuePosts(db, new Date('2026-12-21T03:00:00Z'), ok)).posted).toEqual([]);
+    await expect(skipFacebookPost(db, f.users.admin, made[0]!.postId)).rejects.toMatchObject({ code: 'INVALID_STATE' });
+    const [posted] = await db.select().from(facebookPosts).where(eq(facebookPosts.id, made[0]!.postId));
+    expect(posted).toMatchObject({ status: 'POSTED', facebookPostId: '123_456' });
+
+    // Approved late: goes at the next run, and a Facebook error is kept
+    const late = new Date('2026-12-21T05:00:00Z');
+    await approveFacebookPost(db, f.users.admin, made[1]!.postId, late);
+    const bad: PagePublisher = async () => {
+      throw new Error('Invalid OAuth access token');
+    };
+    expect((await publishDuePosts(db, late, bad)).failed).toEqual([made[1]!.postId]);
+    const [failed] = await db.select().from(facebookPosts).where(eq(facebookPosts.id, made[1]!.postId));
+    expect(failed).toMatchObject({ status: 'FAILED', error: 'Invalid OAuth access token' });
+
+    // Approving again retries it
+    await approveFacebookPost(db, f.users.admin, made[1]!.postId, late);
+    expect((await publishDuePosts(db, late, ok)).posted).toEqual([made[1]!.postId]);
+  });
+});
