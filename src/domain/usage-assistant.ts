@@ -139,6 +139,7 @@ export function parseGuide(html: string): GuideTopic[] {
 /** Words people type that the manual writes another way */
 const SYNONYMS: [RegExp, string][] = [
   // โพสต์ Facebook: every photo carries the company logo watermark (2026-12-21)
+  [/อุปกรณ์ ?ช่าง|เครื่องมือ ?ช่าง|รถเข็น ?ปูน|ดอกสว่าน|ฟองน้ำ|กรวยจราจร/i, 'ขอซื้ออุปกรณ์ช่าง: กลุ่มใหม่ อุปกรณ์ช่าง ในหมวด อื่น'],
   [/ลาย ?น้ำ|watermark|โลโก้.*(บน|ใน|ติด)?รูป|รูป.*(มี|ใส่|ติด)โลโก้/i, 'โพสต์ Facebook ทุกรูปมีลายน้ำโลโก้บริษัท'],
   [/เฟ[สซ] ?บุ[๊้]?[คก]|face ?book|\bfb\b|โพสต์(ลง)?เพจ|ขึ้นเพจ/i, 'โพสต์ Facebook'],
   // BOQ แปลงหน่วย: every row found gets a rate, rebar size read after Ø (2026-12-15)
@@ -503,7 +504,7 @@ export const ROLE_TITLES: Record<string, string> = {
 export function starterQuestions(roles: Role[]): string[] {
   const has = (...r: Role[]) => r.some((x) => roles.includes(x));
   const out: string[] = ['เอกสารค้างอยู่ที่ฝ่ายไหน'];
-  if (has('FOREMAN', 'ENGINEER', 'ARCHITECT', 'PROJECT_CLERK')) out.push('เปิดใบขอซื้อยังไง', 'รับของหน้างานยังไง', 'เบิกงวดค่าแรงช่าง', 'แก้รายงานประจำวันที่ส่งแล้ว', 'ยกเลิกใบขอซื้อ');
+  if (has('FOREMAN', 'ENGINEER', 'ARCHITECT', 'PROJECT_CLERK')) out.push('เปิดใบขอซื้อยังไง', 'ขอซื้ออุปกรณ์ช่าง', 'รับของหน้างานยังไง', 'เบิกงวดค่าแรงช่าง', 'แก้รายงานประจำวันที่ส่งแล้ว', 'ยกเลิกใบขอซื้อ');
   if (has('ENGINEER', 'ARCHITECT')) out.splice(1, 0, 'วัดพื้นที่ห้องด้วยไม้กายสิทธิ์');
   if (has('PM')) out.push('PM ตรวจใบขอเบิก PRV', 'จ้างช่าง 2 ชุดงานเดียวกัน', 'PM อนุมัติใบขอซื้อ', 'แปลงปูนใน BOQ เป็นถุง');
   if (has('PURCHASING', 'PURCHASING_HEAD')) out.push('ส่งเอกสาร PO ให้แอดมิน', 'ใบขอซื้ออนุมัติแล้วรอเปิด PO', 'แก้ PO ที่อนุมัติแล้ว', 'ยกเลิก PO');
