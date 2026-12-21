@@ -58,6 +58,9 @@ describe('usage assistant', () => {
     expect(best('ลาพักร้อน ให้คนอื่นอนุมัติ', ['PM'])).toMatch(/ผู้อนุมัติแทน/);
     expect(best('รีโมตช่วยเหลือเครื่องพนักงาน', ['ADMIN'])).toMatch(/รีโมตช่วยเหลือ/);
     expect(best('รีโมทเข้าเครื่องพนักงาน', ['ADMIN'])).toMatch(/รีโมตช่วยเหลือ/);
+    expect(best('ขอซื้ออุปกรณ์ช่าง', ['FOREMAN'])).toMatch(/อุปกรณ์ช่าง/);
+    expect(best('รถเข็นปูนเลือกกลุ่มอะไร', ['FOREMAN'])).toMatch(/อุปกรณ์ช่าง/);
+    expect(best('ดอกสว่าน อยู่หมวดไหน', ['PURCHASING'])).toMatch(/อุปกรณ์ช่าง/);
     expect(best('ลายน้ำรูปโพสต์ Facebook', ['ADMIN'])).toMatch(/Facebook/);
     expect(best('รูปที่ขึ้นเฟสบุ๊คมีโลโก้ไหม', ['OWNER'])).toMatch(/Facebook/);
     expect(best('อนุมัติโพสต์ facebook ยังไง', ['ADMIN'])).toMatch(/Facebook/);
@@ -184,6 +187,7 @@ describe('usage assistant', () => {
     );
     expect(starterQuestions(['PM'])).toContain('PM ตรวจใบขอเบิก PRV');
     expect(starterQuestions(['ADMIN']).length).toBeLessThanOrEqual(6);
+    expect(starterQuestions(['FOREMAN'])).toContain('ขอซื้ออุปกรณ์ช่าง');
     expect(starterQuestions(['OWNER'])).toContain('ลายน้ำรูปโพสต์ Facebook');
     expect(starterQuestions(['PURCHASING_HEAD'])).toContain('ตั้งผู้อนุมัติแทนตอนลา');
     // Every suggested chip must find an answer
