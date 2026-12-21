@@ -119,7 +119,7 @@ function PostCard({ post, maxPhotos, configured }: { post: FacebookPostDto; maxP
           })}
         </div>
         <p className="mt-2 text-xs text-slate-500">
-          ทุกรูปที่โพสต์หรือดาวน์โหลดจะมีลายน้ำโลโก้บริษัทจาง ๆ ซ้ำทั่วทั้งรูป
+          ทุกรูปที่โพสต์หรือดาวน์โหลดจะมีลายน้ำ: โลโก้บริษัทมุมซ้ายบน และคำว่า K Technology Solution จาง ๆ เฉียงทั่วทั้งรูป
           {chosen[0] && (
             <>
               {' · '}

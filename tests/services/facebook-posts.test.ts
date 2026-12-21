@@ -145,7 +145,7 @@ describe('facebook posts', () => {
     expect((await publishDuePosts(db, new Date('2026-12-21T01:00:00Z'), ok)).posted).toEqual([]);
     expect((await publishDuePosts(db, new Date('2026-12-21T02:00:00Z'), ok)).posted).toEqual([made[0]!.postId]);
     expect(calls).toEqual([{ caption: expect.stringContaining('อัปเดต'), photos: 2 }]);
-    // Every photo goes out watermarked: a JPEG whose bottom-right corner is no longer the plain grey photo
+    // Every photo goes out watermarked: a JPEG that is no longer the plain grey photo
     for (const p of sent) {
       expect(p).toMatchObject({ contentType: 'image/jpeg', name: expect.stringMatching(/\.jpg$/) });
       expect(Buffer.from(p.content).equals(JPEG)).toBe(false);
@@ -236,25 +236,41 @@ describe('facebook posts', () => {
 });
 
 describe('watermark', () => {
-  test('repeats the logo faintly over the whole photo', async () => {
-    const white = await sharp({ create: { width: 1000, height: 800, channels: 3, background: '#ffffff' } }).png().toBuffer();
-    const out = await watermarkPhoto(white, await defaultLogo());
+  test('puts the logo in the top-left corner and the company name faintly over the whole photo', async () => {
+    const grey = await sharp({ create: { width: 1000, height: 800, channels: 3, background: '#808080' } }).png().toBuffer();
+    const out = await watermarkPhoto(grey, await defaultLogo());
     const { data, info } = await sharp(out.content).raw().toBuffer({ resolveWithObject: true });
     expect([info.width, info.height]).toEqual([1000, 800]);
-    // Count the logo's blue tint in each quarter of the photo, and the strongest tint anywhere
-    const tinted = [0, 0, 0, 0];
-    let strongest = 0;
-    for (let y = 0; y < info.height; y += 4) {
-      for (let x = 0; x < info.width; x += 4) {
-        const i = (y * info.width + x) * info.channels;
-        const tint = data[i + 2]! - data[i]!;
-        strongest = Math.max(strongest, tint);
-        if (tint > 8) tinted[(y < 400 ? 0 : 2) + (x < 500 ? 0 : 1)]!++;
+    const at = (x: number, y: number) => {
+      const i = (y * info.width + x) * info.channels;
+      return [data[i]!, data[i + 1]!, data[i + 2]!] as const;
+    };
+
+    // The logo's blue shows only in the top-left corner, and only half-strength
+    let blueInCorner = 0;
+    let blueElsewhere = 0;
+    // The white text lightens the grey in every quarter of the photo, faintly
+    const lighter = [0, 0, 0, 0];
+    let lightest = 0;
+    for (let y = 0; y < info.height; y += 2) {
+      for (let x = 0; x < info.width; x += 2) {
+        const [r, g, b] = at(x, y);
+        const blue = b - r > 25;
+        if (x < 200 && y < 200) {
+          if (blue) blueInCorner++;
+          continue;
+        }
+        if (blue) blueElsewhere++;
+        const grey = Math.min(r, g, b);
+        if (grey > 150) lighter[(y < 400 ? 0 : 2) + (x < 500 ? 0 : 1)]!++;
+        lightest = Math.max(lightest, grey);
       }
     }
-    for (const q of tinted) expect(q).toBeGreaterThan(100);
-    // Faint: never close to the solid logo blue
-    expect(strongest).toBeLessThan(40);
+    expect(blueInCorner).toBeGreaterThan(1000);
+    expect(blueElsewhere).toBe(0);
+    for (const q of lighter) expect(q).toBeGreaterThan(200);
+    // Faint: the text never comes close to solid white
+    expect(lightest).toBeLessThan(215);
   });
 
   test('turns phone photos upright and shrinks very large photos', async () => {

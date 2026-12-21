@@ -26,7 +26,8 @@ import { defaultLogo, watermarkedName, watermarkPhoto } from './watermark';
  * at their scheduled time. Budgets, client names and other figures never go into a caption.
  *
  * Every photo that leaves the system (posted by the system or downloaded to post by hand) carries the company
- * logo as a watermark in its bottom-right corner; the photos in the albums stay as they were.
+ * watermark (logo in the top-left corner, company name repeated across the photo; see watermark.ts); the photos in
+ * the albums stay as they were.
  */
 
 /** Facebook shows the first few photos of a post; more than this only makes the draft harder to check */
