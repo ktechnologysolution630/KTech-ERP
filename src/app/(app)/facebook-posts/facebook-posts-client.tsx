@@ -15,6 +15,10 @@ const STATUS: Record<FacebookPostStatus, { label: string; cls: string }> = {
   FAILED: { label: 'โพสต์ไม่สำเร็จ', cls: 'bg-rose-100 text-rose-700' },
 };
 
+/** A photo of a post with the company watermark, as it goes to Facebook */
+const watermarkedUrl = (postId: string, photoId: string) =>
+  `/api/facebook-posts/photo?post=${encodeURIComponent(postId)}&id=${encodeURIComponent(photoId)}`;
+
 const when = (iso: string) =>
   new Date(iso).toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Bangkok' });
 
@@ -114,6 +118,22 @@ function PostCard({ post, maxPhotos, configured }: { post: FacebookPostDto; maxP
             );
           })}
         </div>
+        <p className="mt-2 text-xs text-slate-500">
+          ทุกรูปที่โพสต์หรือดาวน์โหลดจะมีลายน้ำโลโก้บริษัทที่มุมขวาล่าง
+          {chosen[0] && (
+            <>
+              {' · '}
+              <a
+                href={watermarkedUrl(post.id, chosen[0])}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-semibold text-brand hover:underline"
+              >
+                ดูตัวอย่างรูปที่มีลายน้ำ
+              </a>
+            </>
+          )}
+        </p>
       </div>
 
       {error && <p className="text-sm text-rose-600">{error}</p>}
@@ -138,10 +158,10 @@ function PostCard({ post, maxPhotos, configured }: { post: FacebookPostDto; maxP
           <button
             type="button"
             onClick={() => {
-              // One link per chosen photo; the browser may ask once to allow several downloads
+              // One link per chosen photo, each with the watermark; the browser may ask once to allow several downloads
               for (const p of post.photos.filter((x) => chosen.includes(x.id))) {
                 const a = document.createElement('a');
-                a.href = p.url;
+                a.href = `${watermarkedUrl(post.id, p.id)}&download=1`;
                 a.download = '';
                 document.body.appendChild(a);
                 a.click();

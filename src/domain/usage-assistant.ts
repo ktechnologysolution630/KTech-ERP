@@ -138,6 +138,9 @@ export function parseGuide(html: string): GuideTopic[] {
 
 /** Words people type that the manual writes another way */
 const SYNONYMS: [RegExp, string][] = [
+  // โพสต์ Facebook: every photo carries the company logo watermark (2026-12-21)
+  [/ลาย ?น้ำ|watermark|โลโก้.*(บน|ใน|ติด)?รูป|รูป.*(มี|ใส่|ติด)โลโก้/i, 'โพสต์ Facebook ทุกรูปมีลายน้ำโลโก้บริษัท'],
+  [/เฟ[สซ] ?บุ[๊้]?[คก]|face ?book|\bfb\b|โพสต์(ลง)?เพจ|ขึ้นเพจ/i, 'โพสต์ Facebook'],
   // BOQ แปลงหน่วย: every row found gets a rate, rebar size read after Ø (2026-12-15)
   [/เหล็ก.*(เส้น|แปลง|ø|⌀)|(sd|sr|db|rb) ?\d|แปลงหน่วย.*(ไม่|คำนวณ|ออโต้|อัตโนมัติ)|(บัว|ปูนสลัด|ครอบสัน|ทางเท้า).*(แปลง|ถุง|แผ่น)/i, 'แปลงหน่วย เส้น ก้อน ถุง ทุกแถวที่ระบบเจอมีอัตราแปลงใส่ไว้ให้ เหล็กเส้น Ø'],
   // BOQ cement by area → bags: the rate is filled in from the kind of work (2026-12-15)
@@ -507,6 +510,7 @@ export function starterQuestions(roles: Role[]): string[] {
   if (has('PROCUREMENT_ADMIN')) out.push('แอดมินจัดซื้อ-บัญชีทำอะไร', 'รับเอกสารที่จัดซื้อส่งมา', 'แอดมินต้องบันทึกวางบิลไหม', 'รับเอกสารแล้วส่งต่อบัญชียังไง', 'ไฟล์ Pay-in จากบัญชีอยู่ไหน', 'ส่งหลักฐานการชำระเงินให้ซัพพลายเออร์', 'PO ที่ต้องติดตามเอกสาร');
   if (has('FINANCE')) out.push('PO ที่แอดมินรับเอกสารแล้ว รอบัญชีบันทึก', 'บันทึกใบแจ้งหนี้ผู้ขาย', 'จ่ายเงินสดแล้วบันทึกใบกำกับภาษี', 'จ่ายเงินค่าของตาม PO', 'PO เครดิต 30 วันจ่ายเมื่อไหร่', 'แบ่งงวดจ่าย PO', 'เงินสดย่อย', 'ทำใบสำคัญจ่าย');
   if (has('OWNER', 'GENERAL_MANAGER')) out.push('อนุมัติเอกสารที่ K Tec Approve', 'PO ใครอนุมัติ');
+  if (has('OWNER', 'ADMIN')) out.push('ลายน้ำรูปโพสต์ Facebook');
   if (has('ADMIN')) out.push('เพิ่มผู้ใช้งานใหม่', 'พนักงานลืมรหัสผ่าน', 'รีโมตช่วยเหลือเครื่องพนักงาน', 'ล้างข้อมูลทั้งระบบ');
   if (has('PM', 'PURCHASING', 'PURCHASING_HEAD', 'FINANCE', 'GENERAL_MANAGER', 'OWNER', 'ADMIN')) out.push('ตั้งผู้อนุมัติแทนตอนลา');
   out.push('ดูสต็อกแต่ละคลัง', 'ตั้งลายเซ็นของตัวเอง', 'ถอดแบบ BOQ จาก PDF');
