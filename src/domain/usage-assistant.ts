@@ -139,7 +139,7 @@ export function parseGuide(html: string): GuideTopic[] {
 /** Words people type that the manual writes another way */
 const SYNONYMS: [RegExp, string][] = [
   // โพสต์ Facebook: every photo carries the company logo watermark (2026-12-21)
-  [/ลาย ?น้ำ|watermark|โลโก้.*(บน|ใน|ติด)?รูป|รูป.*(มี|ใส่|ติด)โลโก้/i, 'โพสต์ Facebook ทุกรูปมีลายน้ำโลโก้บริษัท'],
+  [/ลาย ?น้ำ|watermark|โลโก้.*(บน|ใน|ติด)?รูป|รูป.*(มี|ใส่|ติด)โลโก้/i, 'โพสต์ Facebook ทุกรูปมีลายน้ำ: โลโก้บริษัทมุมซ้ายบน + คำว่า K Technology Solution เฉียงทั่วรูป'],
   [/เฟ[สซ] ?บุ[๊้]?[คก]|face ?book|\bfb\b|โพสต์(ลง)?เพจ|ขึ้นเพจ/i, 'โพสต์ Facebook'],
   // BOQ แปลงหน่วย: every row found gets a rate, rebar size read after Ø (2026-12-15)
   [/เหล็ก.*(เส้น|แปลง|ø|⌀)|(sd|sr|db|rb) ?\d|แปลงหน่วย.*(ไม่|คำนวณ|ออโต้|อัตโนมัติ)|(บัว|ปูนสลัด|ครอบสัน|ทางเท้า).*(แปลง|ถุง|แผ่น)/i, 'แปลงหน่วย เส้น ก้อน ถุง ทุกแถวที่ระบบเจอมีอัตราแปลงใส่ไว้ให้ เหล็กเส้น Ø'],

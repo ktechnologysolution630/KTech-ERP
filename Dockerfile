@@ -32,6 +32,7 @@ COPY server ./server
 COPY drizzle ./drizzle
 COPY docs/ktec-usage-guide.html ./docs/ktec-usage-guide.html
 COPY src/pdf/fonts ./src/pdf/fonts
+COPY src/server/fonts ./src/server/fonts
 COPY src/pdf/logo.png ./src/pdf/logo.png
 RUN rm -rf .next/cache && chown -R node:node /app
 USER node
