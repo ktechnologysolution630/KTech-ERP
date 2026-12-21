@@ -119,7 +119,7 @@ function PostCard({ post, maxPhotos, configured }: { post: FacebookPostDto; maxP
           })}
         </div>
         <p className="mt-2 text-xs text-slate-500">
-          ทุกรูปที่โพสต์หรือดาวน์โหลดจะมีลายน้ำโลโก้บริษัทที่มุมขวาล่าง
+          ทุกรูปที่โพสต์หรือดาวน์โหลดจะมีลายน้ำโลโก้บริษัทจาง ๆ ซ้ำทั่วทั้งรูป
           {chosen[0] && (
             <>
               {' · '}

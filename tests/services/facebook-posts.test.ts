@@ -236,21 +236,25 @@ describe('facebook posts', () => {
 });
 
 describe('watermark', () => {
-  test('puts the logo in the bottom-right corner, faded, and leaves the rest of the photo alone', async () => {
+  test('repeats the logo faintly over the whole photo', async () => {
     const white = await sharp({ create: { width: 1000, height: 800, channels: 3, background: '#ffffff' } }).png().toBuffer();
     const out = await watermarkPhoto(white, await defaultLogo());
     const { data, info } = await sharp(out.content).raw().toBuffer({ resolveWithObject: true });
     expect([info.width, info.height]).toEqual([1000, 800]);
-    const px = (x: number, y: number) => Array.from(data.subarray((y * info.width + x) * info.channels, (y * info.width + x) * info.channels + 3));
-    // Top-left stays white
-    expect(px(50, 50).every((c) => c > 245)).toBe(true);
-    // The logo's blue shows near the bottom-right, softened (not the solid logo blue)
-    let blue = 0;
-    for (let y = 640; y < 780; y += 4) for (let x = 840; x < 980; x += 4) {
-      const [r, , b] = px(x, y);
-      if (b! - r! > 60) blue++;
+    // Count the logo's blue tint in each quarter of the photo, and the strongest tint anywhere
+    const tinted = [0, 0, 0, 0];
+    let strongest = 0;
+    for (let y = 0; y < info.height; y += 4) {
+      for (let x = 0; x < info.width; x += 4) {
+        const i = (y * info.width + x) * info.channels;
+        const tint = data[i + 2]! - data[i]!;
+        strongest = Math.max(strongest, tint);
+        if (tint > 8) tinted[(y < 400 ? 0 : 2) + (x < 500 ? 0 : 1)]!++;
+      }
     }
-    expect(blue).toBeGreaterThan(50);
+    for (const q of tinted) expect(q).toBeGreaterThan(100);
+    // Faint: never close to the solid logo blue
+    expect(strongest).toBeLessThan(40);
   });
 
   test('turns phone photos upright and shrinks very large photos', async () => {
