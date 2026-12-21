@@ -14,6 +14,8 @@ import {
 import { DomainError } from '@/domain/errors';
 import { assertCan, can } from '@/server/policy';
 import { readStoredFile } from './attachments';
+import { getSettings } from './settings';
+import { defaultLogo, watermarkedName, watermarkPhoto } from './watermark';
 
 /**
  * Facebook Page posts made from project album photos.
@@ -22,6 +24,9 @@ import { readStoredFile } from './attachments';
  * uploaded to its albums since its last draft gets one draft: up to MAX_PHOTOS_PER_POST of the new photos and a
  * caption. An admin checks it, edits the words or photos, and approves or skips it. Approved posts go to the page
  * at their scheduled time. Budgets, client names and other figures never go into a caption.
+ *
+ * Every photo that leaves the system (posted by the system or downloaded to post by hand) carries the company
+ * logo as a watermark in its bottom-right corner; the photos in the albums stay as they were.
  */
 
 /** Facebook shows the first few photos of a post; more than this only makes the draft harder to check */
@@ -438,6 +443,33 @@ async function loadPhotoBytes(db: Db, url: string): Promise<Uint8Array> {
   throw new Error('ไม่รู้จักที่เก็บรูปนี้');
 }
 
+/** The company logo set in Settings, else the logo shipped with the app */
+async function watermarkLogo(db: Db): Promise<Uint8Array> {
+  const url = (await getSettings(db)).logoUrl;
+  if (url) {
+    try {
+      return await loadPhotoBytes(db, url);
+    } catch (err) {
+      console.error('Facebook watermark: company logo could not be loaded, using the shipped logo', err);
+    }
+  }
+  return defaultLogo();
+}
+
+/**
+ * One photo of a post with the watermark, for posting it by hand. Only photos the post may use, and only while
+ * the post has not gone out.
+ */
+export async function watermarkedPostPhoto(db: Db, actor: SessionUser, postId: string, photoId: string) {
+  assertCan(actor, 'settings.manage');
+  const [post] = await db.select().from(facebookPosts).where(eq(facebookPosts.id, postId)).limit(1);
+  if (!post || !post.sourcePhotoIds.includes(photoId)) throw new DomainError('NOT_FOUND', 'ไม่พบรูปนี้ในโพสต์', 404);
+  const [row] = await db.select({ url: attachments.url, name: attachments.name }).from(attachments).where(eq(attachments.id, photoId)).limit(1);
+  if (!row) throw new DomainError('NOT_FOUND', 'รูปนี้ถูกลบไปแล้ว', 404);
+  const marked = await watermarkPhoto(await loadPhotoBytes(db, row.url), await watermarkLogo(db));
+  return { name: watermarkedName(row.name), ...marked };
+}
+
 /** Posts every approved post whose time has come. Each post is claimed first, so two runs never post it twice. */
 export async function publishDuePosts(
   db: Db,
@@ -469,10 +501,19 @@ export async function publishDuePosts(
             .where(inArray(attachments.id, post.photoIds))
         : [];
       const byId = new Map(rows.map((r) => [r.id, r]));
+      const logo = rows.length ? await watermarkLogo(db) : null;
       const photos: PublishPhoto[] = [];
       for (const pid of post.photoIds) {
         const row = byId.get(pid);
-        if (row) photos.push({ name: row.name, contentType: row.contentType, content: await loadPhotoBytes(db, row.url) });
+        if (!row || !logo) continue;
+        // Every photo goes out with the watermark; a photo that cannot take one stops the post rather than going bare
+        let marked;
+        try {
+          marked = await watermarkPhoto(await loadPhotoBytes(db, row.url), logo);
+        } catch (err) {
+          throw new Error(`ใส่ลายน้ำรูป ${row.name} ไม่สำเร็จ: ${err instanceof Error ? err.message : String(err)}`);
+        }
+        photos.push({ name: watermarkedName(row.name), contentType: marked.contentType, content: marked.content });
       }
       if (photos.length === 0) throw new Error('รูปในโพสต์ถูกลบไปหมดแล้ว');
       const facebookPostId = await publish({ caption: post.caption, photos });

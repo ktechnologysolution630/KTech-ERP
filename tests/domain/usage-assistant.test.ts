@@ -58,6 +58,9 @@ describe('usage assistant', () => {
     expect(best('ลาพักร้อน ให้คนอื่นอนุมัติ', ['PM'])).toMatch(/ผู้อนุมัติแทน/);
     expect(best('รีโมตช่วยเหลือเครื่องพนักงาน', ['ADMIN'])).toMatch(/รีโมตช่วยเหลือ/);
     expect(best('รีโมทเข้าเครื่องพนักงาน', ['ADMIN'])).toMatch(/รีโมตช่วยเหลือ/);
+    expect(best('ลายน้ำรูปโพสต์ Facebook', ['ADMIN'])).toMatch(/Facebook/);
+    expect(best('รูปที่ขึ้นเฟสบุ๊คมีโลโก้ไหม', ['OWNER'])).toMatch(/Facebook/);
+    expect(best('อนุมัติโพสต์ facebook ยังไง', ['ADMIN'])).toMatch(/Facebook/);
     expect(best('ต้องใส่ relay server ไหม', ['ADMIN'])).toMatch(/รีโมตช่วยเหลือ/);
     // แอดมินจัดซื้อ-บัญชี
     for (const q of ['แอดมินจัดซื้อ-บัญชีทำอะไร', 'ซัพพลายเออร์วางบิลมาแล้วทำยังไง', 'ติดตามใบเสร็จจากร้าน', 'PO ที่ต้องติดตามเอกสาร']) {
@@ -181,6 +184,7 @@ describe('usage assistant', () => {
     );
     expect(starterQuestions(['PM'])).toContain('PM ตรวจใบขอเบิก PRV');
     expect(starterQuestions(['ADMIN']).length).toBeLessThanOrEqual(6);
+    expect(starterQuestions(['OWNER'])).toContain('ลายน้ำรูปโพสต์ Facebook');
     expect(starterQuestions(['PURCHASING_HEAD'])).toContain('ตั้งผู้อนุมัติแทนตอนลา');
     // Every suggested chip must find an answer
     const all = ['FOREMAN', 'PM', 'PURCHASING', 'PROCUREMENT_ADMIN', 'FINANCE', 'OWNER', 'ADMIN'] as const;

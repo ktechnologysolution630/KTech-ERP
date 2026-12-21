@@ -1,3 +1,4 @@
+import sharp from 'sharp';
 import { describe, expect, test } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { createTestDb } from '../helpers/test-db';
@@ -19,9 +20,13 @@ import {
   templateCaption,
   type CaptionWriter,
   type PagePublisher,
+  watermarkedPostPhoto,
 } from '@/server/services/facebook-posts';
+import { defaultLogo, watermarkPhoto } from '@/server/services/watermark';
 
-const photo = (name: string) => new File([new Uint8Array([0xff, 0xd8, 0xff, 1, 2, 3])], name, { type: 'image/jpeg' });
+// A real 400×300 grey JPEG, so the watermark step has a photo to work on
+const JPEG = await sharp({ create: { width: 400, height: 300, channels: 3, background: '#808080' } }).jpeg().toBuffer();
+const photo = (name: string) => new File([new Uint8Array(JPEG)], name, { type: 'image/jpeg' });
 const caption: CaptionWriter = async (i) => `อัปเดต ${i.projectName} (${i.albums.join(',')})`;
 
 // Monday 21 Dec 2026, 07:00 in Bangkok (00:00 UTC); Tuesday is the next day
@@ -125,8 +130,10 @@ describe('facebook posts', () => {
     expect(made).toHaveLength(2);
 
     const calls: { caption: string; photos: number }[] = [];
+    const sent: Awaited<Parameters<PagePublisher>[0]>['photos'] = [];
     const ok: PagePublisher = async (input) => {
       calls.push({ caption: input.caption, photos: input.photos.length });
+      sent.push(...input.photos);
       return '123_456';
     };
 
@@ -138,6 +145,11 @@ describe('facebook posts', () => {
     expect((await publishDuePosts(db, new Date('2026-12-21T01:00:00Z'), ok)).posted).toEqual([]);
     expect((await publishDuePosts(db, new Date('2026-12-21T02:00:00Z'), ok)).posted).toEqual([made[0]!.postId]);
     expect(calls).toEqual([{ caption: expect.stringContaining('อัปเดต'), photos: 2 }]);
+    // Every photo goes out watermarked: a JPEG whose bottom-right corner is no longer the plain grey photo
+    for (const p of sent) {
+      expect(p).toMatchObject({ contentType: 'image/jpeg', name: expect.stringMatching(/\.jpg$/) });
+      expect(Buffer.from(p.content).equals(JPEG)).toBe(false);
+    }
     // Run again: not posted twice, and a posted post cannot be edited
     expect((await publishDuePosts(db, new Date('2026-12-21T03:00:00Z'), ok)).posted).toEqual([]);
     await expect(skipFacebookPost(db, f.users.admin, made[0]!.postId)).rejects.toMatchObject({ code: 'INVALID_STATE' });
@@ -187,5 +199,65 @@ describe('facebook posts', () => {
     // Past 09:00 already: due as soon as it is approved
     expect(row!.scheduledAt.toISOString()).toBe(late.toISOString());
     expect(await createDraftsNow(db, f.users.admin, late, caption)).toEqual([]);
+  });
+
+  test('a photo that is not an image stops the post instead of going out without a watermark', async () => {
+    const { db, f } = await setup();
+    const a = await addAttachment(db, f.users.foreman, {
+      entityType: 'PROJECT',
+      entityId: f.projectA,
+      file: new File([new Uint8Array([1, 2, 3])], 'broken.jpg', { type: 'image/jpeg' }),
+      kind: 'PHOTO',
+      folder: 'ภาพมุมสูง',
+    });
+    await db.update(attachments).set({ createdAt: new Date('2026-12-18T02:00:00Z') }).where(eq(attachments.id, a.id));
+    const postId = (await createDraftsForNewPhotos(db, MONDAY_7AM, caption))[0]!.postId;
+    await approveFacebookPost(db, f.users.admin, postId, MONDAY_7AM);
+    const publish: PagePublisher = async () => {
+      throw new Error('must not be called');
+    };
+    expect((await publishDuePosts(db, new Date('2026-12-21T03:00:00Z'), publish)).failed).toEqual([postId]);
+    const [row] = await db.select().from(facebookPosts);
+    expect(row!.error).toContain('ใส่ลายน้ำ');
+  });
+
+  test('photos downloaded to post by hand carry the watermark; only admins, only the post\'s photos', async () => {
+    const { db, f } = await setup();
+    const ids = await addPhotos(db, f.users.foreman, f.projectA, 2, 'ภาพมุมสูง', new Date('2026-12-18T02:00:00Z'));
+    const other = await addPhotos(db, f.users.owner, f.projectB, 1, 'ภาพมุมสูง', new Date('2026-12-21T02:00:00Z'));
+    const postId = (await createDraftsForNewPhotos(db, MONDAY_7AM, caption))[0]!.postId;
+    const got = await watermarkedPostPhoto(db, f.users.admin, postId, ids[0]!);
+    expect(got).toMatchObject({ name: 'p0.jpg', contentType: 'image/jpeg' });
+    const meta = await sharp(got.content).metadata();
+    expect([meta.width, meta.height]).toEqual([400, 300]);
+    await expect(watermarkedPostPhoto(db, f.users.pm, postId, ids[0]!)).rejects.toMatchObject({ status: 403 });
+    await expect(watermarkedPostPhoto(db, f.users.admin, postId, other[0]!)).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+describe('watermark', () => {
+  test('puts the logo in the bottom-right corner, faded, and leaves the rest of the photo alone', async () => {
+    const white = await sharp({ create: { width: 1000, height: 800, channels: 3, background: '#ffffff' } }).png().toBuffer();
+    const out = await watermarkPhoto(white, await defaultLogo());
+    const { data, info } = await sharp(out.content).raw().toBuffer({ resolveWithObject: true });
+    expect([info.width, info.height]).toEqual([1000, 800]);
+    const px = (x: number, y: number) => Array.from(data.subarray((y * info.width + x) * info.channels, (y * info.width + x) * info.channels + 3));
+    // Top-left stays white
+    expect(px(50, 50).every((c) => c > 245)).toBe(true);
+    // The logo's blue shows near the bottom-right, softened (not the solid logo blue)
+    let blue = 0;
+    for (let y = 640; y < 780; y += 4) for (let x = 840; x < 980; x += 4) {
+      const [r, , b] = px(x, y);
+      if (b! - r! > 60) blue++;
+    }
+    expect(blue).toBeGreaterThan(50);
+  });
+
+  test('turns phone photos upright and shrinks very large photos', async () => {
+    const big = await sharp({ create: { width: 4000, height: 3000, channels: 3, background: '#336699' } }).jpeg().withMetadata({ orientation: 6 }).toBuffer();
+    const out = await watermarkPhoto(big, await defaultLogo());
+    const meta = await sharp(out.content).metadata();
+    // Orientation 6 = rotated 90°: upright it is portrait, longest side 2048
+    expect([meta.width, meta.height]).toEqual([1536, 2048]);
   });
 });
