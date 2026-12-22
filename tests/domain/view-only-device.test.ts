@@ -61,7 +61,7 @@ describe('every action that writes refuses a view-only device', () => {
     'listMyNotificationsAction', 'markAllMyNotificationsReadAction', 'markMyNotificationReadAction',
     'loadCalendarAction', 'loadCashflowAction', 'loadChatAction', 'loadCostPerformanceAction', 'loadDailyReportAction', 'loadDailyReportHistoryAction', 'loadDailyReportsAction',
     'loadDefectsAction', 'loadFilesAction', 'loadForecastAction', 'loadInspectionsAction', 'loadPeriodicReportAction', 'loadTeamAction',
-    'loadVoBoqAction', 'loadVoDocumentAction', 'loadUnitReferenceAction',
+    'loadVoBoqAction', 'loadVoDocumentAction', 'loadUnitReferenceAction', 'loadBoqLinesInUseAction',
     'loadFleetLiveAction', 'loadTripRouteAction',
     'itemUsageAction',
     // Shows or copies a stored password; it changes nothing (each use is logged)

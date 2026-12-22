@@ -7,6 +7,7 @@ import { requireUser, requireWriter } from '@/server/auth/current-user';
 import type { UnitReference } from '@/domain/unit-match';
 import { can } from '@/server/policy';
 import {
+  getBoqLinesInUse,
   getUnitReference,
   setRegisterItemUnit,
   saveProjectMainBoq,
@@ -36,6 +37,12 @@ export async function saveBoqAction(
     }
     throw err;
   }
+}
+
+/** Lines of a BOQ that requisitions, orders or stock documents point at */
+export async function loadBoqLinesInUseAction(projectId: string, boqId: string): Promise<string[]> {
+  const actor = await requireUser();
+  return getBoqLinesInUse(await getDb(), actor, projectId, boqId);
 }
 
 /** Units of the item register, for matching BOQ units to it */

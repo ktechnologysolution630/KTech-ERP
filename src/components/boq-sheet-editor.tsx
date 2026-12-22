@@ -15,10 +15,11 @@ import {
   Scale,
 } from 'lucide-react';
 import { computeBoqCategoryTotals, computeBoqLine } from '@/domain/boq';
-import { BOQ_SHEET_COLUMNS, combineBoqSheets, parseBoqWorkbook, type BoqImportResult, type ImportedBoqSheet } from '@/domain/boq-import';
+import { BOQ_SHEET_COLUMNS, combineBoqSheets, parseBoqWorkbook, type BoqImportResult, type ImportedBoqLine, type ImportedBoqSheet } from '@/domain/boq-import';
+import { reconcileBoq } from '@/domain/boq-reconcile';
 import { bangkokDateString } from '@/domain/thai';
 import type { BoqDocumentDto } from '@/server/services/boq';
-import { loadUnitReferenceAction, saveBoqAction, setRegisterItemUnitAction } from '@/app/(app)/projects/[id]/boq/actions';
+import { loadBoqLinesInUseAction, loadUnitReferenceAction, saveBoqAction, setRegisterItemUnitAction } from '@/app/(app)/projects/[id]/boq/actions';
 import { alignBoqUnits, type AlignResult, type UnitReference } from '@/domain/unit-match';
 import { saveVoBoqAction } from '@/app/(app)/projects/[id]/vo-actions';
 import type { SaveBoqInput } from '@/server/services/boq';
@@ -33,7 +34,7 @@ import {
   toRowInput,
   type BoqRow,
 } from '@/components/boq-line-grid';
-import { BoqImportDialog } from '@/components/boq-import-dialog';
+import { BoqImportDialog, type BoqImportMode } from '@/components/boq-import-dialog';
 import { BoqUnitConvertDialog } from '@/components/boq-unit-convert-dialog';
 import { DateInput } from '@/components/date-input';
 
@@ -84,6 +85,7 @@ export function BoqSheetEditor({
   const [baseUpdatedAt, setBaseUpdatedAt] = useState<string | null>(
     initialBoq?.updatedAt ?? null,
   );
+  const [savedBoqId, setSavedBoqId] = useState<string | null>(initialBoq?.id ?? null);
   const [activeSheetTab, setActiveSheetTab] = useState<'boq' | 'home'>('boq');
 
   // Metadata form
@@ -238,6 +240,7 @@ export function BoqSheetEditor({
       }
       setRows(rowsFromDto(result.boq));
       setBaseUpdatedAt(result.boq.updatedAt);
+      setSavedBoqId(result.boq.id);
       setMeta((m) => ({ ...m, docNo: result.boq.number }));
       setSaveTime(formatSavedTime(result.boq.updatedAt));
       setIsSaved(true);
@@ -310,7 +313,7 @@ export function BoqSheetEditor({
 
   // Import a workbook: only the BOQ tables are taken, and nothing enters the sheet until the summary is accepted
   const importInputRef = useRef<HTMLInputElement>(null);
-  const [importReview, setImportReview] = useState<{ fileName: string; result: BoqImportResult } | null>(null);
+  const [importReview, setImportReview] = useState<{ fileName: string; result: BoqImportResult; linesInUse: ReadonlySet<string> } | null>(null);
   const [isReadingFile, setIsReadingFile] = useState(false);
   const handleImportFile = async (file: File) => {
     setSaveError(null);
@@ -326,7 +329,15 @@ export function BoqSheetEditor({
         setSaveError('ไม่พบตาราง BOQ ในไฟล์ ต้องมีหัวตาราง ลำดับ จำนวนหรือปริมาณ หน่วย และราคา');
         return;
       }
-      setImportReview({ fileName: file.name, result });
+      let linesInUse: ReadonlySet<string>;
+      try {
+        linesInUse = new Set(savedBoqId ? await loadBoqLinesInUseAction(projectId, savedBoqId) : []);
+      } catch (err) {
+        console.error(err);
+        setSaveError('ตรวจไม่ได้ว่ารายการไหนมีใบขอซื้อหรือใบสั่งซื้อใช้อยู่ กรุณาเลือกไฟล์ใหม่อีกครั้ง');
+        return;
+      }
+      setImportReview({ fileName: file.name, result, linesInUse });
     } catch (err) {
       console.error(err);
       setSaveError(err instanceof Error && err.message === 'PASSWORD' ? 'ไฟล์นี้ตั้งรหัสผ่านไว้ จึงอ่านไม่ได้' : 'อ่านไฟล์ไม่ได้ กรุณาใช้ไฟล์ Excel (.xls, .xlsx) หรือ .csv');
@@ -334,19 +345,25 @@ export function BoqSheetEditor({
       setIsReadingFile(false);
     }
   };
-  const applyImport = (mode: 'append' | 'replace', atOfferPrice: boolean, sheets: ImportedBoqSheet[]) => {
+  // Imported units take the item register's spelling
+  const alignImported = <L extends ImportedBoqLine>(lines: L[]) => (unitRef ? alignBoqUnits(lines, unitRef) : null);
+  const previewUpdate = (lines: ImportedBoqLine[]) =>
+    reconcileBoq(rows, alignImported(lines)?.rows ?? lines, importReview?.linesInUse ?? new Set(), (line): BoqRow => ({ ...line, id: newRowId() }));
+  const applyImport = (mode: BoqImportMode, atOfferPrice: boolean, sheets: ImportedBoqSheet[]) => {
     if (!importReview) return;
     const { meta: found } = importReview.result;
     const { lines, offerLines } = combineBoqSheets(sheets);
     const chosen = atOfferPrice && offerLines ? offerLines : lines;
-    let imported: BoqRow[] = chosen.map((line) => ({ ...line, id: newRowId() }));
-    // Imported units take the item register's spelling
-    if (unitRef) {
-      const aligned = alignBoqUnits(imported, unitRef);
-      imported = aligned.rows;
-      setUnitNotice(describeAlign(aligned, 'นำเข้าแล้ว ปรับหน่วยให้ตรงทะเบียนสินค้า'));
+    if (mode === 'update') {
+      const update = previewUpdate(chosen);
+      setRows(update.rows);
+      setUnitNotice(`อัปเดตให้ตรงไฟล์แล้ว แก้ราคา ${update.repriced.length} แถว เพิ่ม ${update.added.length} แถว เอาออก ${update.removed.length} แถว (กดบันทึกเพื่อยืนยัน)`);
+    } else {
+      const aligned = alignImported(chosen);
+      const imported: BoqRow[] = (aligned?.rows ?? chosen).map((line) => ({ ...line, id: newRowId() }));
+      if (aligned) setUnitNotice(describeAlign(aligned, 'นำเข้าแล้ว ปรับหน่วยให้ตรงทะเบียนสินค้า'));
+      setRows((prev) => (mode === 'replace' ? imported : [...prev, ...imported]));
     }
-    setRows((prev) => (mode === 'replace' ? imported : [...prev, ...imported]));
     // This price already includes VAT
     if (atOfferPrice && offerLines) setVatPercent(0);
     // Only blanks are filled: what the project already says stays, and a difference was pointed out in the summary
@@ -818,6 +835,8 @@ export function BoqSheetEditor({
           result={importReview.result}
           currentProjectName={meta.projectName}
           hasExistingRows={rows.length > 0}
+          hasLinesInUse={importReview.linesInUse.size > 0}
+          previewUpdate={previewUpdate}
           onImport={applyImport}
           onClose={() => setImportReview(null)}
         />

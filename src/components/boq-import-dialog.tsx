@@ -1,16 +1,20 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { AlertCircle, CheckCircle2, X } from 'lucide-react';
 import { computeBoqTotals } from '@/domain/boq';
 import { combineBoqSheets, type BoqImportResult, type ImportedBoqLine, type ImportedBoqSheet } from '@/domain/boq-import';
+import { rowAmount, type BoqReconcileResult, type ReconcilableRow } from '@/domain/boq-reconcile';
 import { formatMoneyDisplay } from '@/domain/money';
 import { formatDateText } from '@/domain/thai';
 
 const sameText = (a: string, b: string) => a.replace(/\s+/g, '') === b.replace(/\s+/g, '');
 const MAX_LISTED = 5;
-/** Satang rounding on a few thousand rows adds up to no more than this */
-const MATCH_TOLERANCE = 5;
+/** The import gives each sheet's total to the satang; a file that rounds its sheets first can still be a few satang off */
+const MATCH_TOLERANCE = 0.05;
+
+/** `update` changes the rows already there to match the file; the others add to them or start over */
+export type BoqImportMode = 'append' | 'replace' | 'update';
 
 function RowList({ rows }: { rows: string[] }) {
   return (
@@ -23,7 +27,7 @@ function RowList({ rows }: { rows: string[] }) {
   );
 }
 
-const directCostOf = (lines: ImportedBoqLine[]) =>
+const directCostOf = (lines: Pick<ImportedBoqLine, 'isCategory' | 'qty' | 'matRate' | 'labRate'>[]) =>
   computeBoqTotals({ rows: lines.map((l) => ({ isCategory: l.isCategory, qty: l.qty, materialRate: l.matRate, laborRate: l.labRate })), overheadPercent: 0, discountAmount: 0, vatPercent: 0 }).directCost.toNumber();
 
 function PriceChoice({ checked, onSelect, title, total, children }: { checked: boolean; onSelect: () => void; title: string; total: number; children: React.ReactNode }) {
@@ -41,12 +45,53 @@ function PriceChoice({ checked, onSelect, title, total, children }: { checked: b
   );
 }
 
+const byAmount = (rows: ReconcilableRow[]) =>
+  rows
+    .filter((r) => !r.isCategory)
+    .map((r) => ({ name: `${r.no} ${r.description}`.trim() || '(ไม่มีชื่อรายการ)', amount: rowAmount(r) }))
+    .sort((a, b) => b.amount - a.amount);
+
+/** What "update to match the file" would change, so nobody loses a row without seeing it. */
+function UpdatePreview({ update, fileTotal }: { update: BoqReconcileResult<ReconcilableRow>; fileTotal: number }) {
+  const after = directCostOf(update.rows.map((r) => ({ ...r, isCategory: !!r.isCategory })));
+  const matches = Math.abs(after - fileTotal) <= MATCH_TOLERANCE;
+  const lists = [
+    { title: 'เอาออก เพราะไม่มีในไฟล์', rows: update.removed },
+    { title: 'ไม่มีในไฟล์ แต่คงไว้ เพราะมีใบขอซื้อ ใบสั่งซื้อ หรือเอกสารสต็อกใช้อยู่', rows: update.keptInUse },
+  ].filter((l) => l.rows.length > 0);
+  return (
+    <section className="rounded-lg border border-slate-200 px-3 py-2 text-slate-700">
+      <h4 className="font-semibold text-slate-900">ถ้ากด &quot;อัปเดตให้ตรงไฟล์&quot;</h4>
+      <p className="mt-1">
+        แก้ราคา {update.repriced.length.toLocaleString()} แถว เพิ่ม {update.added.length.toLocaleString()} แถว เอาออก {update.removed.length.toLocaleString()} แถว ใบขอซื้อและใบสั่งซื้อยังผูกกับรายการเดิม หน่วยที่แปลงไว้ยังอยู่
+      </p>
+      {lists.map(({ title, rows }) => {
+        const listed = byAmount(rows);
+        return (
+          <div key={title} className="mt-2">
+            <p className="font-medium">
+              {title} {rows.length.toLocaleString()} แถว รวม {formatMoneyDisplay(listed.reduce((n, r) => n + r.amount, 0))} บาท
+            </p>
+            <RowList rows={listed.map((r) => `${r.name} (${formatMoneyDisplay(r.amount)})`)} />
+          </div>
+        );
+      })}
+      <p className={`mt-2 flex justify-between gap-3 font-semibold ${matches ? 'text-emerald-800' : 'text-amber-800'}`}>
+        <span>ยอดหลังอัปเดต ก่อน VAT {matches ? '(ตรงกับไฟล์)' : `(ต่างจากไฟล์ ${formatMoneyDisplay(after - fileTotal)})`}</span>
+        <span className="font-mono">{formatMoneyDisplay(after)}</span>
+      </p>
+    </section>
+  );
+}
+
 /** What the import found, shown before anything enters the BOQ, so a wrong file or a misread sheet is caught here. */
 export function BoqImportDialog({
   fileName,
   result,
   currentProjectName,
   hasExistingRows,
+  hasLinesInUse,
+  previewUpdate,
   onImport,
   onClose,
 }: {
@@ -54,7 +99,10 @@ export function BoqImportDialog({
   result: BoqImportResult;
   currentProjectName: string;
   hasExistingRows: boolean;
-  onImport: (mode: 'append' | 'replace', atOfferPrice: boolean, sheets: ImportedBoqSheet[]) => void;
+  /** Requisitions or orders point at rows of this BOQ, so it cannot be started over */
+  hasLinesInUse: boolean;
+  previewUpdate: (lines: ImportedBoqLine[]) => BoqReconcileResult<ReconcilableRow>;
+  onImport: (mode: BoqImportMode, atOfferPrice: boolean, sheets: ImportedBoqSheet[]) => void;
   onClose: () => void;
 }) {
   const { sheets, skippedSheets, statedTotal, meta } = result;
@@ -75,8 +123,13 @@ export function BoqImportDialog({
   const categories = picked.reduce((n, s) => n + s.categories, 0);
   const importTotal = directCostOf(lines);
   const fileTotal = statedTotal?.amount ?? picked.reduce((n, s) => n + s.fileAmount, 0);
-  const difference = importTotal - fileTotal;
+  const difference = Math.round((importTotal - fileTotal) * 100) / 100 || 0;
   const matches = Math.abs(difference) <= MATCH_TOLERANCE;
+  const update = useMemo(() => {
+    const combined = combineBoqSheets(sheets.filter((s) => chosen.has(s)));
+    const file = usingOffer && combined.offerLines ? combined.offerLines : combined.lines;
+    return hasExistingRows && file.length > 0 ? previewUpdate(file) : null;
+  }, [sheets, chosen, usingOffer, hasExistingRows, previewUpdate]);
   const otherProject = meta.projectName !== '' && !sameText(meta.projectName, currentProjectName);
   const details = [
     ['โครงการในไฟล์', meta.projectName],
@@ -144,6 +197,8 @@ export function BoqImportDialog({
             </dl>
           )}
 
+          {update && <UpdatePreview update={update} fileTotal={usingOffer && offerLines ? directCostOf(offerLines) : fileTotal} />}
+
           {withHidden.length > 0 && (
             <p className="flex items-start gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-amber-800">
               <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
@@ -198,7 +253,7 @@ export function BoqImportDialog({
           )}
           {amountMismatches.length > 0 && (
             <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 font-semibold text-amber-900">
-              จำนวนเงินในไฟล์ไม่ตรงกับ จำนวน × ราคา {amountMismatches.length} แถว ระบบจะคำนวณจาก จำนวน × ราคา
+              จำนวนเงินในไฟล์ไม่ตรงกับ จำนวน × ราคา {amountMismatches.length} แถว ระบบใช้จำนวนเงินตามไฟล์ และปรับราคาต่อหน่วยให้
               <RowList rows={amountMismatches} />
             </div>
           )}
@@ -216,13 +271,18 @@ export function BoqImportDialog({
             ยกเลิก
           </button>
           {hasExistingRows && (
-            <button type="button" disabled={lines.length === 0} onClick={() => onImport('replace', usingOffer, picked)} className="rounded-lg border border-red-200 px-3 py-2 font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50">
+            <button type="button" disabled={lines.length === 0 || hasLinesInUse} title={hasLinesInUse ? 'แทนที่ไม่ได้ เพราะมีใบขอซื้อหรือใบสั่งซื้อใช้รายการเดิมอยู่ ให้ใช้ อัปเดตให้ตรงไฟล์' : undefined} onClick={() => onImport('replace', usingOffer, picked)} className="rounded-lg border border-red-200 px-3 py-2 font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50">
               แทนที่รายการเดิม
             </button>
           )}
-          <button type="button" disabled={lines.length === 0} onClick={() => onImport('append', usingOffer, picked)} className="rounded-lg bg-emerald-600 px-4 py-2 font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">
+          <button type="button" disabled={lines.length === 0} onClick={() => onImport('append', usingOffer, picked)} className={hasExistingRows ? 'rounded-lg border border-slate-200 px-3 py-2 font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50' : 'rounded-lg bg-emerald-600 px-4 py-2 font-semibold text-white hover:bg-emerald-700 disabled:opacity-50'}>
             {hasExistingRows ? 'ต่อท้ายรายการเดิม' : `นำเข้า ${lines.length.toLocaleString()} แถว`}
           </button>
+          {update && (
+            <button type="button" onClick={() => onImport('update', usingOffer, picked)} className="rounded-lg bg-emerald-600 px-4 py-2 font-semibold text-white hover:bg-emerald-700">
+              อัปเดตให้ตรงไฟล์
+            </button>
+          )}
         </div>
       </div>
     </div>

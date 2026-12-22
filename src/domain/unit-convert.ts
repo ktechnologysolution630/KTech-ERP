@@ -105,7 +105,7 @@ const amountOf = (qty: Decimal, rate: number | '') => round2(qty.times(rate === 
  * A rate (6 decimals) that makes `qty × rate` round to `amount`, or null when none does.
  * Each 0.000001 of rate moves the amount by qty × 0.000001, so below 10,000 units one always exists.
  */
-function rateFor(qty: Decimal, amount: Decimal): Decimal | null {
+export function rateFor(qty: Decimal, amount: Decimal): Decimal | null {
   const step = D(10).pow(-RATE_PLACES);
   const near = amount.div(qty).toDecimalPlaces(RATE_PLACES);
   for (const r of [near, near.minus(step), near.plus(step)]) {

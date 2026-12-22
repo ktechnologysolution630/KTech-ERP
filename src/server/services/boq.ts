@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { type Db } from '@/db/client';
-import { boqLines, boqs, items, poLines, prLines, projects, units, type BoqKind, type SessionUser } from '@/db/schema';
+import { boqLines, boqs, items, poLines, prLines, projects, stockDocs, units, type BoqKind, type SessionUser } from '@/db/schema';
 import { computeBoqTotals } from '@/domain/boq';
 import { DomainError } from '@/domain/errors';
 import { D } from '@/domain/money';
@@ -185,6 +185,27 @@ export async function setRegisterItemUnit(db: Db, actor: SessionUser, itemName: 
   const unitId = await ensureUnit(db, unit);
   await db.update(items).set({ unitId, updatedAt: new Date() }).where(inArray(items.id, ids));
   return ids.length;
+}
+
+/**
+ * Ids of a BOQ's lines that a requisition, an order or a stock document points at. Those lines cannot go away
+ * when the BOQ is brought up to date from a file.
+ */
+export async function getBoqLinesInUse(db: Db, actor: SessionUser, projectId: string, boqId: string): Promise<string[]> {
+  await loadProject(db, projectId);
+  assertCan(actor, 'boq.manage', { projectId });
+  const ofBoq = db
+    .select({ id: boqLines.id })
+    .from(boqLines)
+    .innerJoin(boqs, eq(boqs.id, boqLines.boqId))
+    .where(and(eq(boqs.id, boqId), eq(boqs.projectId, projectId)));
+  const used = await Promise.all([
+    db.selectDistinct({ id: prLines.boqLineId }).from(prLines).where(inArray(prLines.boqLineId, ofBoq)),
+    db.selectDistinct({ id: poLines.boqLineId }).from(poLines).where(inArray(poLines.boqLineId, ofBoq)),
+    db.selectDistinct({ id: stockDocs.boqLineId }).from(stockDocs).where(inArray(stockDocs.boqLineId, ofBoq)),
+    db.selectDistinct({ id: stockDocs.boqCategoryId }).from(stockDocs).where(inArray(stockDocs.boqCategoryId, ofBoq)),
+  ]);
+  return [...new Set(used.flat().flatMap((r) => (r.id ? [r.id] : [])))];
 }
 
 export async function getProjectBoqSheet(

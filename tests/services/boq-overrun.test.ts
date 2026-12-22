@@ -3,7 +3,7 @@ import { createTestDb } from '../helpers/test-db';
 import { seedBasics } from '../helpers/fixtures';
 import { boqCategoryOfLines, categoryOverAmount, computeBoqCategoryOverrun, computeBoqOverrun } from '@/domain/boq-overrun';
 import { D } from '@/domain/money';
-import { getProjectBoqSheet, saveProjectMainBoq } from '@/server/services/boq';
+import { getBoqLinesInUse, getProjectBoqSheet, saveProjectMainBoq } from '@/server/services/boq';
 import {
   decideBoqOverrun,
   getPoBoqCheck,
@@ -161,6 +161,7 @@ describe('over-BOQ approval (AP)', () => {
       vatPercent: 7,
       remarks: '',
     };
+    expect(await getBoqLinesInUse(db, f.users.pm, f.projectA, sheet.boq!.id)).toEqual([pileLine.id]);
     const lines = sheet.boq!.lines.map((l) => ({ ...l }));
     lines[1].qty = 12;
     const saved = await saveProjectMainBoq(db, f.users.pm, f.projectA, {
