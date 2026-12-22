@@ -467,6 +467,62 @@ function findStatedTotal(sheets: BoqSheetGrid[]): BoqImportResult['statedTotal']
   return best;
 }
 
+/**
+ * Work that has no table of its own and appears only as a lump sum on the summary sheet, such as "ครุภัณฑ์ 160,000".
+ * Taken only when the file proves it: the summary's rows add up to its total, and the rows that match no table are
+ * exactly what the tables are short of.
+ */
+function readSummaryOnly(sheet: BoqSheetGrid, total: number, tables: ImportedBoqSheet[]): ImportedBoqSheet | null {
+  const amountAt = (row: BoqSheetGrid['rows'][number], c: number) => (typeof row[c]?.v === 'number' ? (row[c].v as number) : 0);
+  const visible = sheet.rows.map((row, r) => ({ row: row ?? [], r })).filter(({ r }) => !sheet.hiddenRows?.includes(r));
+  const totalRow = visible.find(({ row }) => row.some((_, c) => amountAt(row, c) === total));
+  if (!totalRow) return null;
+  const column = totalRow.row.findIndex((_, c) => amountAt(totalRow.row, c) === total);
+  const nameOf = (row: BoqSheetGrid['rows'][number]) => row.slice(0, column).find((c) => typeof c?.v === 'string' && c.v.trim() && numberOf(c) === null) ?? null;
+  const entries = visible.filter(({ row, r }) => r < totalRow.r && amountAt(row, column) > 0 && nameOf(row));
+  const addUp = (rows: typeof entries) => rows.reduce((n, { row }) => n + amountAt(row, column), 0);
+  if (!near(addUp(entries), total)) return null;
+
+  const unmatched = [...tables];
+  const only = entries.filter(({ row }) => {
+    const at = unmatched.findIndex((s) => near(s.fileAmount, amountAt(row, column)));
+    if (at >= 0) unmatched.splice(at, 1);
+    return at < 0;
+  });
+  const missing = total - tables.reduce((n, s) => n + s.fileAmount, 0);
+  if (only.length === 0 || only.length === entries.length || !near(addUp(only), missing)) return null;
+
+  const heading = (pattern: RegExp) => visible.filter(({ r }) => r < entries[0]!.r).map(({ row }) => row.findIndex((c) => pattern.test(textOf(c)))).find((c) => c >= 0) ?? -1;
+  const materialColumn = heading(/^(ค่าของ|ค่าวัสดุ)/);
+  const laborColumn = heading(/^ค่าแรง/);
+  const lines = only.flatMap(({ row }): ImportedBoqLine[] => {
+    const description = clip(textOf(nameOf(row)), MAX_DESCRIPTION);
+    const amount = amountAt(row, column);
+    const split = [amountAt(row, materialColumn), amountAt(row, laborColumn)] as const;
+    const [material, labor] = near(split[0] + split[1], amount) ? split : isLaborOnly(description) ? [0, amount] : [amount, 0];
+    const blank = { no: '', description, qty: '' as const, unit: '', matRate: '' as const, labRate: '' as const, note: '' };
+    return [
+      // A heading of its own, or it would count toward the last section of the sheet before it
+      { ...blank, isCategory: true, isBold: true },
+      { ...blank, isCategory: false, isBold: false, qty: 1, unit: 'งาน', matRate: material ? round2(D(material)).toNumber() : '', labRate: labor ? round2(D(labor)).toNumber() : '' },
+    ];
+  });
+  return {
+    name: `${sheet.name.trim()} (มีแต่ยอดในหน้าสรุป)`,
+    categories: only.length,
+    items: only.length,
+    lines,
+    offerLines: null,
+    repeats: null,
+    fileAmount: addUp(only),
+    hiddenItems: 0,
+    lumpSumRows: [],
+    unpricedItems: 0,
+    amountMismatches: [],
+    unreadable: [],
+  };
+}
+
 /** Puts the chosen sheets together into what goes in the BOQ, with the warnings about those sheets only. */
 export function combineBoqSheets(sheets: ImportedBoqSheet[]) {
   return {
@@ -526,13 +582,18 @@ export function parseBoqWorkbook(sheets: BoqSheetGrid[]): BoqImportResult {
     read.push({ sheet: imported, rowKeys });
   }
   const tables = read.map((r) => r.sheet);
+  const statedTotal = findStatedTotal(skipped);
+  const summary = statedTotal && skipped.find((s) => statedTotal.where.startsWith(`${s.name.trim()} แถว `));
+  // A price summary form carries two prices, and a lump sum has only one
+  const summaryOnly = summary && !tables.some((s) => s.offerLines) ? readSummaryOnly(summary, statedTotal.amount, tables.filter((s) => s.repeats === null)) : null;
+  if (summaryOnly) tables.push(summaryOnly);
   const used = tables.filter((s) => s.repeats === null);
   return {
     sheets: tables,
-    statedTotal: findStatedTotal(skipped),
+    statedTotal,
     ...combineBoqSheets(used),
     usedSheets: used.map(({ name, categories, items }) => ({ name, categories, items })),
-    skippedSheets: skipped.map((s) => s.name.trim()),
+    skippedSheets: skipped.filter((s) => !summaryOnly || s !== summary).map((s) => s.name.trim()),
     meta,
   };
 }
