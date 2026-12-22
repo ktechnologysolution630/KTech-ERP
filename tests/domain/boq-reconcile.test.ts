@@ -46,6 +46,16 @@ describe('bringing a saved BOQ to what the file says', () => {
     expect(rowAmount(r.rows[0]!)).toBe(34123);
   });
 
+  test('a converted row in a section that is now multiplied gets the whole quantity in its own unit, once', () => {
+    // 1 กก. = 1/2.664 เส้น; saved when the section was still priced per 1 ม.
+    const file = [line('เหล็ก RB6', 525.8, 'กก.', 20.78, 4.23, { qtyPerUnit: 1.1 })];
+    const once = run([row('a', 'เหล็ก RB6', 0.413, 'เส้น', 55.35792, 11.26872)], file);
+    expect(once.rows[0]).toMatchObject({ unit: 'เส้น' });
+    expect(once.rows[0]!.qty).toBeCloseTo(525.8 / 2.664, 0);
+    expect(rowAmount(once.rows[0]!)).toBeCloseTo(525.8 * 20.78 + 525.8 * 4.23, 1);
+    expect(run(once.rows, file).rows).toEqual(once.rows);
+  });
+
   test('keeps the spelling of the unit and a note typed in the system', () => {
     const r = run([row('a', 'ปูพื้น', 5, 'ตารางเมตร', 10, '', { note: 'รอแบบ' })], [line('ปูพื้น', 6, 'ตร.ม.', 10, '', { note: 'ไฟล์' })]);
     expect(r.rows[0]).toMatchObject({ qty: 6, unit: 'ตารางเมตร', note: 'รอแบบ' });

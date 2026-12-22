@@ -110,6 +110,7 @@ export function BoqImportDialog({
   const picked = sheets.filter((s) => chosen.has(s));
   const { lines, offerLines, unpricedItems, amountMismatches, unreadable } = combineBoqSheets(picked);
   const lumpSumRows = picked.flatMap((s) => s.lumpSumRows);
+  const scaledSections = picked.flatMap((s) => s.scaledSections);
   const withHidden = picked.filter((s) => s.hiddenItems > 0);
   const toggleSheet = (sheet: ImportedBoqSheet) =>
     setChosen((prev) => {
@@ -204,6 +205,12 @@ export function BoqImportDialog({
               <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
               <span>ไม่นำเข้าแถวที่ซ่อนไว้ใน Excel: {withHidden.map((s) => `${s.name} ${s.hiddenItems.toLocaleString()} รายการ`).join(', ')} ถ้าต้องการใช้ ให้เลิกซ่อนแถวใน Excel แล้วเลือกไฟล์ใหม่</span>
             </p>
+          )}
+          {scaledSections.length > 0 && (
+            <div className="rounded-lg border border-slate-200 px-3 py-2 text-slate-600">
+              หน้าสรุปในไฟล์คูณราคาไว้ {scaledSections.length.toLocaleString()} หมวด ระบบคูณให้แล้ว ยอดจึงตรงกับหน้าสรุป
+              <RowList rows={scaledSections} />
+            </div>
           )}
           {lumpSumRows.length > 0 && (
             <div className="rounded-lg border border-slate-200 px-3 py-2 text-slate-600">
