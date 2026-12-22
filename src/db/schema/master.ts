@@ -186,6 +186,8 @@ export const items = pgTable(
       .notNull()
       .references(() => units.id),
     category: text('category'),
+    /** Number of the PR the system registered this item from by itself; null for items people added */
+    autoFiledFrom: text('auto_filed_from'),
     active: boolean('active').default(true).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),

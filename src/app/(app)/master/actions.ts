@@ -16,6 +16,7 @@ import {
 import type { ItemImportRow, VendorImportRow } from '@/domain/master-import';
 import { importItemCatalog, importItems, importVendorDirectory, importVendors, type DirectoryImportResult } from '@/server/services/import';
 import { updateSettings } from '@/server/services/settings';
+import { fileQueuedItem, moveAutoFiledItem, skipQueuedItem } from '@/server/services/item-queue';
 import { deleteItems, itemUsage, type ItemDeleteResult } from '@/server/services/item-delete';
 import { deleteUserSignature, setUserSignature } from '@/server/services/signatures';
 
@@ -234,4 +235,40 @@ export async function deleteUserSignatureAction(userId: string): Promise<UserAct
   const actor = await requireWriter();
   const db = await getDb();
   return userAction(() => deleteUserSignature(db, actor, userId));
+}
+
+type ItemQueueReply = { ok: true; code: string | null; existing: boolean } | { ok: false; error: string };
+
+async function itemQueueReply(fn: () => Promise<{ code: string; existing?: true } | void>): Promise<ItemQueueReply> {
+  try {
+    const res = await fn();
+    revalidatePath('/master/items');
+    revalidatePath('/purchasing/items');
+    revalidatePath('/pr');
+    return { ok: true, code: res ? res.code : null, existing: !!(res && res.existing) };
+  } catch (err) {
+    if (err instanceof DomainError) return { ok: false, error: err.message };
+    throw err;
+  }
+}
+
+/** Puts a new material waiting from a PR into the register under the chosen group */
+export async function fileQueuedItemAction(lineId: string, input: { name: string; unitName: string; groupCode: string }): Promise<ItemQueueReply> {
+  const actor = await requireWriter();
+  const db = await getDb();
+  return itemQueueReply(() => fileQueuedItem(db, actor, lineId, input));
+}
+
+/** Takes a waiting material out of the queue without registering it */
+export async function skipQueuedItemAction(lineId: string): Promise<ItemQueueReply> {
+  const actor = await requireWriter();
+  const db = await getDb();
+  return itemQueueReply(() => skipQueuedItem(db, actor, lineId));
+}
+
+/** Moves an item the system filed by itself to another group, under a new code */
+export async function moveAutoFiledItemAction(itemId: string, groupCode: string): Promise<ItemQueueReply> {
+  const actor = await requireWriter();
+  const db = await getDb();
+  return itemQueueReply(() => moveAutoFiledItem(db, actor, itemId, groupCode));
 }
