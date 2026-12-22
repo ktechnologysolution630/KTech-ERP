@@ -26,6 +26,7 @@ import { formatQty } from '@/domain/pr-outstanding';
 import { prEditMode, type PrEditMode } from '@/domain/pr-edit';
 import { assertCan, can, isSiteScopedOnly } from '@/server/policy';
 import { logActivity } from './activity';
+import { fileNewItems } from './item-queue';
 import { notify, usersWithRole, withStandInsOf } from './notifications';
 import { nextProjectDocNumber, wasDeleted } from './numbering';
 import { canManageApprovedPr, isPmApproved } from '@/domain/pr-cancel';
@@ -516,6 +517,8 @@ export async function updatePr(
     });
 
     if (mode === 'PURCHASING') {
+      // A line added or renamed after the PR was sent may be a new material too
+      await fileNewItems(tx, actor, pr);
       // The requester and the PM who approved it see what purchasing changed
       const told = [pr.requestedBy, pr.pmApprovedBy, pr.approvedBy].filter((u): u is string => !!u && u !== actor.id);
       await notify(tx, [...new Set(told)], {
@@ -627,6 +630,8 @@ export async function submitPr(
       action: 'submit',
       userId: actor.id, actor,
     });
+
+    await fileNewItems(tx, actor, pr);
 
     // The site PM decides; without one the project's PMs, and without any the owner in the PM's place
     const { ids: approvers, hasPm } = await prPmApprovers(tx, pr.projectId);

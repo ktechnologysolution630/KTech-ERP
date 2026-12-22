@@ -89,6 +89,11 @@ export const prLines = pgTable('pr_lines', {
   discount: numeric('discount', { precision: 14, scale: 2 }).default('0.00').notNull(),
   /** Longer specification under the item name */
   detail: text('detail').default('').notNull(),
+  /**
+   * A new material asked for under อื่น › อื่นๆ: WAITING for purchasing to put it in a group of the
+   * item register, SKIPPED when they decided it does not belong there; null for every other line
+   */
+  itemQueue: text('item_queue').$type<'WAITING' | 'SKIPPED'>(),
   neededDate: date('needed_date'),
   note: text('note').default('').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),

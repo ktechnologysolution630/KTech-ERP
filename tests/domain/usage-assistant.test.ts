@@ -148,6 +148,9 @@ describe('usage assistant', () => {
     expect(best('เพิ่มผู้ขาย', ['PURCHASING'])).toBe('เพิ่มซัพพลายเออร์ (ผู้ขาย / ร้านค้า)');
     expect(best('เพิ่มซัพพลายเออร์', ['PURCHASING'])).toBe('เพิ่มซัพพลายเออร์ (ผู้ขาย / ร้านค้า)');
     expect(best('เพิ่มสินค้าใหม่', ['PURCHASING'])).toBe('เพิ่มสินค้าในทะเบียนสินค้า (รหัสสินค้า / วัสดุใหม่)');
+    expect(best('จัดหมวดวัสดุใหม่จาก PR', ['PURCHASING'])).toBe('จัดหมวดวัสดุใหม่จาก PR (รอจัดหมวด)');
+    expect(best('ย้ายกลุ่มสินค้าที่ระบบจัดผิด', ['PURCHASING'])).toBe('จัดหมวดวัสดุใหม่จาก PR (รอจัดหมวด)');
+    expect(best('วัสดุใหม่ใน PR ไปไหน', ['FOREMAN'])).toMatch(/วัสดุใหม่(ใน|จาก) PR/);
     expect(best('ลืมรหัสผ่าน', ['FOREMAN'])).toBe('เข้าสู่ระบบ');
     expect(best('พนักงานลืมรหัสผ่าน', ['ADMIN'])).toBe('ผู้ใช้งาน');
     expect(best('อยากซื้อปูน', ['FOREMAN'])).toBe('เปิดใบขอซื้อ');

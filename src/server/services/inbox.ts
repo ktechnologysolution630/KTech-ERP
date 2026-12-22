@@ -23,12 +23,14 @@ import { orderedQtyByPrLine, prApproveContexts } from './pr';
 import { goodsPoIds, hiredWorkPoIds, listGoodsPosToPay } from './po-pay-route';
 import { listPosToSplit } from './po-installments';
 import { canActOnOwnClaim, listClaimableInstallments, listClaimableReceivedPos, prvNextStep } from './prv';
+import { listItemQueue } from './item-queue';
 import { listReceivablePos } from './receipt';
 import { vendorDocsCounts } from './vendor-docs';
 
 export type InboxKey =
   | 'PR_TO_APPROVE'
   | 'PR_TO_ORDER'
+  | 'ITEMS_TO_FILE'
   | 'PO_TO_REVIEW'
   | 'PO_TO_APPROVE'
   | 'PO_TO_ORDER'
@@ -175,6 +177,25 @@ export async function getInbox(db: Db, actor: SessionUser): Promise<InboxGroup[]
           })),
         });
       }
+    }
+  }
+
+  // 2b. ITEMS_TO_FILE: new materials from PRs the system could not put in a group by itself
+  if (can(actor, 'master.manage')) {
+    const waiting = await listItemQueue(db);
+    if (waiting.length > 0) {
+      groups.push({
+        key: 'ITEMS_TO_FILE',
+        label: 'วัสดุใหม่จาก PR รอจัดหมวดในทะเบียนสินค้า',
+        count: waiting.length,
+        items: waiting.map((w) => ({
+          id: w.lineId,
+          number: w.prNumbers[0]!,
+          title: w.name,
+          href: '/purchasing/items#item-queue',
+          date: formatThaiDate(w.createdAt),
+        })),
+      });
     }
   }
 

@@ -3,18 +3,41 @@ import { requireUser } from '@/server/auth/current-user';
 import { listItems, listUnits } from '@/server/services/master';
 import { SpreadsheetImportBox } from '@/components/spreadsheet-import-box';
 import { importItemsAction, saveItemAction } from '../actions';
+import { detectItemType } from '@/domain/item-classify';
 import { can } from '@/server/policy';
 import { ItemsTable } from './items-table';
+import { listAutoFiledItems, listItemQueue } from '@/server/services/item-queue';
+import { ItemQueue } from './item-queue';
 import { ItemNameTypeFields } from './item-name-type-fields';
 
 export default async function ItemsMasterPage() {
   const actor = await requireUser();
   const db = await getDb();
-  const [itemList, unitList] = await Promise.all([listItems(db), listUnits(db)]);
+  const sorts = can(actor, 'master.manage');
+  const [itemList, unitList, queue, autoFiled] = await Promise.all([
+    listItems(db),
+    listUnits(db),
+    sorts ? listItemQueue(db) : [],
+    sorts ? listAutoFiledItems(db) : [],
+  ]);
 
   return (
     <div className="space-y-6">
       <h1 className="text-xl font-bold text-slate-900">รายการสินค้า / วัสดุก่อสร้าง</h1>
+
+      {sorts && (
+        <ItemQueue
+          queue={queue.map(({ lineId, name, unitName, prId, prNumbers }) => ({
+            lineId,
+            name,
+            unitName,
+            prId,
+            prNumbers,
+            guess: detectItemType(name, itemList),
+          }))}
+          autoFiled={autoFiled}
+        />
+      )}
 
       <SpreadsheetImportBox
         title="นำเข้าสินค้าจาก Excel / CSV"

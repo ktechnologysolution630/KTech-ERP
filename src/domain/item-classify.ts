@@ -1,4 +1,4 @@
-import { ITEM_GROUPS, classifyItem } from './item-groups';
+import { ITEM_GROUPS, classifyItem, groupOfItemCode } from './item-groups';
 import { type StockCategory } from './stock';
 import { normalizeSearch } from '@/lib/search-match';
 
@@ -111,6 +111,42 @@ export function detectByKeyword(text: string): DetectedItemType | null {
     if (g) return { category: g.category, group: g.name, source: 'keyword', matched: k.word };
   }
   return null;
+}
+
+/** Group of an item nobody has sorted yet (90-08 อื่นๆ), or a line of หมวด อื่น with no group at all */
+export const UNSORTED_CATEGORY = 'อื่น';
+export const UNSORTED_GROUP = 'อื่นๆ';
+export const isUnsortedPlace = (category: string | null | undefined, group: string | null | undefined) =>
+  category === UNSORTED_CATEGORY && (!group || group === UNSORTED_GROUP);
+
+/**
+ * Group to file a new item in without anyone checking it; null when a person should decide.
+ * Stricter than detectItemType: a Thai name leads with what the thing is, so only the words the
+ * name starts with count ("ดอกสว่านเจาะคอนกรีต" is a drill bit, "น้ำยาล้างแอร์" is not an air
+ * conditioner), or a register item whose whole name the new one starts with. When those two
+ * point at different groups nothing is guessed.
+ */
+export function confidentGroup(name: string, register: readonly RegisterItem[] = []): (typeof ITEM_GROUPS)[number] | null {
+  const q = normalizeSearch(name);
+  const starts = (word: string) =>
+    word.length >= 3 && q.startsWith(word) && !(/[a-z0-9]$/.test(word) && /^[a-z0-9]/.test(q.slice(word.length)));
+  const word = KEYWORDS.find((k) => starts(k.word));
+
+  let bestLength = 0;
+  const near = new Set<string>();
+  for (const item of register) {
+    const n = normalizeSearch(item.name);
+    if (n.length < 4 || n.length < bestLength || !starts(n)) continue;
+    const g = groupOfItemCode(item.code);
+    if (!g || isUnsortedPlace(g.category, g.name)) continue;
+    if (n.length > bestLength) near.clear();
+    bestLength = n.length;
+    near.add(g.code);
+  }
+  const codes = new Set([...near, ...(word ? [word.groupCode] : [])]);
+  if (codes.size !== 1) return null;
+  const [code] = codes;
+  return ITEM_GROUPS.find((g) => g.code === code) ?? null;
 }
 
 /**
