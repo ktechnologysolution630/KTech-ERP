@@ -9,6 +9,7 @@ describe('item groups', () => {
     expect(new Set(ITEM_GROUPS.map((g) => g.code)).size).toBe(ITEM_GROUPS.length);
     expect(groupsOfCategory('')).toEqual([]);
     expect(groupsOfCategory(null)).toEqual([]);
+    expect(groupsOfCategory('อื่น').map((g) => g.name).slice(-3)).toEqual(['อุปกรณ์ช่าง', 'บริการและค่าใช้จ่ายอื่น', 'อื่นๆ']);
   });
 
   test('an item code CC-GG-NNN names its group', () => {

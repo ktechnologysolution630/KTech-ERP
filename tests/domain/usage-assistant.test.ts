@@ -61,6 +61,7 @@ describe('usage assistant', () => {
     expect(best('ขอซื้ออุปกรณ์ช่าง', ['FOREMAN'])).toMatch(/อุปกรณ์ช่าง/);
     expect(best('รถเข็นปูนเลือกกลุ่มอะไร', ['FOREMAN'])).toMatch(/อุปกรณ์ช่าง/);
     expect(best('ดอกสว่าน อยู่หมวดไหน', ['PURCHASING'])).toMatch(/อุปกรณ์ช่าง/);
+    expect(best('รายการ BOQ เลือกอื่นได้ไหม', ['FOREMAN'])).toMatch(/อุปกรณ์ช่าง/);
     expect(best('ลายน้ำรูปโพสต์ Facebook', ['ADMIN'])).toMatch(/Facebook/);
     expect(best('รูปที่ขึ้นเฟสบุ๊คมีโลโก้ไหม', ['OWNER'])).toMatch(/Facebook/);
     expect(best('อนุมัติโพสต์ facebook ยังไง', ['ADMIN'])).toMatch(/Facebook/);

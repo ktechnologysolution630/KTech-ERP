@@ -59,6 +59,7 @@ export const ITEM_GROUPS: readonly { code: string; category: StockCategory; name
   { code: '90-05', category: 'อื่น', name: 'งานภูมิทัศน์' },
   { code: '90-07', category: 'อื่น', name: 'อุปกรณ์ช่าง' },
   { code: '90-06', category: 'อื่น', name: 'บริการและค่าใช้จ่ายอื่น' },
+  { code: '90-08', category: 'อื่น', name: 'อื่นๆ' },
 ];
 
 /** Groups offered once a category is chosen */
