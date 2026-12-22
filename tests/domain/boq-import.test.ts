@@ -212,6 +212,54 @@ describe('matching the total of the file', () => {
     expect(read([['', 'ตะปู', 1728.2256, 'กก.', 12.345, '', 6.784]]).lines[0]).toMatchObject({ matRate: 12.345, labRate: 6.784 });
   });
 
+  describe('sections the summary sheet multiplies', () => {
+    const road = form('ถนน', [
+      [4, 'ถนน คสล.'],
+      ['', '***คิดราคาต่อพื้นที่ 1 ตารางเมตร'],
+      ['', 'ทราย', 0.1, 'ลบ.ม.', 489.07, 48.907, 100, 10, 58.907],
+      ['', 'คอนกรีต', 0.2, 'ลบ.ม.', 2377, 475.4, 300, 60, 535.4],
+    ]);
+    const furniture = form('อาคาร', [
+      [1, 'งานโครงสร้าง'],
+      ['', 'เสาเข็ม', 10, 'ต้น', 1000, 10000, '', '', 10000],
+      [6, 'งานครุภัณฑ์'],
+      [6.1, 'งานครุภัณฑ์ทั่วไป'],
+      ['', 'ตู้', 4, 'ชุด', 500, 2000, '', '', 2000],
+    ]);
+    const perM2 = 594.3;
+    const summaryOf = (total: number, factor = 0.93) =>
+      sheet('สรุปราคา', [
+        [4, 'ถนน คสล.', 'ราคา', perM2, 'บาท/ตร.ม.'],
+        ['', '', 'รวม', 2571, 'ตร.ม.', perM2 * 2571],
+        [6, 'งานครุภัณฑ์', 2000, factor, 2000 * factor],
+        ['', 'รวมทั้งสิ้น', '', '', '', total],
+      ]);
+    const total = perM2 * 2571 + 10000 + 1860;
+
+    test('quantities of a section priced per unit, and prices of a reduced one, follow the summary', () => {
+      const r = parseBoqWorkbook([summaryOf(total), road, furniture]);
+      expect(satang(r.lines)).toBe(total.toFixed(2));
+      const line = (name: string) => r.lines.find((l) => l.description === name)!;
+      expect(line('คอนกรีต')).toMatchObject({ qty: 514.2, qtyPerUnit: 0.2 });
+      expect(line('ตู้')).toMatchObject({ qty: 4, matRate: 465 });
+      expect(line('เสาเข็ม')).toMatchObject({ qty: 10, matRate: 1000 });
+      expect(line('***คิดราคาต่อพื้นที่ 1 ตารางเมตร').note).toContain('× 2,571');
+      expect(line('งานครุภัณฑ์').note).toContain('× 0.93');
+      expect(r.sheets.flatMap((s) => s.scaledSections)).toHaveLength(2);
+    });
+
+    test('nothing is multiplied unless the whole import then matches the total of the file', () => {
+      const r = parseBoqWorkbook([summaryOf(total + 5000), road, furniture]);
+      expect(r.lines.find((l) => l.description === 'คอนกรีต')).toMatchObject({ qty: 0.2 });
+      expect(r.sheets.flatMap((s) => s.scaledSections)).toEqual([]);
+    });
+
+    test('a markup such as Factor F is not taken for cost', () => {
+      const r = parseBoqWorkbook([summaryOf(perM2 * 2571 + 10000 + 2400, 1.2), road, furniture]);
+      expect(r.lines.find((l) => l.description === 'ตู้')).toMatchObject({ matRate: 500 });
+    });
+  });
+
   describe('work that is only on the summary sheet', () => {
     const building = form('อาคาร', [['', 'คอนกรีต', 2, 'ลบ.ม.', 100, 200, 50, 100, 300]]);
     const road = form('ถนน', [['', 'ผิวถนน', 1, 'ตร.ม.', 70, 70, 30, 30, 100]]);

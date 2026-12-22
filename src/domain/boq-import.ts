@@ -28,6 +28,8 @@ export interface ImportedBoqLine {
   matRate: number | '';
   labRate: number | '';
   note: string;
+  /** The quantity for one unit of the section, where the summary sheet multiplied it */
+  qtyPerUnit?: number;
 }
 
 /** One BOQ table of the file, so the person importing can leave a sheet out. */
@@ -45,6 +47,8 @@ export interface ImportedBoqSheet {
   hiddenItems: number;
   /** Rows with an amount but no rate per unit, whose rate was worked back from the amount */
   lumpSumRows: string[];
+  /** Sections the summary sheets multiply, with the multiplier: a road priced per ตร.ม., furniture at 93% */
+  scaledSections: string[];
   unpricedItems: number;
   amountMismatches: string[];
   unreadable: string[];
@@ -276,7 +280,7 @@ const SATANG = D('0.01');
  * quantity × rate. Excel adds unrounded amounts and the BOQ adds satang, so the few satang between the two sums go
  * to the rows that lost or gained the most when they were rounded.
  */
-function settleToFile(amounts: FileAmounts[]): void {
+function settleToFile(amounts: FileAmounts[], total = round2(sum(amounts.flatMap((a) => [a.material, a.labor])))): void {
   const cells = amounts
     .flatMap(({ line, material, labor }) => [
       { line, field: 'matRate' as const, exact: material },
@@ -291,7 +295,7 @@ function settleToFile(amounts: FileAmounts[]): void {
       return { line, field, exact, qty, rate, amount: round2(qty.times(rate)) };
     });
 
-  let short = round2(sum(cells.map((c) => c.exact))).minus(sum(cells.map((c) => c.amount)));
+  let short = total.minus(sum(cells.map((c) => c.amount)));
   const step = short.isNegative() ? SATANG.neg() : SATANG;
   const lost = (c: (typeof cells)[number]) => c.exact.minus(c.amount).times(step);
   for (const cell of [...cells].sort((a, b) => lost(b).cmp(lost(a)))) {
@@ -308,7 +312,13 @@ function settleToFile(amounts: FileAmounts[]): void {
 /** Work that is only labour, when a lump sum does not say which column it belongs to. */
 const isLaborOnly = (description: string) => isLaborLine(description) || /รื้อ/.test(description);
 
-function readTable(sheet: BoqSheetGrid, table: TableColumns): { sheet: ImportedBoqSheet; rowKeys: string[] } {
+interface ReadSheet {
+  sheet: ImportedBoqSheet;
+  rowKeys: string[];
+  fileAmounts: FileAmounts[];
+}
+
+function readTable(sheet: BoqSheetGrid, table: TableColumns): ReadSheet {
   const lines: ImportedBoqLine[] = [];
   const offerLines: ImportedBoqLine[] = [];
   const result = { hiddenItems: 0, fileAmount: 0, unpricedItems: 0, lumpSumRows: [] as string[], amountMismatches: [] as string[], unreadable: [] as string[] };
@@ -432,9 +442,11 @@ function readTable(sheet: BoqSheetGrid, table: TableColumns): { sheet: ImportedB
       lines,
       offerLines: table.offerUnitPrice === null ? null : offerLines,
       repeats: null,
+      scaledSections: [],
       ...result,
     },
     rowKeys,
+    fileAmounts,
   };
 }
 
@@ -442,7 +454,7 @@ function readTable(sheet: BoqSheetGrid, table: TableColumns): { sheet: ImportedB
 const MIN_ROWS_TO_COMPARE = 5;
 
 /** A sheet repeats another when at least half of its priced rows have the same name and amount there. */
-function findRepeated(rowKeys: string[], earlier: ReturnType<typeof readTable>[]): string | null {
+function findRepeated(rowKeys: string[], earlier: ReadSheet[]): string | null {
   if (rowKeys.length < MIN_ROWS_TO_COMPARE) return null;
   const match = earlier.find((other) => {
     const known = new Set(other.rowKeys);
@@ -465,6 +477,110 @@ function findStatedTotal(sheets: BoqSheetGrid[]): BoqImportResult['statedTotal']
     });
   }
   return best;
+}
+
+interface SummaryProduct {
+  /** What a section adds up to on its own sheet */
+  amount: number;
+  multiplier: number;
+  product: number;
+  where: string;
+}
+
+/** At least this many units is a count (2,571 ตร.ม.), and multiplies quantities. Between 1 and this is a markup such as Factor F, not cost */
+const MIN_COUNT = 2;
+
+/** Every "amount × multiplier = product" the summary sheets show, on one row or on two rows one after the other. */
+function summaryProducts(summaries: BoqSheetGrid[]): SummaryProduct[] {
+  return summaries.flatMap((sheet) =>
+    sheet.rows.flatMap((_, r) => {
+      if (sheet.hiddenRows?.includes(r)) return [];
+      const numbers = [r, r + 1].flatMap((at) => (sheet.rows[at] ?? []).flatMap((c) => (typeof c?.v === 'number' && c.v > 0 ? [c.v] : [])));
+      return numbers.flatMap((amount) =>
+        numbers.flatMap((multiplier) => {
+          if (amount === multiplier || (multiplier >= 1 && multiplier < MIN_COUNT)) return [];
+          const product = numbers.find((n) => Math.abs(n - amount * multiplier) <= 0.02);
+          return product === undefined || product === amount ? [] : [{ amount, multiplier, product, where: `${sheet.name.trim()} แถว ${r + 1}` }];
+        }),
+      );
+    }),
+  );
+}
+
+/** The lines from one heading up to another that add up to `amount`. */
+function findSection({ sheet, fileAmounts }: ReadSheet, amount: number, asCount: boolean): { from: number; to: number } | null {
+  const amounts = new Map(fileAmounts.map((a) => [a.line, a.material.plus(a.labor).toNumber()]));
+  const isHeading = (l: ImportedBoqLine) => l.qty === '' && !l.matRate && !l.labRate;
+  let found: { from: number; to: number } | null = null;
+  for (let from = 0; from < sheet.lines.length; from++) {
+    if (!isHeading(sheet.lines[from]!)) continue;
+    let total = 0;
+    let to = from + 1;
+    for (; to < sheet.lines.length && total <= amount + 0.02; to++) {
+      if (total > 0 && isHeading(sheet.lines[to]!) && Math.abs(total - amount) <= 0.02) break;
+      total += amounts.get(sheet.lines[to]!) ?? 0;
+    }
+    if (Math.abs(total - amount) > 0.02) continue;
+    // Headings on top of each other share the same rows: a count belongs to the innermost, a price factor to the outermost
+    if (!asCount) return { from, to };
+    found = { from, to };
+  }
+  return found;
+}
+
+/**
+ * Some files price a section for one unit (ถนนต่อ 1 ตร.ม.) or before a reduction, and multiply it only on the summary
+ * sheet. The same is done here, and only when it brings the whole import to the file's own total; otherwise nothing changes.
+ */
+function scaleBySummary(summaries: BoqSheetGrid[], read: ReadSheet[], total: number): void {
+  const importedTotal = () => read.reduce((n, r) => n + r.sheet.fileAmount, 0);
+  if (near(importedTotal(), total)) return;
+  const taken = new Set<ImportedBoqLine>();
+  const scaled: { from: ReadSheet; lines: ImportedBoqLine[]; product: SummaryProduct; amount: number }[] = [];
+  for (const product of summaryProducts(summaries)) {
+    for (const from of read) {
+      const section = findSection(from, product.amount, product.multiplier >= MIN_COUNT);
+      if (!section) continue;
+      const lines = from.sheet.lines.slice(section.from, section.to);
+      if (lines.some((l) => taken.has(l))) continue;
+      lines.forEach((l) => taken.add(l));
+      const amount = from.fileAmounts.filter((a) => lines.includes(a.line)).reduce((n, a) => n + a.material.plus(a.labor).toNumber(), 0);
+      scaled.push({ from, lines, product, amount });
+      break;
+    }
+  }
+  const change = scaled.reduce((n, s) => n + s.product.product - s.amount, 0);
+  if (scaled.length === 0 || !near(importedTotal() + change, total)) return;
+
+  for (const { from, lines, product, amount } of scaled) {
+    const { multiplier, where } = product;
+    const inSection = new Set(lines);
+    const ratio = D(product.product).div(amount);
+    const isCount = multiplier >= MIN_COUNT;
+    for (const line of lines) {
+      if (isCount && line.qty !== '') {
+        line.qtyPerUnit = line.qty;
+        line.qty = D(line.qty).times(multiplier).toDecimalPlaces(3).toNumber();
+      }
+      if (!isCount && line.matRate !== '') line.matRate = roundRate(D(line.matRate).times(multiplier));
+      if (!isCount && line.labRate !== '') line.labRate = roundRate(D(line.labRate).times(multiplier));
+    }
+    for (const a of from.fileAmounts) {
+      if (!inSection.has(a.line)) continue;
+      a.material = a.material.times(ratio);
+      a.labor = a.labor.times(ratio);
+    }
+    const heading = lines[0]!;
+    const note = `${isCount ? 'จำนวน' : 'ราคา'} × ${multiplier.toLocaleString('en-US')} ตาม ${where}`;
+    if (!heading.note) heading.note = clip(note, MAX_NOTE);
+    from.sheet.scaledSections.push(`${heading.no} ${heading.description}`.trim() + `: ${note}`);
+    from.sheet.fileAmount += product.product - amount;
+  }
+  // Summary sheets drop fractions of a satang section by section; the largest sheet takes up what that leaves
+  const largest = read.reduce((a, b) => (b.sheet.fileAmount > a.sheet.fileAmount ? b : a));
+  largest.sheet.fileAmount += total - importedTotal();
+  const others = sum(read.filter((r) => r !== largest).map((r) => round2(D(r.sheet.fileAmount))));
+  for (const r of read) settleToFile(r.fileAmounts, r === largest ? round2(D(total)).minus(others) : round2(D(r.sheet.fileAmount)));
 }
 
 /**
@@ -517,6 +633,7 @@ function readSummaryOnly(sheet: BoqSheetGrid, total: number, tables: ImportedBoq
     fileAmount: addUp(only),
     hiddenItems: 0,
     lumpSumRows: [],
+    scaledSections: [],
     unpricedItems: 0,
     amountMismatches: [],
     unreadable: [],
@@ -570,19 +687,21 @@ export function parseBoqWorkbook(sheets: BoqSheetGrid[]): BoqImportResult {
   // A summary or a plain price list counts only if the file has nothing richer
   const bestKind = Math.max(...found.map(({ table }) => table?.kind ?? -1));
   const skipped: BoqSheetGrid[] = [];
-  const read: ReturnType<typeof readTable>[] = [];
+  const read: ReadSheet[] = [];
   for (const { sheet, table } of found) {
     if (!table || table.kind !== bestKind) {
       skipped.push(sheet);
       continue;
     }
     readMeta(sheet, table, meta);
-    const { sheet: imported, rowKeys } = readTable(sheet, table);
+    const readSheet = readTable(sheet, table);
+    const { sheet: imported, rowKeys } = readSheet;
     imported.repeats = findRepeated(rowKeys, read);
-    read.push({ sheet: imported, rowKeys });
+    read.push(readSheet);
   }
   const tables = read.map((r) => r.sheet);
   const statedTotal = findStatedTotal(skipped);
+  if (statedTotal) scaleBySummary(skipped, read.filter((r) => r.sheet.repeats === null && !r.sheet.offerLines), statedTotal.amount);
   const summary = statedTotal && skipped.find((s) => statedTotal.where.startsWith(`${s.name.trim()} แถว `));
   // A price summary form carries two prices, and a lump sum has only one
   const summaryOnly = summary && !tables.some((s) => s.offerLines) ? readSummaryOnly(summary, statedTotal.amount, tables.filter((s) => s.repeats === null)) : null;

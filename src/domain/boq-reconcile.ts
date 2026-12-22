@@ -108,7 +108,20 @@ function pairMovedRows(pairs: Int32Array, current: ReconcilableRow[], file: Impo
   });
 }
 
-/** The sheet row with the file's money. A unit the row was converted to (กก. → เส้น) stays, with its quantity. */
+/**
+ * How many of the row's own unit one unit of the file makes (1 กก. = 0.045 เส้น). A row saved before its section was
+ * multiplied still has the quantity of one unit, so there the rates tell: they do not change with the quantity.
+ */
+function unitRatio(row: ReconcilableRow, line: ImportedBoqLine): number {
+  if (line.qtyPerUnit) {
+    const [mine, file] = (row.matRate || 0) >= (row.labRate || 0) ? [row.matRate, line.matRate] : [row.labRate, line.labRate];
+    if (mine && file) return D(file).div(mine).toNumber();
+    return D(row.qty || 0).div(line.qtyPerUnit).toNumber();
+  }
+  return D(row.qty || 0).div(line.qty || 1).toNumber();
+}
+
+/** The sheet row with the file's money. A unit the row was converted to (กก. → เส้น) stays. */
 function updateRow<R extends ReconcilableRow>(row: R, line: ImportedBoqLine): R {
   const base = { ...row, isCategory: line.isCategory, isBold: line.isBold, no: line.no, note: row.note.trim() ? row.note : line.note };
   if (!row.description.trim()) base.description = line.description;
@@ -116,11 +129,12 @@ function updateRow<R extends ReconcilableRow>(row: R, line: ImportedBoqLine): R 
   const converted = unitKey(row.unit) !== '' && !sameUnit(row.unit, line.unit) && row.qty !== '' && row.qty > 0 && line.qty > 0;
   if (converted) {
     if (sameMoney(row, line)) return base;
-    const kept = convertRowExact({ qty: line.qty, unit: line.unit, matRate: line.matRate, labRate: line.labRate }, row.unit, D(row.qty).div(line.qty));
+    const kept = convertRowExact({ qty: line.qty, unit: line.unit, matRate: line.matRate, labRate: line.labRate }, row.unit, unitRatio(row, line));
     if (kept) return { ...base, ...kept };
     // Within a satang or so: the row's documents are counted in its own unit, so the unit is not given up for it
-    const perUnit = (rate: number | '') => (rate === '' ? '' : D(rate).times(line.qty || 0).div(row.qty || 1).toDecimalPlaces(6).toNumber());
-    return { ...base, matRate: perUnit(line.matRate), labRate: perUnit(line.labRate) };
+    const qty = D(line.qty).times(unitRatio(row, line)).toDecimalPlaces(3).toNumber();
+    const perUnit = (rate: number | '') => (rate === '' ? '' : D(rate).times(line.qty || 0).div(qty || 1).toDecimalPlaces(6).toNumber());
+    return { ...base, qty, matRate: perUnit(line.matRate), labRate: perUnit(line.labRate) };
   }
   return { ...base, qty: line.qty, unit: sameUnit(row.unit, line.unit) ? row.unit : line.unit, matRate: line.matRate, labRate: line.labRate };
 }
