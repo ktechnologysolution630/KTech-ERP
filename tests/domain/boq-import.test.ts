@@ -132,7 +132,7 @@ describe('reading the rows', () => {
 
   test('values round the way the save stores them', () => {
     const { lines } = read([['', 'ตะปู', 1728.2256, 'กก.', 12.345, '', 6.784]]);
-    expect(lines[0]).toMatchObject({ qty: 1728.226, matRate: 12.35, labRate: 6.78 });
+    expect(lines[0]).toMatchObject({ qty: 1728.226, matRate: 12.345, labRate: 6.784 });
   });
 
   test('flags a row whose amount in the file differs from quantity × rate, allowing for rounding', () => {
@@ -169,6 +169,94 @@ describe('reading the rows', () => {
     expect(lines[0]!.no).toHaveLength(20);
     expect(lines[0]!.description).toHaveLength(1000);
     expect(lines[0]!.unit).toHaveLength(50);
+  });
+});
+
+describe('matching the total of the file', () => {
+  const total = (lines: { qty: number | ''; matRate: number | ''; labRate: number | '' }[]) => lines.reduce((sum, l) => sum + (l.qty || 0) * ((l.matRate || 0) + (l.labRate || 0)), 0);
+
+  test('rows hidden in Excel are left out and counted', () => {
+    const hidden = { ...form('ปร.4', [[1.1, 'งานเก่า', 1, 'งาน', 900, 900], [1.2, 'งานจริง', 2, 'จุด', 100, 200]]), hiddenRows: [6] };
+    const r = parseBoqWorkbook([hidden]);
+    expect(r.lines.map((l) => l.description)).toEqual(['งานจริง']);
+    expect(r.sheets[0]).toMatchObject({ hiddenItems: 1, fileAmount: 200 });
+  });
+
+  test('an amount with no rate per unit gets its rate from the amount, in its own column', () => {
+    const r = parseBoqWorkbook([
+      form('ปร.4', [
+        ['', 'ตู้ไฟฟ้า', 1, 'ชุด', 1000, 1000, 100, 100, 1100],
+        ['', '- Accessories', 2, 'lot', 0, 500, 0, 50, 550],
+        ['', 'กรง', 384, 'ชุด', 2300, 883200, '', 77943.6, 961143.6],
+        ['', 'ค่ารื้อถอน', 1, 'งาน', '', '', '', '', 5000],
+        ['', 'รวมงานไฟฟ้า', '', '', '', '', '', '', 967793.6],
+      ]),
+    ]);
+    expect(r.lines.slice(1)).toMatchObject([
+      { matRate: 250, labRate: 25 },
+      { matRate: 2300, labRate: 202.978125 },
+      { labRate: 5000 },
+    ]);
+    expect(total(r.lines)).toBeCloseTo(967793.6, 2);
+    expect(r.amountMismatches).toEqual([]);
+    expect(r.sheets[0]!.lumpSumRows).toEqual(['ปร.4 แถว 8', 'ปร.4 แถว 9', 'ปร.4 แถว 10']);
+  });
+
+  test('a summary line that repeats the total of a section below is not counted as money', () => {
+    const r = parseBoqWorkbook([
+      form('ปร.4', [
+        ['', 'สรุปงานทั้งหมด', 1, 'งาน', '', '', '', '', 800],
+        [1.1, 'งานพื้น', 1, 'งาน', 0, 300, 0, 0, 300],
+        [1.2, 'งานผนัง', 1, 'งาน', 0, 500, 0, 0, 500],
+        ['', 'รวมงานปรับปรุง', '', '', '', '', '', '', 800],
+        [1.1, 'งานพื้น'],
+        ['', 'กระเบื้อง', 3, 'ตร.ม.', 100, 300, 0, 0, 300],
+        ['', 'รวมงานพื้น', '', '', '', '', '', '', 300],
+        [1.2, 'งานผนัง'],
+        ['', 'ก่ออิฐ', 5, 'ตร.ม.', 100, 500, 0, 0, 500],
+        ['', 'รวมงานผนัง', '', '', '', '', '', '', 500],
+      ]),
+    ]);
+    expect(total(r.lines)).toBe(800);
+    expect(r.unpricedItems).toBe(0);
+    expect(r.amountMismatches).toEqual([]);
+  });
+
+  test('the only lump sum of a section is an item, though it equals the total right below it', () => {
+    const r = parseBoqWorkbook([form('ปร.4', [[1, 'งานรื้อถอน'], ['', 'ค่ารื้อถอน', 1, 'งาน', '', '', '', '', 5000], ['', 'รวมงานรื้อถอน', '', '', '', '', '', '', 5000]])]);
+    expect(total(r.lines)).toBe(5000);
+  });
+
+  test('a section priced per unit is multiplied by the quantity of its total row', () => {
+    const r = parseBoqWorkbook([
+      form('ปร.4', [
+        ['', 'ทราย', 0.5, 'ลบ.ม.', 100, 50, 0, 0, 50],
+        ['', 'เหล็ก', 2, 'กก.', 20, 40, 5, 10, 50],
+        ['', 'รวมงานรางระบายน้ำ', 13, 'เมตร', 0, 1170, 0, 130, 1300],
+      ]),
+    ]);
+    expect(r.lines.map((l) => l.qty)).toEqual([6.5, 26]);
+    expect(total(r.lines)).toBe(1300);
+    expect(r.amountMismatches).toEqual([]);
+  });
+
+  test('a priced row with no name still counts', () => {
+    expect(parseBoqWorkbook([form('ปร.4', [['', ' ', 8, 'ชุด', 0, 0, 147, 1176, 1176]])]).lines).toMatchObject([{ description: '(ไม่มีชื่อรายการ แถว 7)', qty: 8, labRate: 147 }]);
+  });
+
+  test('a copy of another sheet is offered but not used, and buildings with their own amounts are kept', () => {
+    const rows = (qty: number): Raw[][] => ['ก', 'ข', 'ค', 'ง', 'จ'].map((n) => ['', n, qty, 'ชุด', 10, qty * 10, 0, 0, qty * 10]);
+    const r = parseBoqWorkbook([form('อาคาร A', rows(2)), form('อาคาร B', rows(3)), form('ซื้อของ', rows(2))]);
+    expect(r.sheets.map((s) => [s.name, s.repeats])).toEqual([['อาคาร A', null], ['อาคาร B', null], ['ซื้อของ', 'อาคาร A']]);
+    expect(r.usedSheets.map((s) => s.name)).toEqual(['อาคาร A', 'อาคาร B']);
+    expect(total(r.lines)).toBe(250);
+  });
+
+  test('finds the grand total on the summary sheet, labelled or not', () => {
+    const items = form('ปร.4', [['', 'ก', 1, 'งาน', 100, 100, 0, 0, 100]]);
+    expect(parseBoqWorkbook([sheet('ปร.6', [['ลำดับ', 'รายการ'], [1, 'อาคาร', 100], ['', 'รวมค่าก่อสร้าง', 900]]), items]).statedTotal).toEqual({ amount: 900, where: 'ปร.6 แถว 3' });
+    expect(parseBoqWorkbook([sheet('สรุป', [[1, 'อาคาร', 100], ['', '', 700, 600]]), items]).statedTotal).toEqual({ amount: 700, where: 'สรุป แถว 2' });
+    expect(parseBoqWorkbook([items]).statedTotal).toBeNull();
   });
 });
 
@@ -219,7 +307,7 @@ describe('a price summary form', () => {
 
   test('offers the same lines at the winning price', () => {
     const r = parseBoqWorkbook([summaryForm([[1, 'งานโครงสร้าง'], ['', 'เจาะสำรวจ', 'จุด', 2, 100, 1.2, 240, 220, 110.256]])]);
-    expect(r.offerLines?.map((l) => [l.description, l.matRate])).toEqual([['งานโครงสร้าง', ''], ['เจาะสำรวจ', 110.26]]);
+    expect(r.offerLines?.map((l) => [l.description, l.matRate])).toEqual([['งานโครงสร้าง', ''], ['เจาะสำรวจ', 110.256]]);
     expect(r.lines[1]).toMatchObject({ matRate: 100 });
   });
 

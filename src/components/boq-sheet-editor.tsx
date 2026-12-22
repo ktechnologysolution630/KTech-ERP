@@ -15,7 +15,7 @@ import {
   Scale,
 } from 'lucide-react';
 import { computeBoqCategoryTotals, computeBoqLine } from '@/domain/boq';
-import { BOQ_SHEET_COLUMNS, parseBoqWorkbook, type BoqImportResult } from '@/domain/boq-import';
+import { BOQ_SHEET_COLUMNS, combineBoqSheets, parseBoqWorkbook, type BoqImportResult, type ImportedBoqSheet } from '@/domain/boq-import';
 import { bangkokDateString } from '@/domain/thai';
 import type { BoqDocumentDto } from '@/server/services/boq';
 import { loadUnitReferenceAction, saveBoqAction, setRegisterItemUnitAction } from '@/app/(app)/projects/[id]/boq/actions';
@@ -334,9 +334,10 @@ export function BoqSheetEditor({
       setIsReadingFile(false);
     }
   };
-  const applyImport = (mode: 'append' | 'replace', atOfferPrice: boolean) => {
+  const applyImport = (mode: 'append' | 'replace', atOfferPrice: boolean, sheets: ImportedBoqSheet[]) => {
     if (!importReview) return;
-    const { lines, offerLines, meta: found } = importReview.result;
+    const { meta: found } = importReview.result;
+    const { lines, offerLines } = combineBoqSheets(sheets);
     const chosen = atOfferPrice && offerLines ? offerLines : lines;
     let imported: BoqRow[] = chosen.map((line) => ({ ...line, id: newRowId() }));
     // Imported units take the item register's spelling

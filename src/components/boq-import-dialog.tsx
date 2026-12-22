@@ -3,12 +3,14 @@
 import React, { useState } from 'react';
 import { AlertCircle, CheckCircle2, X } from 'lucide-react';
 import { computeBoqTotals } from '@/domain/boq';
-import type { BoqImportResult, ImportedBoqLine } from '@/domain/boq-import';
+import { combineBoqSheets, type BoqImportResult, type ImportedBoqLine, type ImportedBoqSheet } from '@/domain/boq-import';
 import { formatMoneyDisplay } from '@/domain/money';
 import { formatDateText } from '@/domain/thai';
 
 const sameText = (a: string, b: string) => a.replace(/\s+/g, '') === b.replace(/\s+/g, '');
 const MAX_LISTED = 5;
+/** Satang rounding on a few thousand rows adds up to no more than this */
+const MATCH_TOLERANCE = 5;
 
 function RowList({ rows }: { rows: string[] }) {
   return (
@@ -52,13 +54,29 @@ export function BoqImportDialog({
   result: BoqImportResult;
   currentProjectName: string;
   hasExistingRows: boolean;
-  onImport: (mode: 'append' | 'replace', atOfferPrice: boolean) => void;
+  onImport: (mode: 'append' | 'replace', atOfferPrice: boolean, sheets: ImportedBoqSheet[]) => void;
   onClose: () => void;
 }) {
-  const { lines, offerLines, usedSheets, skippedSheets, meta, unpricedItems, amountMismatches, unreadable } = result;
+  const { sheets, skippedSheets, statedTotal, meta } = result;
+  const [chosen, setChosen] = useState<ReadonlySet<ImportedBoqSheet>>(() => new Set(sheets.filter((s) => s.repeats === null)));
+  const picked = sheets.filter((s) => chosen.has(s));
+  const { lines, offerLines, unpricedItems, amountMismatches, unreadable } = combineBoqSheets(picked);
+  const lumpSumRows = picked.flatMap((s) => s.lumpSumRows);
+  const withHidden = picked.filter((s) => s.hiddenItems > 0);
+  const toggleSheet = (sheet: ImportedBoqSheet) =>
+    setChosen((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(sheet)) next.add(sheet);
+      return next;
+    });
   const [atOfferPrice, setAtOfferPrice] = useState(false);
-  const items = usedSheets.reduce((n, s) => n + s.items, 0);
-  const categories = usedSheets.reduce((n, s) => n + s.categories, 0);
+  const usingOffer = atOfferPrice && offerLines !== null;
+  const items = picked.reduce((n, s) => n + s.items, 0);
+  const categories = picked.reduce((n, s) => n + s.categories, 0);
+  const importTotal = directCostOf(lines);
+  const fileTotal = statedTotal?.amount ?? picked.reduce((n, s) => n + s.fileAmount, 0);
+  const difference = importTotal - fileTotal;
+  const matches = Math.abs(difference) <= MATCH_TOLERANCE;
   const otherProject = meta.projectName !== '' && !sameText(meta.projectName, currentProjectName);
   const details = [
     ['โครงการในไฟล์', meta.projectName],
@@ -92,18 +110,52 @@ export function BoqImportDialog({
                 <th className="px-3 py-1.5 text-left font-medium">ชีตที่ใช้</th>
                 <th className="px-3 py-1.5 text-right font-medium">หมวด</th>
                 <th className="px-3 py-1.5 text-right font-medium">รายการ</th>
+                <th className="px-3 py-1.5 text-right font-medium">ยอดก่อน VAT (บาท)</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {usedSheets.map((s) => (
-                <tr key={s.name}>
-                  <td className="px-3 py-1.5 text-slate-800">{s.name}</td>
+              {sheets.map((s) => (
+                <tr key={s.name} className={chosen.has(s) ? '' : 'text-slate-400'}>
+                  <td className="px-3 py-1.5">
+                    <label className="flex cursor-pointer items-start gap-2">
+                      <input type="checkbox" checked={chosen.has(s)} onChange={() => toggleSheet(s)} className="mt-0.5" />
+                      <span>
+                        <span className={chosen.has(s) ? 'text-slate-800' : ''}>{s.name}</span>
+                        {s.repeats !== null && <span className="block text-amber-700">รายการซ้ำกับชีต {s.repeats}</span>}
+                      </span>
+                    </label>
+                  </td>
                   <td className="px-3 py-1.5 text-right font-mono">{s.categories.toLocaleString()}</td>
                   <td className="px-3 py-1.5 text-right font-mono">{s.items.toLocaleString()}</td>
+                  <td className="px-3 py-1.5 text-right font-mono">{formatMoneyDisplay(directCostOf(s.lines))}</td>
                 </tr>
               ))}
             </tbody>
           </table>
+
+          {!usingOffer && picked.length > 0 && (
+            <dl className={`grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 rounded-lg border px-3 py-2 ${matches ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-amber-300 bg-amber-50 text-amber-900'}`}>
+              <dt>ยอดที่จะนำเข้า ก่อน VAT</dt>
+              <dd className="text-right font-mono">{formatMoneyDisplay(importTotal)}</dd>
+              <dt>{statedTotal ? `ยอดรวมในไฟล์ (${statedTotal.where})` : 'ผลรวมช่องจำนวนเงินในไฟล์'}</dt>
+              <dd className="text-right font-mono">{formatMoneyDisplay(fileTotal)}</dd>
+              <dt className="font-semibold">{matches ? 'ยอดตรงกับไฟล์' : 'ส่วนต่าง'}</dt>
+              <dd className="text-right font-mono font-semibold">{formatMoneyDisplay(difference)}</dd>
+            </dl>
+          )}
+
+          {withHidden.length > 0 && (
+            <p className="flex items-start gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-amber-800">
+              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span>ไม่นำเข้าแถวที่ซ่อนไว้ใน Excel: {withHidden.map((s) => `${s.name} ${s.hiddenItems.toLocaleString()} รายการ`).join(', ')} ถ้าต้องการใช้ ให้เลิกซ่อนแถวใน Excel แล้วเลือกไฟล์ใหม่</span>
+            </p>
+          )}
+          {lumpSumRows.length > 0 && (
+            <div className="rounded-lg border border-slate-200 px-3 py-2 text-slate-600">
+              มีแต่ยอดเงิน ไม่มีราคาต่อหน่วย {lumpSumRows.length.toLocaleString()} แถว ระบบคิดราคาต่อหน่วยจากยอดเงินให้
+              <RowList rows={lumpSumRows} />
+            </div>
+          )}
 
           {skippedSheets.length > 0 && <p className="text-slate-500">ไม่ได้ใช้ เพราะไม่ใช่ตารางรายการ BOQ: {skippedSheets.join(', ')}</p>}
 
@@ -133,7 +185,7 @@ export function BoqImportDialog({
               <PriceChoice checked={atOfferPrice} onSelect={() => setAtOfferPrice(true)} title="ราคาต่อหน่วยตามคำเสนอ" total={directCostOf(offerLines)}>
                 ตรงกับราคาที่ชนะการจัดจ้าง รวม Factor F และภาษีแล้ว ระบบจะตั้งภาษีมูลค่าเพิ่มของ BOQ เป็น 0% เพื่อไม่ให้คิดภาษีซ้ำ
               </PriceChoice>
-              <p className="text-slate-500">ไฟล์นี้ไม่แยกค่าวัสดุกับค่าแรง ราคาจึงลงในช่องค่าวัสดุ ยกเว้นรายการที่ชื่อขึ้นต้นด้วย &quot;ค่าแรง&quot; ซึ่งลงในช่องค่าแรง ยอดรวมอาจต่างจากในไฟล์เล็กน้อย เพราะราคาต่อหน่วยเก็บทศนิยม 2 ตำแหน่ง</p>
+              <p className="text-slate-500">ไฟล์นี้ไม่แยกค่าวัสดุกับค่าแรง ราคาจึงลงในช่องค่าวัสดุ ยกเว้นรายการที่ชื่อขึ้นต้นด้วย &quot;ค่าแรง&quot; ซึ่งลงในช่องค่าแรง</p>
             </fieldset>
           )}
           {unpricedItems > 0 && (
@@ -164,11 +216,11 @@ export function BoqImportDialog({
             ยกเลิก
           </button>
           {hasExistingRows && (
-            <button type="button" onClick={() => onImport('replace', atOfferPrice)} className="rounded-lg border border-red-200 px-3 py-2 font-semibold text-red-700 hover:bg-red-50">
+            <button type="button" disabled={lines.length === 0} onClick={() => onImport('replace', usingOffer, picked)} className="rounded-lg border border-red-200 px-3 py-2 font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50">
               แทนที่รายการเดิม
             </button>
           )}
-          <button type="button" onClick={() => onImport('append', atOfferPrice)} className="rounded-lg bg-emerald-600 px-4 py-2 font-semibold text-white hover:bg-emerald-700">
+          <button type="button" disabled={lines.length === 0} onClick={() => onImport('append', usingOffer, picked)} className="rounded-lg bg-emerald-600 px-4 py-2 font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">
             {hasExistingRows ? 'ต่อท้ายรายการเดิม' : `นำเข้า ${lines.length.toLocaleString()} แถว`}
           </button>
         </div>
