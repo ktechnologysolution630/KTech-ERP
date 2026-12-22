@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { type Db } from '@/db/client';
 import { items, prLines, prs, stockItems, units, type SessionUser } from '@/db/schema';
 import { DomainError } from '@/domain/errors';
-import { confidentGroup, isUnsortedPlace } from '@/domain/item-classify';
+import { UNSORTED_CATEGORY, confidentGroup, isUnsortedPlace } from '@/domain/item-classify';
 import { normalizeForDuplicate } from '@/domain/item-duplicates';
 import { ITEM_GROUPS, nextItemCodeInGroup } from '@/domain/item-groups';
 import { assertCan } from '@/server/policy';
@@ -47,8 +47,9 @@ async function linkWaiting(tx: Db, name: string, itemId: string) {
 }
 
 /**
- * Registers the new materials a sent PR asks for under อื่น › อื่นๆ. When the name says which group
- * it belongs to, the item is filed there with the next code; otherwise the line waits for purchasing.
+ * Registers the new materials a sent PR asks for under group อื่นๆ of any category. When the name says
+ * which group it belongs to, the item is filed there with the next code; otherwise the line waits for
+ * purchasing. So does one whose name points outside the work category the requester chose.
  * The PR line keeps the category it was written with, so its BOQ check does not change.
  * Runs as part of sending the PR, so the requester needs no right to edit the register.
  */
@@ -89,7 +90,8 @@ export async function fileNewItems(tx: Db, actor: SessionUser, pr: { id: string;
       continue;
     }
     const group = confidentGroup(l.description, register.filter((i) => i.active));
-    if (!group) {
+    const elsewhere = group && l.category !== UNSORTED_CATEGORY && l.category !== group.category;
+    if (!group || elsewhere) {
       if (l.itemQueue !== 'WAITING') await setQueue(l.id, 'WAITING');
       continue;
     }
@@ -121,6 +123,8 @@ export interface QueuedItem {
   lineId: string;
   name: string;
   unitName: string;
+  /** Work category the requester put it under */
+  category: string | null;
   prNumbers: string[];
   prId: string;
   createdAt: Date;
@@ -133,6 +137,7 @@ export async function listItemQueue(db: Db): Promise<QueuedItem[]> {
       lineId: prLines.id,
       name: prLines.description,
       unitName: prLines.unitName,
+      category: prLines.category,
       prNumber: prs.number,
       prId: prs.id,
       createdAt: prs.createdAt,

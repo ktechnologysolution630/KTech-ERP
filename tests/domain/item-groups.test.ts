@@ -6,6 +6,7 @@ import { prSignatures } from '@/domain/pr-type';
 describe('item groups', () => {
   test('every category has groups and every group code is its own', () => {
     for (const c of STOCK_CATEGORIES) expect(groupsOfCategory(c).length).toBeGreaterThan(0);
+    for (const c of STOCK_CATEGORIES) expect(groupsOfCategory(c).at(-1)!.name).toBe('อื่นๆ');
     expect(new Set(ITEM_GROUPS.map((g) => g.code)).size).toBe(ITEM_GROUPS.length);
     expect(groupsOfCategory('')).toEqual([]);
     expect(groupsOfCategory(null)).toEqual([]);

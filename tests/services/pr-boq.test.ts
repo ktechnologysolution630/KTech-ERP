@@ -267,6 +267,13 @@ describe('PR over the BOQ quantity', () => {
       lines: [{ description: 'ทราย', unitName: 'คิว', category: 'งานโครงสร้าง', qty: D(2) }],
     });
     await expect(submitPr(db, f.users.foreman, pr.id)).rejects.toMatchObject({ code: 'BOQ_LINE_REQUIRED' });
+    // Group อื่นๆ of a work category is not the อื่น category: its goods still name a BOQ line
+    const other = await createPr(db, f.users.foreman, {
+      projectId: f.projectA,
+      prType: 'GOODS',
+      lines: [{ description: 'พุกเหล็ก', unitName: 'ตัว', category: 'งานโครงสร้าง', itemGroup: 'อื่นๆ', qty: D(2) }],
+    });
+    await expect(submitPr(db, f.users.foreman, other.id)).rejects.toMatchObject({ code: 'BOQ_LINE_REQUIRED' });
     // Another project's BOQ line is refused
     await expect(
       createPr(db, f.users.foreman, { projectId: f.projectA, prType: 'GOODS', lines: [steelLine(cementB.id, 1)] }),

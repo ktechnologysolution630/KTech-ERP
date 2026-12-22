@@ -3,7 +3,7 @@
 import { useState, useTransition } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { type DetectedItemType } from '@/domain/item-classify';
+import { UNSORTED_CATEGORY, type DetectedItemType } from '@/domain/item-classify';
 import { ITEM_GROUPS, groupOfItemCode, groupsOfCategory } from '@/domain/item-groups';
 import { STOCK_CATEGORIES } from '@/domain/stock';
 import { fileQueuedItemAction, moveAutoFiledItemAction, skipQueuedItemAction } from '../actions';
@@ -12,6 +12,8 @@ export interface QueueRow {
   lineId: string;
   name: string;
   unitName: string;
+  /** Work category the requester put it under */
+  category: string | null;
   prId: string;
   prNumbers: string[];
   /** Where the name might belong; only a starting point for the person choosing */
@@ -158,6 +160,7 @@ function QueueItem({
             {row.prNumbers[0]}
           </Link>
           {row.prNumbers.length > 1 && ` และอีก ${row.prNumbers.length - 1} ใบ`}
+          {row.category && row.category !== UNSORTED_CATEGORY && ` · ผู้ขอเลือกหมวด ${row.category}`}
         </p>
       </div>
       <input value={unitName} onChange={(e) => setUnitName(e.target.value)} list="unit-options" aria-label={`หน่วยของ ${row.name}`} className={field} />
