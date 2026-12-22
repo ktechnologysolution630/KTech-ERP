@@ -13,8 +13,9 @@ export type WorkbookWorkerReply = { ok: true; sheets: BoqSheetGrid[] } | { ok: f
 self.onmessage = async (event: MessageEvent<File>) => {
   const file = event.data;
   try {
+    // cellStyles is what makes the parser report which rows are hidden
     const isCsv = /\.csv$/i.test(file.name);
-    const workbook = isCsv ? XLSX.read(await file.text(), { type: 'string', raw: true }) : XLSX.read(await file.arrayBuffer(), { type: 'array' });
+    const workbook = isCsv ? XLSX.read(await file.text(), { type: 'string', raw: true }) : XLSX.read(await file.arrayBuffer(), { type: 'array', cellStyles: true });
     const hidden = new Set((workbook.Workbook?.Sheets ?? []).filter((s) => s.Hidden).map((s) => s.name));
     const sheets: BoqSheetGrid[] = workbook.SheetNames.filter((name) => !hidden.has(name)).map((name) => {
       const sheet = workbook.Sheets[name]!;
@@ -30,7 +31,8 @@ self.onmessage = async (event: MessageEvent<File>) => {
         }
         rows.push(row);
       }
-      return { name, rows };
+      const hiddenRows = (sheet['!rows'] ?? []).flatMap((row, r) => (row?.hidden ? [r] : []));
+      return { name, rows, hiddenRows };
     });
     self.postMessage({ ok: true, sheets } satisfies WorkbookWorkerReply);
   } catch (err) {

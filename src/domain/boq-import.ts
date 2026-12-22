@@ -1,4 +1,4 @@
-import { D, parseDecimalInput, round2 } from './money';
+import { D, parseDecimalInput } from './money';
 import { findDates } from './project-pdf';
 
 /** One spreadsheet cell: its stored value, and the text Excel shows, which keeps numbering like 1.10 intact. */
@@ -13,6 +13,8 @@ export interface BoqSheetCell {
 export interface BoqSheetGrid {
   name: string;
   rows: (BoqSheetCell | null)[][];
+  /** Rows hidden in Excel, counted from 0 */
+  hiddenRows?: number[];
 }
 
 export interface ImportedBoqLine {
@@ -27,7 +29,31 @@ export interface ImportedBoqLine {
   note: string;
 }
 
+/** One BOQ table of the file, so the person importing can leave a sheet out. */
+export interface ImportedBoqSheet {
+  name: string;
+  categories: number;
+  items: number;
+  lines: ImportedBoqLine[];
+  offerLines: ImportedBoqLine[] | null;
+  /** The earlier sheet most of these rows already appear on, e.g. a purchasing copy of the same BOQ */
+  repeats: string | null;
+  /** What the file's own amount columns add up to, for the rows that were read as items */
+  fileAmount: number;
+  /** Hidden rows with a quantity, which are left out: they are often a leftover from another job */
+  hiddenItems: number;
+  /** Rows with an amount but no rate per unit, whose rate was worked back from the amount */
+  lumpSumRows: string[];
+  unpricedItems: number;
+  amountMismatches: string[];
+  unreadable: string[];
+}
+
 export interface BoqImportResult {
+  /** Every table found. The fields below cover only the sheets that are not a repeat of another */
+  sheets: ImportedBoqSheet[];
+  /** The grand total on the file's own summary sheet, to check the import against. Null when there is none */
+  statedTotal: { amount: number; where: string } | null;
   lines: ImportedBoqLine[];
   /**
    * The same lines at the price the contract was won at, for a price summary form. It carries both prices:
@@ -54,6 +80,9 @@ const MAX_NOTE = 500;
 const HEADER_SEARCH_ROWS = 40;
 /** A difference of up to this is rounding in the file, not a mistake */
 const AMOUNT_TOLERANCE = 1;
+/** Rates are stored with this many decimals, enough for quantity × rate to give the file's amount back */
+const RATE_DECIMALS = 6;
+const roundRate = (value: Parameters<typeof D>[0]): number => D(value).toDecimalPlaces(RATE_DECIMALS).toNumber();
 
 const textOf = (cell: BoqSheetCell | null | undefined): string => (cell ? String(cell.v).replace(/\s+/g, ' ').trim() : '');
 /** Numbering as Excel shows it: 1.10 is stored as the number 1.1, which would read as the wrong item */
@@ -162,21 +191,102 @@ const clip = (text: string, max: number) => text.slice(0, max);
 /** A price summary has one price per line, but a line named as labour is still labour. */
 const isLaborLine = (description: string) => /^-?\s*ค่าแรง/.test(description);
 
-function readTable(sheet: BoqSheetGrid, table: TableColumns, result: BoqImportResult): { categories: number; items: number } {
+interface ParsedRow {
+  row: (BoqSheetCell | null)[];
+  rowNumber: number;
+}
+
+interface Rollup {
+  index: number;
+  amount: number;
+  qty: number | null;
+}
+
+const near = (a: number, b: number) => Math.abs(a - b) <= AMOUNT_TOLERANCE;
+
+/** The amounts a row states, under the material, labour and total headings. */
+function statedAmounts(row: ParsedRow['row'], table: TableColumns) {
+  const at = (column: number | null) => (column === null ? null : numberOf(row[column]));
+  const material = at(table.amountMaterial);
+  const labor = at(table.amountLabor);
+  const total = at(table.amountTotal);
+  return { material, labor, total, whole: total || (material ?? 0) + (labor ?? 0) };
+}
+
+const hasRate = (row: ParsedRow['row'], table: TableColumns) => Boolean(numberOf(row[table.material]) || (table.labor !== null && numberOf(row[table.labor])));
+
+/** A total may carry a quantity of its own, when the rows above it are the cost of one unit: "รวมงานรางระบายน้ำ 13 เมตร". */
+function isTotalRow(row: ParsedRow['row'], table: TableColumns): boolean {
+  const description = textOf(row[table.description]);
+  if (isRollup(description, textOf(row[table.unit]), numberOf(row[table.qty]))) return true;
+  if (!description) return /^รวม/.test(textOf(row[table.no]));
+  return /^รวม/.test(description) && !hasRate(row, table) && statedAmounts(row, table).whole > 0;
+}
+
+function findRollups(parsed: ParsedRow[], table: TableColumns): Rollup[] {
+  return parsed.flatMap(({ row }, index) => (isTotalRow(row, table) ? [{ index, amount: statedAmounts(row, table).whole, qty: numberOf(row[table.qty]) }] : []));
+}
+
+/**
+ * Tells a summary line, which repeats the total of a section further down, from a real item priced as a lump sum.
+ * Both have an amount and no rate. A total that closes the row's own section says nothing, since a section may hold one item.
+ */
+function isSummaryLine(parsed: ParsedRow[], index: number, table: TableColumns, rollups: Rollup[]): boolean {
+  const { row } = parsed[index]!;
+  if (/^สรุป/.test(textOf(row[table.description]))) return true;
+  const { whole } = statedAmounts(row, table);
+  const later = rollups.filter((r) => r.index > index);
+  const isNumberedHeading = (r: ParsedRow['row']) => numberOf(r[table.qty]) === null && shownOf(r[table.no]) !== '' && textOf(r[table.description]) !== '';
+  const closing = later[0] && !parsed.slice(index + 1, later[0].index).some((p) => isNumberedHeading(p.row)) ? later[0] : null;
+  return later.some((r) => r !== closing && near(r.amount, whole));
+}
+
+/**
+ * How many units each row is counted for. Usually one, but a section priced per unit and then multiplied
+ * in its total row needs its quantities multiplied too. Applied only when the file's own figures confirm it.
+ */
+function unitMultipliers(parsed: ParsedRow[], table: TableColumns, rollups: Rollup[]): Map<number, number> {
+  const multipliers = new Map<number, number>();
+  rollups.forEach(({ index, amount, qty }, i) => {
+    if (qty === null || qty <= 1) return;
+    const start = (rollups[i - 1]?.index ?? -1) + 1;
+    const section = parsed.slice(start, index).flatMap(({ row }, offset) => (numberOf(row[table.qty]) !== null && hasRate(row, table) ? [{ at: start + offset, amount: statedAmounts(row, table).whole }] : []));
+    const perUnit = section.reduce((sum, r) => sum + r.amount, 0);
+    if (perUnit > 0 && near(perUnit * qty, amount)) section.forEach((r) => multipliers.set(r.at, qty));
+  });
+  return multipliers;
+}
+
+/** Work that is only labour, when a lump sum does not say which column it belongs to. */
+const isLaborOnly = (description: string) => isLaborLine(description) || /รื้อ/.test(description);
+
+function readTable(sheet: BoqSheetGrid, table: TableColumns): { sheet: ImportedBoqSheet; rowKeys: string[] } {
   const lines: ImportedBoqLine[] = [];
   const offerLines: ImportedBoqLine[] = [];
-  const parsed = sheet.rows.slice(table.headerRow + 1).map((row, offset) => ({ row: row ?? [], rowNumber: table.headerRow + offset + 2 }));
+  const result = { hiddenItems: 0, fileAmount: 0, unpricedItems: 0, lumpSumRows: [] as string[], amountMismatches: [] as string[], unreadable: [] as string[] };
+  const rowKeys: string[] = [];
+  const hidden = new Set(sheet.hiddenRows ?? []);
+  const all = sheet.rows.slice(table.headerRow + 1).map((row, offset) => ({ row: row ?? [], rowNumber: table.headerRow + offset + 2 }));
+  const parsed = all.filter(({ row, rowNumber }) => {
+    if (!hidden.has(rowNumber - 1)) return true;
+    if (textOf(row[table.description]) && numberOf(row[table.qty]) !== null) result.hiddenItems += 1;
+    return false;
+  });
   const headings = parsed.filter(({ row }) => numberOf(row[table.qty]) === null && !isRollup(textOf(row[table.description]), textOf(row[table.unit]), null));
   const numberedSections = headings.some(({ row }) => textOf(row[table.description]) && isWholeNumber(shownOf(row[table.no])));
+  const rollups = findRollups(parsed, table);
+  const multipliers = unitMultipliers(parsed, table, rollups);
 
-  for (const { row, rowNumber } of parsed) {
-    const description = textOf(row[table.description]);
+  for (const [index, { row, rowNumber }] of parsed.entries()) {
+    // A priced row whose name was left blank still costs money
+    const nameless = numberOf(row[table.qty]) !== null && hasRate(row, table) ? `(ไม่มีชื่อรายการ แถว ${rowNumber})` : '';
+    const description = textOf(row[table.description]) || nameless;
     const no = shownOf(row[table.no]);
     if (!description || isNotALine(description, no)) continue;
     const unit = textOf(row[table.unit]);
     const qtyCell = row[table.qty];
     let qty = numberOf(qtyCell);
-    if (isRollup(description, unit, qty)) continue;
+    if (isTotalRow(row, table)) continue;
 
     const where = `${sheet.name.trim()} แถว ${rowNumber}`;
     if (qty !== null && qty < 0) {
@@ -189,11 +299,11 @@ function readTable(sheet: BoqSheetGrid, table: TableColumns, result: BoqImportRe
     const noteCells = table.note === null ? [] : [row[table.note], row[table.note + 1], row[table.note + 2]];
     // Some forms write a remark one column past the heading, beside helper figures
     const note = noteCells.find((c) => c && typeof c.v === 'string' && c.v.trim() && numberOf(c) === null);
-    const stated = numberOf(row[table.material]);
+    const statedPrice = numberOf(row[table.material]);
     const factor = table.factor === null ? null : numberOf(row[table.factor]);
     // The cost column holds a rate on some rows and an amount on others, so it is worked back from the priced amount
-    const rawMaterial = stated !== null && factor ? D(stated).div(factor).toNumber() : stated;
-    const rawLabor = table.labor === null ? null : numberOf(row[table.labor]);
+    let rawMaterial = statedPrice !== null && factor ? D(statedPrice).div(factor).toNumber() : statedPrice;
+    let rawLabor = table.labor === null ? null : numberOf(row[table.labor]);
 
     if (qty === null && !rawMaterial && !rawLabor) {
       // Sections become categories. Sub-headings and lines that ran over from the row above stay as text, in place, so nothing is lost
@@ -205,38 +315,105 @@ function readTable(sheet: BoqSheetGrid, table: TableColumns, result: BoqImportRe
       continue;
     }
 
-    const roundedQty = qty === null ? '' : D(qty).toDecimalPlaces(3).toNumber();
+    const amounts = statedAmounts(row, table);
+    const summary = !rawMaterial && !rawLabor && amounts.whole > 0 && isSummaryLine(parsed, index, table, rollups);
+    if (qty && !summary && !table.priceIsTotal) {
+      // An amount without a rate, such as "Accessories 1 lot", would otherwise come in as nothing
+      const before = [rawMaterial, rawLabor];
+      if (!rawMaterial && amounts.material) rawMaterial = D(amounts.material).div(qty).toNumber();
+      if (!rawLabor && amounts.labor && table.labor !== null) rawLabor = D(amounts.labor).div(qty).toNumber();
+      if (!rawMaterial && !rawLabor && amounts.total) {
+        const rate = D(amounts.total).div(qty).toNumber();
+        if (table.labor !== null && isLaborOnly(description)) rawLabor = rate;
+        else rawMaterial = rate;
+      }
+      if (rawMaterial !== before[0] || rawLabor !== before[1]) result.lumpSumRows.push(where);
+    }
+
+    const units = multipliers.get(index) ?? 1;
+    const roundedQty = qty === null ? '' : D(qty).times(units).toDecimalPlaces(3).toNumber();
     const perUnit = (amount: number | null) => {
       if (amount === null) return '' as const;
-      const rate = table.priceIsTotal && qty ? D(amount).div(qty) : D(amount);
-      return round2(rate).toNumber();
+      return roundRate(table.priceIsTotal && qty ? D(amount).div(qty) : amount);
     };
     const asLabor = table.factor !== null && isLaborLine(description);
     const matRate = asLabor ? '' : perUnit(rawMaterial);
     const labRate = asLabor ? perUnit(rawMaterial) : perUnit(rawLabor);
-    if (!matRate && !labRate) result.unpricedItems += 1;
+    if (!matRate && !labRate && !summary) result.unpricedItems += 1;
 
-    const quantity = roundedQty === '' ? 0 : roundedQty;
-    const expected = [
-      [table.amountMaterial, D(quantity).times(matRate || 0)],
-      [table.amountLabor, D(quantity).times(labRate || 0)],
-      [table.amountTotal, D(quantity).times(matRate || 0).plus(D(quantity).times(labRate || 0))],
-    ] as const;
-    const differs = expected.some(([column, computed]) => {
-      const stated = column === null ? null : numberOf(row[column]);
-      return stated !== null && stated !== 0 && computed.minus(stated).abs().gt(AMOUNT_TOLERANCE);
-    });
-    if (differs) result.amountMismatches.push(where);
+    if (!summary) {
+      const quantity = roundedQty === '' ? 0 : roundedQty;
+      const material = D(quantity).times(matRate || 0);
+      const labor = D(quantity).times(labRate || 0);
+      const expected = [
+        [amounts.material, material],
+        [amounts.labor, labor],
+        [amounts.total, material.plus(labor)],
+      ] as const;
+      if (expected.some(([stated, computed]) => stated !== null && stated !== 0 && computed.minus(stated * units).abs().gt(AMOUNT_TOLERANCE))) result.amountMismatches.push(where);
+      const rowAmount = amounts.whole ? amounts.whole * units : material.plus(labor).toNumber();
+      result.fileAmount += rowAmount;
+      if (rowAmount > 0) rowKeys.push(`${description}|${rowAmount.toFixed(2)}`);
+    }
 
     const line: ImportedBoqLine = { isCategory: false, isBold: false, no: clip(no, MAX_NO), description: clip(description, MAX_DESCRIPTION), qty: roundedQty, unit: clip(unit, MAX_UNIT), matRate, labRate, note: clip(textOf(note), MAX_NOTE) };
     lines.push(line);
     const offer = table.offerUnitPrice === null ? null : numberOf(row[table.offerUnitPrice]);
-    const offerRate = offer === null ? ('' as const) : round2(D(offer)).toNumber();
+    const offerRate = offer === null ? ('' as const) : roundRate(offer);
     offerLines.push({ ...line, matRate: asLabor ? '' : offerRate, labRate: asLabor ? offerRate : '' });
   }
-  result.lines.push(...lines);
-  if (table.offerUnitPrice !== null) result.offerLines = [...(result.offerLines ?? []), ...offerLines];
-  return { categories: lines.filter((l) => l.isCategory).length, items: lines.filter((l) => l.qty !== '').length };
+  return {
+    sheet: {
+      name: sheet.name.trim(),
+      categories: lines.filter((l) => l.isCategory).length,
+      items: lines.filter((l) => l.qty !== '').length,
+      lines,
+      offerLines: table.offerUnitPrice === null ? null : offerLines,
+      repeats: null,
+      ...result,
+    },
+    rowKeys,
+  };
+}
+
+/** Sheets with fewer rows than this are too small to call a copy of another */
+const MIN_ROWS_TO_COMPARE = 5;
+
+/** A sheet repeats another when at least half of its priced rows have the same name and amount there. */
+function findRepeated(rowKeys: string[], earlier: ReturnType<typeof readTable>[]): string | null {
+  if (rowKeys.length < MIN_ROWS_TO_COMPARE) return null;
+  const match = earlier.find((other) => {
+    const known = new Set(other.rowKeys);
+    return rowKeys.filter((key) => known.has(key)).length * 2 >= rowKeys.length;
+  });
+  return match?.sheet.name ?? null;
+}
+
+/** The largest total on the sheets that were left out, which is where a file keeps its grand total. */
+function findStatedTotal(sheets: BoqSheetGrid[]): BoqImportResult['statedTotal'] {
+  let best: BoqImportResult['statedTotal'] = null;
+  for (const sheet of sheets) {
+    sheet.rows.forEach((row, r) => {
+      if (sheet.hiddenRows?.includes(r)) return;
+      const label = row.map(textOf).find(Boolean) ?? '';
+      const amount = row.map((c) => (typeof c?.v === 'number' ? c.v : null)).find((v) => v !== null && v > 0) ?? null;
+      // Some summaries end in a row of figures with no label at all
+      const isTotal = /^รวม/.test(label) || numberOf(row.find((c) => textOf(c)) ?? null) === amount;
+      if (amount !== null && isTotal && amount > (best?.amount ?? 0)) best = { amount, where: `${sheet.name.trim()} แถว ${r + 1}` };
+    });
+  }
+  return best;
+}
+
+/** Puts the chosen sheets together into what goes in the BOQ, with the warnings about those sheets only. */
+export function combineBoqSheets(sheets: ImportedBoqSheet[]) {
+  return {
+    lines: sheets.flatMap((s) => s.lines),
+    offerLines: sheets.some((s) => s.offerLines) ? sheets.flatMap((s) => s.offerLines ?? []) : null,
+    unpricedItems: sheets.reduce((n, s) => n + s.unpricedItems, 0),
+    amountMismatches: sheets.flatMap((s) => s.amountMismatches),
+    unreadable: sheets.flatMap((s) => s.unreadable),
+  };
 }
 
 const META_LABELS: [keyof BoqImportResult['meta'], RegExp][] = [
@@ -270,26 +447,30 @@ function readMeta(sheet: BoqSheetGrid, table: TableColumns, meta: BoqImportResul
  * tables are left out: they have no material and labour columns, or repeat figures a BOQ table already holds.
  */
 export function parseBoqWorkbook(sheets: BoqSheetGrid[]): BoqImportResult {
-  const result: BoqImportResult = {
-    lines: [],
-    offerLines: null,
-    usedSheets: [],
-    skippedSheets: [],
-    meta: { projectName: '', owner: '', location: '', estimateDate: '' },
-    unpricedItems: 0,
-    amountMismatches: [],
-    unreadable: [],
-  };
+  const meta: BoqImportResult['meta'] = { projectName: '', owner: '', location: '', estimateDate: '' };
   const found = sheets.map((sheet) => ({ sheet, table: findTable(sheet.rows) }));
   // A summary or a plain price list counts only if the file has nothing richer
   const bestKind = Math.max(...found.map(({ table }) => table?.kind ?? -1));
+  const skipped: BoqSheetGrid[] = [];
+  const read: ReturnType<typeof readTable>[] = [];
   for (const { sheet, table } of found) {
     if (!table || table.kind !== bestKind) {
-      result.skippedSheets.push(sheet.name.trim());
+      skipped.push(sheet);
       continue;
     }
-    readMeta(sheet, table, result.meta);
-    result.usedSheets.push({ name: sheet.name.trim(), ...readTable(sheet, table, result) });
+    readMeta(sheet, table, meta);
+    const { sheet: imported, rowKeys } = readTable(sheet, table);
+    imported.repeats = findRepeated(rowKeys, read);
+    read.push({ sheet: imported, rowKeys });
   }
-  return result;
+  const tables = read.map((r) => r.sheet);
+  const used = tables.filter((s) => s.repeats === null);
+  return {
+    sheets: tables,
+    statedTotal: findStatedTotal(skipped),
+    ...combineBoqSheets(used),
+    usedSheets: used.map(({ name, categories, items }) => ({ name, categories, items })),
+    skippedSheets: skipped.map((s) => s.name.trim()),
+    meta,
+  };
 }

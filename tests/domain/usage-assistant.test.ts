@@ -27,6 +27,8 @@ describe('usage assistant', () => {
     expect(best('ขอเบิกเงินทดรอง')).toBe('เงินทดรองจ่าย');
     // Live updates: the tip says how often pages refresh by themselves
     for (const q of ['ข้อมูลอัปเดตเรียลไทม์ไหม', 'ต้องกดรีโหลดไหม', 'ข้อมูลไม่อัปเดต']) expect(best(q), q).toBe('พิมพ์ PDF รวมไฟล์แนบ และข้อมูลอัปเดตเอง');
+    // BOQ import checked against the file's own total
+    for (const q of ['ยอด BOQ ไม่ตรงกับไฟล์', 'ราคาใน BOQ กับในไฟล์ไม่เท่ากัน', 'นำเข้า BOQ เลือกชีตได้ไหม']) expect(best(q), q).toBe('นำเข้า BOQ จาก Excel: เทียบยอดกับไฟล์ให้เห็นก่อนกดนำเข้า');
     // BOQ cement ตร.ม. → ถุง: the rate is filled in for the person
     for (const q of ['แปลงปูนใน BOQ เป็นถุง', 'ฉาบปูน 1 ถุงได้กี่ ตร.ม.', 'อัตราแปลงปูนไม่ขึ้น']) expect(best(q), q).toBe('แปลงปูน ตร.ม. เป็น ถุง: ระบบใส่อัตราแปลงให้เลย');
     for (const q of ['ทำไมกดแปลงหน่วยแล้วเหล็กไม่แปลงเป็นเส้น', 'เหล็ก SD 40 Ø 12 แปลงเป็นเส้น', 'แปลงหน่วยไม่คำนวณให้', 'บัวปูนปั้นแปลงเป็นถุง'])
