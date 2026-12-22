@@ -212,6 +212,33 @@ describe('matching the total of the file', () => {
     expect(read([['', 'ตะปู', 1728.2256, 'กก.', 12.345, '', 6.784]]).lines[0]).toMatchObject({ matRate: 12.345, labRate: 6.784 });
   });
 
+  describe('work that is only on the summary sheet', () => {
+    const building = form('อาคาร', [['', 'คอนกรีต', 2, 'ลบ.ม.', 100, 200, 50, 100, 300]]);
+    const road = form('ถนน', [['', 'ผิวถนน', 1, 'ตร.ม.', 70, 70, 30, 30, 100]]);
+    const summaryOf = (rows: Raw[][]) => sheet('งบประมาณรวม', [['ลำดับ', 'รายละเอียด', 'งบประมาณ', 'ค่าของ', 'ค่าแรง'], ...rows]);
+
+    test('comes in as a lump sum under its own heading, so the total matches', () => {
+      const r = parseBoqWorkbook([summaryOf([[1, 'อาคาร', 300, 200, 100], [2, 'ถนน คสล', 100, 70, 30], [3, 'ครุภัณฑ์', 60, 50, 10], ['', '', 460, 320, 140]]), building, road]);
+      expect(satang(r.lines)).toBe('460.00');
+      expect(r.lines.slice(-2)).toMatchObject([
+        { isCategory: true, description: 'ครุภัณฑ์' },
+        { isCategory: false, description: 'ครุภัณฑ์', qty: 1, unit: 'งาน', matRate: 50, labRate: 10 },
+      ]);
+      expect(r.sheets.map((s) => s.name)).toEqual(['อาคาร', 'ถนน', 'งบประมาณรวม (มีแต่ยอดในหน้าสรุป)']);
+    });
+
+    test('is not guessed at when a table simply differs from its summary row', () => {
+      // ถนน is 100 in its table and 130 here: adding the row would count the road twice
+      const r = parseBoqWorkbook([summaryOf([[1, 'อาคาร', 300], [2, 'ถนน คสล', 130], ['', '', 430]]), building, road]);
+      expect(r.sheets).toHaveLength(2);
+    });
+
+    test('is not guessed at when the summary does not add up to its total', () => {
+      const r = parseBoqWorkbook([summaryOf([[1, 'อาคาร', 300], [2, 'ถนน คสล', 100], [3, 'ครุภัณฑ์', 60], ['', 'รวม', 500]]), building, road]);
+      expect(r.sheets).toHaveLength(2);
+    });
+  });
+
   test('rows hidden in Excel are left out and counted', () => {
     const hidden = { ...form('ปร.4', [[1.1, 'งานเก่า', 1, 'งาน', 900, 900], [1.2, 'งานจริง', 2, 'จุด', 100, 200]]), hiddenRows: [6] };
     const r = parseBoqWorkbook([hidden]);
