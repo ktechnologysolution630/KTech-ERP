@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Search, Filter, CheckCircle, Table as TableIcon, Plus, Folder, Building2, Calendar, MapPin, ArrowRight, Trash2 } from 'lucide-react';
+import { formatMoneyDisplay } from '@/domain/money';
 import { PROJECT_STATUSES, PROJECT_STATUS_LABELS, isProjectClosed, type ProjectStatus } from '@/domain/project';
 import { CreateProjectDialog } from '@/components/create-project-dialog';
 
@@ -207,7 +208,7 @@ export function ProjectsClient({
                   <td className="px-4 py-3 font-medium text-slate-900">{p.name}</td>
                   <td className="px-4 py-3 text-slate-600">{p.clientName || '-'}</td>
                   <td className="px-4 py-3 text-right font-mono text-slate-700">
-                    {p.budget > 0 ? p.budget.toLocaleString('th-TH') : '-'}
+                    {p.budget > 0 ? formatMoneyDisplay(p.budget) : '-'}
                   </td>
                   <td className="px-4 py-3 min-w-[140px]">
                     <div className="flex items-center gap-2">
