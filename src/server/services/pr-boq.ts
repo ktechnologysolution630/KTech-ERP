@@ -143,14 +143,22 @@ export async function assertPrBoqLinesValid(tx: Db, projectId: string, lines: Pr
   }
 }
 
-/** Once a project has a BOQ, every goods line names its BOQ line or is marked as outside the BOQ */
+/** Work category whose goods (tools, consumables, etc.) may be bought as "อื่น" without a BOQ line or a BOQ reason */
+export const BOQ_FREE_CATEGORY = 'อื่น';
+
+/** A goods line of the อื่น category that names no BOQ line and is not marked outside: picked as "อื่น" in the BOQ box */
+export function isBoqFreeLine(l: Pick<PrLineForBoq, 'lineKind' | 'boqLineId' | 'outsideBoq' | 'category'>): boolean {
+  return l.lineKind === 'GOODS' && l.category === BOQ_FREE_CATEGORY && !l.boqLineId && !l.outsideBoq;
+}
+
+/** Once a project has a BOQ, every goods line names its BOQ line, is marked as outside the BOQ, or is an "อื่น" line */
 export async function assertPrBoqLinesChosen(tx: Db, projectId: string, lines: PrLineForBoq[]): Promise<void> {
   const goods = lines.filter((l) => l.lineKind === 'GOODS');
   if (goods.length === 0) return;
-  const missing = goods.find((l) => !l.boqLineId && !l.outsideBoq);
+  const missing = goods.find((l) => !l.boqLineId && !l.outsideBoq && !isBoqFreeLine(l));
   if (!missing) return;
   if ((await purchasableBoqLines(tx, projectId)).length === 0) return;
-  throw new DomainError('BOQ_LINE_REQUIRED', `กรุณาเลือกรายการ BOQ ของ "${missing.description}" หรือเลือก "นอก BOQ"`);
+  throw new DomainError('BOQ_LINE_REQUIRED', `กรุณาเลือกรายการ BOQ ของ "${missing.description}" หรือเลือก "นอก BOQ"${missing.category === BOQ_FREE_CATEGORY ? ' / "อื่น"' : ''}`);
 }
 
 export interface PrBoqCheck {
