@@ -27,10 +27,11 @@ export default async function ItemsMasterPage() {
 
       {sorts && (
         <ItemQueue
-          queue={queue.map(({ lineId, name, unitName, prId, prNumbers }) => ({
+          queue={queue.map(({ lineId, name, unitName, category, prId, prNumbers }) => ({
             lineId,
             name,
             unitName,
+            category,
             prId,
             prNumbers,
             guess: detectItemType(name, itemList),

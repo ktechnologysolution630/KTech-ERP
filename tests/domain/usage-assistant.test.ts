@@ -150,6 +150,8 @@ describe('usage assistant', () => {
     expect(best('เพิ่มสินค้าใหม่', ['PURCHASING'])).toBe('เพิ่มสินค้าในทะเบียนสินค้า (รหัสสินค้า / วัสดุใหม่)');
     expect(best('จัดหมวดวัสดุใหม่จาก PR', ['PURCHASING'])).toBe('จัดหมวดวัสดุใหม่จาก PR (รอจัดหมวด)');
     expect(best('ย้ายกลุ่มสินค้าที่ระบบจัดผิด', ['PURCHASING'])).toBe('จัดหมวดวัสดุใหม่จาก PR (รอจัดหมวด)');
+    expect(best('กลุ่มอื่นๆ ในหมวดงานโครงสร้าง', ['FOREMAN'])).toMatch(/^วัสดุใหม่ใน PR กลุ่ม อื่นๆ/);
+    expect(best('หากลุ่มที่ตรงไม่เจอ', ['FOREMAN'])).toMatch(/^วัสดุใหม่ใน PR กลุ่ม อื่นๆ/);
     expect(best('วัสดุใหม่ใน PR ไปไหน', ['FOREMAN'])).toMatch(/วัสดุใหม่(ใน|จาก) PR/);
     expect(best('ลืมรหัสผ่าน', ['FOREMAN'])).toBe('เข้าสู่ระบบ');
     expect(best('พนักงานลืมรหัสผ่าน', ['ADMIN'])).toBe('ผู้ใช้งาน');

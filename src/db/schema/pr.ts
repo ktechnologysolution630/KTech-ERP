@@ -90,7 +90,7 @@ export const prLines = pgTable('pr_lines', {
   /** Longer specification under the item name */
   detail: text('detail').default('').notNull(),
   /**
-   * A new material asked for under อื่น › อื่นๆ: WAITING for purchasing to put it in a group of the
+   * A new material asked for under group อื่นๆ: WAITING for purchasing to put it in a group of the
    * item register, SKIPPED when they decided it does not belong there; null for every other line
    */
   itemQueue: text('item_queue').$type<'WAITING' | 'SKIPPED'>(),

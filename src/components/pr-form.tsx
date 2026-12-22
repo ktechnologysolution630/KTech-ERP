@@ -29,7 +29,7 @@ import { duplicatesOfOutstanding, formatQty, type OutstandingPrLine } from '@/do
 import { prFormKind, resolveFormText, type FormKind, type FormText } from '@/domain/form-templates';
 import { LINE_KIND_LABEL, PR_TYPE_META, type PrLineKind, type PrType } from '@/domain/pr-type';
 import { STOCK_CATEGORIES } from '@/domain/stock';
-import { classifyItem, groupOfItemCode, groupsOfCategory } from '@/domain/item-groups';
+import { UNSORTED_GROUP, classifyItem, groupOfItemCode, groupsOfCategory } from '@/domain/item-groups';
 import { detectItemType } from '@/domain/item-classify';
 import type { BoqQtyOption } from '@/server/services/pr-boq';
 import { SearchSelect } from '@/components/search-select';
@@ -42,6 +42,8 @@ const BOQ_FREE_CATEGORY = 'อื่น';
 
 /** A BOQ line's name as an item name: imported sheets often start sub-items with "- " */
 const boqName = (description: string) => description.replace(/^\s*-\s*/, '').trim();
+/** The name an item takes from its BOQ line; a BOQ line "อื่นๆ" does not say what is bought */
+const itemNameOfBoq = (description: string) => (boqName(description) === UNSORTED_GROUP ? '' : boqName(description));
 
 export interface PrItemOption {
   id: string;
@@ -466,12 +468,12 @@ export function PrForm({
             const option = projectBoq.find((o) => o.id === value);
             const previous = projectBoq.find((o) => o.id === line.boq);
             // The item takes the BOQ line's name, unless someone wrote their own
-            const named = !line.description.trim() || (previous && line.description === boqName(previous.description));
+            const named = !line.description.trim() || (previous && line.description === itemNameOfBoq(previous.description));
             setLine(idx, {
               boq: value,
               // Quantities are counted in the BOQ's unit
               ...(option?.unit ? { unitName: option.unit } : {}),
-              ...(option && named ? { description: boqName(option.description), itemId: '' } : {}),
+              ...(option && named ? { description: itemNameOfBoq(option.description), itemId: '' } : {}),
             });
           }}
           aria-label={`รายการ BOQ ที่ ${n + 1}`}

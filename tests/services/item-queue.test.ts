@@ -72,6 +72,26 @@ describe('new materials from a PR', () => {
     expect(await listItemQueue(db)).toEqual([]);
   });
 
+  test('under อื่นๆ of a work category are filed within it, else wait with that category shown', async () => {
+    const { db, f, send, named } = await setup();
+    const pr = await send(
+      other('พุกเหล็ก M12', 'อื่นๆ', 'งานโครงสร้าง'),
+      other('สายไฟ C', 'อื่นๆ', 'งานโครงสร้าง'),
+      other('ของแปลก D', 'อื่นๆ', 'งานสุขาภิบาล'),
+      other('ของแปลก E', null, 'งานสุขาภิบาล'),
+    );
+    expect((await named('พุกเหล็ก M12'))[0]!.code).toMatch(/^10-08-/);
+    expect((await getPr(db, f.users.pm, pr.id)).lines.find((l) => l.description === 'พุกเหล็ก M12')).toMatchObject({ category: 'งานโครงสร้าง', itemGroup: 'อื่นๆ' });
+    expect(await named('สายไฟ C')).toEqual([]);
+    const queue = await listItemQueue(db);
+    expect(queue.map((q) => [q.name, q.category]).sort()).toEqual([
+      ['ของแปลก D', 'งานสุขาภิบาล'],
+      ['สายไฟ C', 'งานโครงสร้าง'],
+    ]);
+    const waiting = queue.find((q) => q.name === 'ของแปลก D')!;
+    expect((await fileQueuedItem(db, f.users.buyer, waiting.lineId, { name: waiting.name, unitName: 'อัน', groupCode: '30-99' })).code).toBe('30-99-001');
+  });
+
   test('that cannot be placed wait once per name in purchasing’s inbox until filed', async () => {
     const { db, f, send } = await setup();
     const a = await send(other('ของแปลก XZ'));

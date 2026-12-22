@@ -1,4 +1,4 @@
-import { ITEM_GROUPS, classifyItem, groupOfItemCode } from './item-groups';
+import { ITEM_GROUPS, UNSORTED_GROUP, classifyItem, groupOfItemCode } from './item-groups';
 import { type StockCategory } from './stock';
 import { normalizeSearch } from '@/lib/search-match';
 
@@ -113,11 +113,10 @@ export function detectByKeyword(text: string): DetectedItemType | null {
   return null;
 }
 
-/** Group of an item nobody has sorted yet (90-08 อื่นๆ), or a line of หมวด อื่น with no group at all */
+/** Group อื่นๆ of any category, which nobody has sorted yet, or a line of หมวด อื่น with no group at all */
 export const UNSORTED_CATEGORY = 'อื่น';
-export const UNSORTED_GROUP = 'อื่นๆ';
 export const isUnsortedPlace = (category: string | null | undefined, group: string | null | undefined) =>
-  category === UNSORTED_CATEGORY && (!group || group === UNSORTED_GROUP);
+  group === UNSORTED_GROUP || (category === UNSORTED_CATEGORY && !group);
 
 /**
  * Group to file a new item in without anyone checking it; null when a person should decide.
