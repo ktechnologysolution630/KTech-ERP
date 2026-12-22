@@ -138,6 +138,8 @@ export function parseGuide(html: string): GuideTopic[] {
 
 /** Words people type that the manual writes another way */
 const SYNONYMS: [RegExp, string][] = [
+  // "นอก BOQ" sits at the foot of the BOQ box on the PR form (2026-12-22)
+  [/นอก ?boq.*(ไม่มี|ไม่เจอ|ไม่เห็น|หาย|ไหน|เลือก)|(หา|เลือก).*นอก ?boq|ไม่มีใน ?boq.*|(รายการ|ช่อง) ?boq.*(เลือกอะไร|เลือกยังไง)/i, 'เปิดใบขอซื้อ เลือก นอก BOQ ล่างสุดของรายการ ช่องรายการ BOQ'],
   // โพสต์ Facebook: every photo carries the company logo watermark (2026-12-21)
   [/อุปกรณ์ ?ช่าง|เครื่องมือ ?ช่าง|รถเข็น ?ปูน|ดอกสว่าน|ฟองน้ำ|กรวยจราจร|อื่น.{0,12}boq|boq.{0,12}อื่น/i, 'ขอซื้ออุปกรณ์ช่าง: กลุ่มใหม่ อุปกรณ์ช่าง ในหมวด อื่น และตัวเลือก อื่น ในช่องรายการ BOQ'],
   [/ลาย ?น้ำ|watermark|โลโก้.*(บน|ใน|ติด)?รูป|รูป.*(มี|ใส่|ติด)โลโก้/i, 'โพสต์ Facebook ทุกรูปมีลายน้ำโลโก้บริษัท'],
