@@ -36,6 +36,9 @@ import { SearchSelect } from '@/components/search-select';
 
 /** Value of the BOQ picker for a goods line that is not in the BOQ */
 const OUTSIDE_BOQ = 'OUTSIDE';
+/** BOQ box choice "อื่น" for goods of the อื่น category (tools, consumables): not in the BOQ, needs no reason */
+const OTHER_BOQ = 'OTHER';
+const BOQ_FREE_CATEGORY = 'อื่น';
 
 /** A BOQ line's name as an item name: imported sheets often start sub-items with "- " */
 const boqName = (description: string) => description.replace(/^\s*-\s*/, '').trim();
@@ -213,7 +216,7 @@ export function PrForm({
       unitName: l.unitName,
       category: l.category ?? '',
       group: l.itemGroup ?? '',
-      boq: l.boqLineId ?? (l.outsideBoq ? OUTSIDE_BOQ : ''),
+      boq: l.boqLineId ?? (l.outsideBoq ? OUTSIDE_BOQ : l.lineKind === 'GOODS' && l.category === BOQ_FREE_CATEGORY ? OTHER_BOQ : ''),
       qty: String(Number(l.qty)),
       estUnitPrice: l.estUnitPrice ? String(Number(l.estUnitPrice)) : '',
       discount: Number(l.discount) ? String(Number(l.discount)) : '',
@@ -253,12 +256,11 @@ export function PrForm({
     if (line.category && !line.autoType) return {};
     const found = detectItemType(text, pickableItems);
     if (!found) return line.autoType ? { category: '', group: '', autoType: false } : {};
-    const boqStays = !line.boq || line.boq === OUTSIDE_BOQ || boqFor(found.category).some((o) => o.id === line.boq);
     return {
       category: found.category,
       group: line.kind === 'LABOR' ? line.group : found.group,
       autoType: true,
-      ...(boqStays ? {} : { boq: '' }),
+      boq: boqInCategory(line, found.category),
     };
   };
   /** Register items of the same kind as the typed name (its group, else its category), for close matches */
@@ -305,6 +307,14 @@ export function PrForm({
    * name names no category (so nothing in the BOQ is out of reach)
    */
   const boqFor = (category: string) => projectBoq.filter((o) => o.category === category || o.category === null);
+  /**
+   * BOQ choice of a line once its category changes: "นอก BOQ" and a BOQ line of that category stay;
+   * goods of the อื่น category start on "อื่น"; anything else is chosen again
+   */
+  const boqInCategory = (line: LineState, category: string) => {
+    if (line.boq === OUTSIDE_BOQ || (line.boq && boqFor(category).some((o) => o.id === line.boq))) return line.boq;
+    return line.kind === 'GOODS' && category === BOQ_FREE_CATEGORY ? OTHER_BOQ : '';
+  };
   /** The picker's sections: consecutive lines under the same major group of the BOQ */
   const groupBoq = (options: BoqQtyOption[]) => {
     const groups: { label: string; options: BoqQtyOption[] }[] = [];
@@ -316,7 +326,13 @@ export function PrForm({
     return groups;
   };
   /** The line's BOQ choice while it belongs to the chosen project */
-  const boqOf = (l: LineState) => (hasBoq && (l.boq === OUTSIDE_BOQ || projectBoq.some((o) => o.id === l.boq)) ? l.boq : '');
+  const boqOf = (l: LineState) =>
+    hasBoq && (l.boq === OUTSIDE_BOQ || (l.boq === OTHER_BOQ && l.category === BOQ_FREE_CATEGORY) || projectBoq.some((o) => o.id === l.boq)) ? l.boq : '';
+  /** The line's chosen BOQ line, when it names one */
+  const boqLineOf = (l: LineState) => {
+    const b = boqOf(l);
+    return b && b !== OUTSIDE_BOQ && b !== OTHER_BOQ ? b : '';
+  };
   /** Per BOQ line: what this PR asks for and how much of it is beyond the BOQ quantity */
   const boqUse = useMemo(() => {
     const use = new Map<string, { option: BoqQtyOption; thisPr: number; over: number }>();
@@ -387,7 +403,7 @@ export function PrForm({
         unitName: l.unitName,
         category: l.category || null,
         itemGroup: l.group || null,
-        boqLineId: l.kind === 'GOODS' && boqOf(l) && boqOf(l) !== OUTSIDE_BOQ ? boqOf(l) : null,
+        boqLineId: l.kind === 'GOODS' && boqLineOf(l) ? boqLineOf(l) : null,
         outsideBoq: l.kind === 'GOODS' && boqOf(l) === OUTSIDE_BOQ,
         qty: l.qty,
         estUnitPrice: priced ? l.estUnitPrice || null : null,
@@ -411,12 +427,11 @@ export function PrForm({
         onChange={(e) => {
           const category = e.target.value;
           // A BOQ line outside the new category no longer fits the line
-          const boqStays = !line.boq || line.boq === OUTSIDE_BOQ || boqFor(category).some((o) => o.id === line.boq);
           setLine(idx, {
             category,
             autoType: false,
             group: groupsOfCategory(category).some((g) => g.name === line.group) ? line.group : '',
-            ...(boqStays ? {} : { boq: '' }),
+            boq: boqInCategory(line, category),
           });
         }}
         aria-label={`หมวด${work ? 'หมู่งาน' : 'รายการ'}ที่ ${n + 1}`}
@@ -438,7 +453,7 @@ export function PrForm({
     if (!projectId) return <p className="px-1.5 py-1 text-xs text-slate-400">เลือกโครงการก่อน</p>;
     if (!hasBoq) return <p className="px-1.5 py-1 text-xs text-slate-400">โครงการนี้ยังไม่มี BOQ</p>;
     const chosen = boqOf(line);
-    const use = chosen && chosen !== OUTSIDE_BOQ ? boqUse.get(chosen) : undefined;
+    const use = boqLineOf(line) ? boqUse.get(chosen) : undefined;
     // The category locks the picker to its own BOQ groups
     const options = line.category ? boqFor(line.category) : [];
     return (
@@ -473,6 +488,7 @@ export function PrForm({
               ))}
             </optgroup>
           ))}
+          {line.category === BOQ_FREE_CATEGORY && <option value={OTHER_BOQ}>อื่น</option>}
           <option value={OUTSIDE_BOQ}>นอก BOQ</option>
         </SearchSelect>
         {line.category && options.length === 0 && (
@@ -490,6 +506,7 @@ export function PrForm({
           </p>
         )}
         {chosen === OUTSIDE_BOQ && <p className="mt-1 px-1 text-[11px] font-semibold text-orange-600">ไม่มีใน BOQ</p>}
+        {chosen === OTHER_BOQ && <p className="mt-1 px-1 text-[11px] text-slate-500">ของอื่นนอก BOQ ไม่ต้องใส่เหตุผล</p>}
       </>
     );
   };
@@ -534,7 +551,7 @@ export function PrForm({
                 <td className="border border-[#9db0c4] px-2 py-2 text-center text-slate-500">{n + 1}</td>
                 <td className="border border-[#9db0c4] px-2 py-2 text-xs">{line.category || '-'}</td>
                 <td className="border border-[#9db0c4] px-2 py-2 text-xs">{line.group || '-'}</td>
-                {!work && <td className="border border-[#9db0c4] px-2 py-2 text-xs">{line.boq === OUTSIDE_BOQ ? 'นอก BOQ' : projectBoq.find((o) => o.id === line.boq)?.description ?? '-'}</td>}
+                {!work && <td className="border border-[#9db0c4] px-2 py-2 text-xs">{line.boq === OUTSIDE_BOQ ? 'นอก BOQ' : line.boq === OTHER_BOQ ? 'อื่น' : projectBoq.find((o) => o.id === line.boq)?.description ?? '-'}</td>}
                 <td className="border border-[#9db0c4] px-2 py-2">
                   <p className="font-medium text-slate-800">{line.description}</p>
                   {line.detail && <p className="text-xs text-slate-500">{line.detail}</p>}
@@ -646,8 +663,8 @@ export function PrForm({
                     onChange={(e) => setLine(idx, { unitName: e.target.value })}
                     list={work ? 'pr-work-units' : undefined}
                     // A line on a BOQ line counts in the BOQ's unit
-                    readOnly={!work && !!boqOf(line) && boqOf(line) !== OUTSIDE_BOQ}
-                    title={!work && !!boqOf(line) && boqOf(line) !== OUTSIDE_BOQ ? 'ใช้หน่วยตาม BOQ' : undefined}
+                    readOnly={!work && !!boqLineOf(line)}
+                    title={!work && !!boqLineOf(line) ? 'ใช้หน่วยตาม BOQ' : undefined}
                     aria-label={`หน่วย${work ? 'งาน' : 'รายการ'}ที่ ${n + 1}`}
                     className={`${paperCell} read-only:bg-slate-50 read-only:text-slate-600`}
                   />

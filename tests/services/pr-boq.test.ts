@@ -249,6 +249,16 @@ describe('PR over the BOQ quantity', () => {
     await expect(approvePr(db, f.users.pm, again.id)).rejects.toMatchObject({ code: 'BOQ_REASON_REQUIRED' });
   });
 
+  test('goods of the อื่น category picked as "อื่น" need no BOQ line, no reason and no owner', async () => {
+    const { db, f } = await setup();
+    const pr = await submittedPr(db, f, [
+      { description: 'รถเข็นปูน', unitName: 'คัน', category: 'อื่น', itemGroup: 'อุปกรณ์ช่าง', qty: D(2) },
+    ]);
+    expect((await getPr(db, f.users.pm, pr.id)).boqCheck).toMatchObject({ needsOwner: false, outside: [] });
+    await approvePr(db, f.users.pm, pr.id);
+    expect((await getPr(db, f.users.pm, pr.id)).status).toBe('APPROVED');
+  });
+
   test('once the project has a BOQ, a PR is sent only when every goods line names its BOQ line', async () => {
     const { db, f, cementB } = await setup();
     const pr = await createPr(db, f.users.foreman, {
