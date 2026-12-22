@@ -23,6 +23,8 @@ interface Opt {
   label: string;
   group?: string;
   disabled: boolean;
+  /** Marked data-pinned: stays at the foot of the list, whatever is typed and however long the list */
+  pinned: boolean;
 }
 
 const MAX_SHOWN = 100;
@@ -39,10 +41,16 @@ function textOf(node: ReactNode): string {
 /** The <option>s under a select's children, looking through fragments, arrays and <optgroup>s */
 function collectOptions(children: ReactNode, group?: string, out: Opt[] = []): Opt[] {
   Children.forEach(children, (child) => {
-    if (!isValidElement<{ children?: ReactNode; value?: unknown; disabled?: boolean; label?: string }>(child)) return;
+    if (!isValidElement<{ children?: ReactNode; value?: unknown; disabled?: boolean; label?: string; 'data-pinned'?: unknown }>(child)) return;
     if (child.type === 'option') {
       const label = textOf(child.props.children).replace(/\s+/g, ' ').trim();
-      out.push({ value: child.props.value == null ? label : String(child.props.value), label, group, disabled: !!child.props.disabled });
+      out.push({
+        value: child.props.value == null ? label : String(child.props.value),
+        label,
+        group,
+        disabled: !!child.props.disabled,
+        pinned: !!child.props['data-pinned'],
+      });
     } else if (child.type === 'optgroup') {
       collectOptions(child.props.children, child.props.label, out);
     } else {
@@ -59,6 +67,7 @@ const nativeValueSetter = () => Object.getOwnPropertyDescriptor(HTMLSelectElemen
  * takes typing and suggests matching options at once, by code or name, in Thai or English.
  * A hidden native <select> with the same props stays underneath, so `name`, `required`,
  * `onChange`, `value`/`defaultValue` and form submission behave exactly as before.
+ * An `<option data-pinned>` is a choice outside the list ("นอก BOQ"): it is always in sight at the foot.
  */
 export function SearchSelect({
   children,
@@ -103,14 +112,23 @@ export function SearchSelect({
   const placeholderText = placeholder ?? options.find((o) => o.value === '')?.label ?? 'พิมพ์เพื่อค้นหา';
   const shownText = query ?? (selected && selected.value !== '' ? selected.label : '');
 
-  const matches = useMemo(() => filterBySearch(options, query ?? '', (o) => `${o.label} ${o.group ?? ''}`), [options, query]);
+  const matches = useMemo(() => filterBySearch(options.filter((o) => !o.pinned), query ?? '', (o) => `${o.label} ${o.group ?? ''}`), [options, query]);
   const direct = matches.slice(0, MAX_SHOWN);
   // Close matches (spelt alike, some words shared) under the direct ones, while few match outright
   const near = useMemo(
-    () => (query && matches.length < 10 ? similarBySearch(options, query, (o) => o.label, 8).filter((o) => o.value !== '') : []),
+    () => (query && matches.length < 10 ? similarBySearch(options.filter((o) => !o.pinned), query, (o) => o.label, 8).filter((o) => o.value !== '') : []),
     [options, query, matches.length],
   );
-  const shown = [...direct, ...near];
+  // Pinned choices that match what is typed come first among themselves
+  const pinned = useMemo(() => {
+    const all = options.filter((o) => o.pinned);
+    const hit = filterBySearch(all, query ?? '', (o) => o.label);
+    return { list: [...hit, ...all.filter((o) => !hit.includes(o))], hits: hit.length };
+  }, [options, query]);
+  const listed = direct.length + near.length;
+  const shown = [...direct, ...near, ...pinned.list];
+  // Enter on a search that found nothing must not take a pinned choice nobody asked for
+  const activeIndex = listed === 0 && pinned.hits === 0 ? active - 1 : active;
 
   const close = () => {
     setOpen(false);
@@ -132,6 +150,25 @@ export function SearchSelect({
 
   const disabled = !!selectProps.disabled;
   const listStyle = useFloatingList(boxRef, open && !disabled);
+
+  const row = (o: Opt, i: number) => (
+    <li
+      key={`${o.value}-${i}`}
+      id={`${listId}-${i}`}
+      role="option"
+      aria-selected={o.value === current}
+      aria-disabled={o.disabled || undefined}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={() => pick(o)}
+      onMouseEnter={() => setActive(i + active - activeIndex)}
+      className={`cursor-pointer px-3 py-1.5 ${o.disabled ? 'cursor-not-allowed text-slate-300' : ''} ${
+        i === activeIndex ? 'bg-blue-50 text-slate-900' : ''
+      } ${o.value === current ? 'font-semibold text-brand' : ''} ${o.value === '' ? 'text-slate-500' : ''}`}
+    >
+      {o.group && <span className="mr-1 text-[10px] text-slate-400">{o.group} ›</span>}
+      {o.label || '—'}
+    </li>
+  );
 
   return (
     <div
@@ -156,7 +193,7 @@ export function SearchSelect({
         aria-controls={listId}
         aria-autocomplete="list"
         aria-required={selectProps.required || undefined}
-        aria-activedescendant={open && shown[active] ? `${listId}-${active}` : undefined}
+        aria-activedescendant={open && shown[activeIndex] ? `${listId}-${activeIndex}` : undefined}
         disabled={disabled}
         value={shownText}
         placeholder={placeholderText}
@@ -176,19 +213,19 @@ export function SearchSelect({
           if (e.key === 'ArrowDown') {
             e.preventDefault();
             if (!open) setOpen(true);
-            else setActive((a) => Math.min(a + 1, shown.length - 1));
+            else setActive((a) => Math.min(a + 1, shown.length - 1 + active - activeIndex));
           } else if (e.key === 'ArrowUp') {
             e.preventDefault();
             setActive((a) => Math.max(a - 1, 0));
           } else if (e.key === 'Enter') {
-            if (open && shown[active]) {
+            if (open && shown[activeIndex]) {
               e.preventDefault();
-              pick(shown[active]);
+              pick(shown[activeIndex]);
             }
           } else if (e.key === 'Escape') {
             if (open) e.preventDefault();
             close();
-          } else if (e.key === 'Tab' && open && query && shown.length === 1) {
+          } else if (e.key === 'Tab' && open && query && listed === 1) {
             // Tab past a box narrowed to one option takes that option
             pick(shown[0]);
           }
@@ -221,34 +258,25 @@ export function SearchSelect({
           style={listStyle}
           className="z-[60] w-max overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 text-xs text-slate-700 shadow-lg"
         >
-          {direct.length === 0 && <li className="px-3 py-2 text-slate-500">ไม่พบรายการที่ตรงกับ “{query}”</li>}
-          {shown.map((o, i) => (
+          {direct.length === 0 && pinned.hits === 0 && <li className="px-3 py-2 text-slate-500">ไม่พบรายการที่ตรงกับ “{query}”</li>}
+          {shown.slice(0, listed).map((o, i) => (
             <Fragment key={`${o.value}-${i}`}>
               {i === direct.length && (
                 <li role="presentation" className="border-t border-slate-100 bg-amber-50/60 px-3 pb-1 pt-1.5 text-[11px] font-semibold text-amber-800">
                   รายการใกล้เคียง
                 </li>
               )}
-              <li
-                id={`${listId}-${i}`}
-                role="option"
-                aria-selected={o.value === current}
-                aria-disabled={o.disabled || undefined}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => pick(o)}
-                onMouseEnter={() => setActive(i)}
-                className={`cursor-pointer px-3 py-1.5 ${o.disabled ? 'cursor-not-allowed text-slate-300' : ''} ${
-                  i === active ? 'bg-blue-50 text-slate-900' : ''
-                } ${o.value === current ? 'font-semibold text-brand' : ''} ${o.value === '' ? 'text-slate-500' : ''}`}
-              >
-                {o.group && <span className="mr-1 text-[10px] text-slate-400">{o.group} ›</span>}
-                {o.label || '—'}
-              </li>
+              {row(o, i)}
             </Fragment>
           ))}
           {matches.length > MAX_SHOWN && (
             <li className="border-t border-slate-100 px-3 py-1.5 text-[11px] text-slate-400">
               แสดง {MAX_SHOWN} จาก {matches.length} รายการ — พิมพ์เพิ่มเพื่อกรอง
+            </li>
+          )}
+          {pinned.list.length > 0 && (
+            <li role="presentation" className="sticky -bottom-1 border-t border-slate-200 bg-white pb-1">
+              <ul role="presentation">{pinned.list.map((o, i) => row(o, listed + i))}</ul>
             </li>
           )}
         </ul>

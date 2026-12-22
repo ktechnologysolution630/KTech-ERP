@@ -155,6 +155,7 @@ describe('usage assistant', () => {
     expect(best('วัสดุใหม่ใน PR ไปไหน', ['FOREMAN'])).toMatch(/วัสดุใหม่(ใน|จาก) PR/);
     expect(best('ลืมรหัสผ่าน', ['FOREMAN'])).toBe('เข้าสู่ระบบ');
     expect(best('พนักงานลืมรหัสผ่าน', ['ADMIN'])).toBe('ผู้ใช้งาน');
+    for (const q of ['นอก BOQ ไม่มีให้เลือก', 'ของไม่มีใน BOQ', 'ช่องรายการ BOQ ต้องเลือกอะไร']) expect(best(q, ['FOREMAN']), q).toBe('เปิดใบขอซื้อ');
     expect(best('อยากซื้อปูน', ['FOREMAN'])).toBe('เปิดใบขอซื้อ');
     expect(best('PO ใครอนุมัติ', ['OWNER'])).toMatch(/เจ้าของอนุมัติ/);
     expect(best('แก้ใบขอซื้อ', ['PURCHASING'])).toBe('จัดซื้อแก้ไขใบขอซื้อ (PR)');

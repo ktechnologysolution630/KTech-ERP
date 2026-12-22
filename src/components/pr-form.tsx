@@ -490,8 +490,8 @@ export function PrForm({
               ))}
             </optgroup>
           ))}
-          {line.category === BOQ_FREE_CATEGORY && <option value={OTHER_BOQ}>อื่น</option>}
-          <option value={OUTSIDE_BOQ}>นอก BOQ</option>
+          {line.category === BOQ_FREE_CATEGORY && <option value={OTHER_BOQ} data-pinned>อื่น</option>}
+          <option value={OUTSIDE_BOQ} data-pinned>นอก BOQ</option>
         </SearchSelect>
         {line.category && options.length === 0 && (
           <p className="mt-1 px-1 text-[11px] text-slate-500">BOQ ไม่มีรายการในหมวดนี้</p>
