@@ -1,5 +1,6 @@
-import { D, parseDecimalInput } from './money';
+import { D, Decimal, parseDecimalInput, round2, sum } from './money';
 import { findDates } from './project-pdf';
+import { rateFor } from './unit-convert';
 
 /** One spreadsheet cell: its stored value, and the text Excel shows, which keeps numbering like 1.10 intact. */
 /** Column headings of a BOQ workbook: the template and export write them, the import reads them */
@@ -119,6 +120,9 @@ interface TableColumns {
 const TABLE_KIND = { PRICE_LIST: 0, PRICE_SUMMARY: 1, FULL: 2 } as const;
 type TableKind = (typeof TABLE_KIND)[keyof typeof TABLE_KIND];
 
+/** Heading of the column that holds quantity × rate */
+const AMOUNT_HEADING = /จำนวนเงิน|เป็นเงิน/;
+
 /** Finds the table on a sheet by its headings, which may span two rows; the description column often has no heading at all. */
 function findTable(rows: BoqSheetGrid['rows']): TableColumns | null {
   for (let r = 0; r < Math.min(rows.length, HEADER_SEARCH_ROWS); r++) {
@@ -136,8 +140,8 @@ function findTable(rows: BoqSheetGrid['rows']): TableColumns | null {
     const headingAt = (c: number) => `${top[c] ?? ''} ${sub[c] ?? ''}`;
     const columnsFrom = (start: number) => {
       // Under a merged heading: the rate comes first, then its amount
-      const rate = [start, start + 1].find((c) => /ราคา|หน่วย/.test(headingAt(c)) && !/จำนวนเงิน/.test(headingAt(c))) ?? start;
-      const amount = [rate + 1].find((c) => /จำนวนเงิน/.test(sub[c] ?? ''));
+      const rate = [start, start + 1].find((c) => /ราคา|หน่วย/.test(headingAt(c)) && !AMOUNT_HEADING.test(headingAt(c))) ?? start;
+      const amount = [rate + 1].find((c) => AMOUNT_HEADING.test(sub[c] ?? ''));
       return { rate, amount: amount ?? null };
     };
     const materialStart = top.findIndex((t, c) => c > unit && /วัสดุ/.test(t) && !/แรง/.test(t));
@@ -145,7 +149,7 @@ function findTable(rows: BoqSheetGrid['rows']): TableColumns | null {
     const totalColumn = top.findIndex((t, c) => c > unit && (/รวม/.test(t) || /รวม/.test(sub[c] ?? '')) && (/วัสดุ|แรง|เงิน/.test(t) || /วัสดุ|แรง|เงิน/.test(sub[c] ?? '')));
     const noteColumn = top.findIndex((t) => /^หมายเหตุ/.test(t));
     const shared = {
-      headerRow: top.some((t) => t) && sub.some((t) => /จำนวนเงิน|ราคา/.test(t)) ? r + 1 : r,
+      headerRow: top.some((t) => t) && sub.some((t) => /ราคา/.test(t) || AMOUNT_HEADING.test(t)) ? r + 1 : r,
       no: noColumn,
       description,
       qty,
@@ -257,6 +261,50 @@ function unitMultipliers(parsed: ParsedRow[], table: TableColumns, rollups: Roll
   return multipliers;
 }
 
+/** What a line costs in the file, before any rounding */
+interface FileAmounts {
+  line: ImportedBoqLine;
+  material: Decimal;
+  labor: Decimal;
+}
+
+const SATANG = D('0.01');
+
+/**
+ * Makes quantity × rate give the file's own amounts, so the BOQ adds up to what the file says. A rate that already
+ * does is left as typed; the others move by a fraction of a satang per unit, or more where the file's amount is not
+ * quantity × rate. Excel adds unrounded amounts and the BOQ adds satang, so the few satang between the two sums go
+ * to the rows that lost or gained the most when they were rounded.
+ */
+function settleToFile(amounts: FileAmounts[]): void {
+  const cells = amounts
+    .flatMap(({ line, material, labor }) => [
+      { line, field: 'matRate' as const, exact: material },
+      { line, field: 'labRate' as const, exact: labor },
+    ])
+    .filter(({ line, exact }) => line.qty !== '' && line.qty > 0 && exact.gt(0))
+    .map(({ line, field, exact }) => {
+      const qty = D(line.qty || 0);
+      const amount = round2(exact);
+      const typed = D(line[field] || 0);
+      const rate = round2(qty.times(typed)).eq(amount) ? typed : (rateFor(qty, amount) ?? D(roundRate(exact.div(qty))));
+      return { line, field, exact, qty, rate, amount: round2(qty.times(rate)) };
+    });
+
+  let short = round2(sum(cells.map((c) => c.exact))).minus(sum(cells.map((c) => c.amount)));
+  const step = short.isNegative() ? SATANG.neg() : SATANG;
+  const lost = (c: (typeof cells)[number]) => c.exact.minus(c.amount).times(step);
+  for (const cell of [...cells].sort((a, b) => lost(b).cmp(lost(a)))) {
+    if (short.isZero()) break;
+    // Above 10,000 units six decimals cannot reach every satang, so another row takes it
+    const rate = rateFor(cell.qty, cell.amount.plus(step));
+    if (!rate) continue;
+    cell.rate = rate;
+    short = short.minus(step);
+  }
+  for (const { line, field, rate } of cells) line[field] = rate.toNumber();
+}
+
 /** Work that is only labour, when a lump sum does not say which column it belongs to. */
 const isLaborOnly = (description: string) => isLaborLine(description) || /รื้อ/.test(description);
 
@@ -265,6 +313,7 @@ function readTable(sheet: BoqSheetGrid, table: TableColumns): { sheet: ImportedB
   const offerLines: ImportedBoqLine[] = [];
   const result = { hiddenItems: 0, fileAmount: 0, unpricedItems: 0, lumpSumRows: [] as string[], amountMismatches: [] as string[], unreadable: [] as string[] };
   const rowKeys: string[] = [];
+  const fileAmounts: FileAmounts[] = [];
   const hidden = new Set(sheet.hiddenRows ?? []);
   const all = sheet.rows.slice(table.headerRow + 1).map((row, offset) => ({ row: row ?? [], rowNumber: table.headerRow + offset + 2 }));
   const parsed = all.filter(({ row, rowNumber }) => {
@@ -358,10 +407,23 @@ function readTable(sheet: BoqSheetGrid, table: TableColumns): { sheet: ImportedB
 
     const line: ImportedBoqLine = { isCategory: false, isBold: false, no: clip(no, MAX_NO), description: clip(description, MAX_DESCRIPTION), qty: roundedQty, unit: clip(unit, MAX_UNIT), matRate, labRate, note: clip(textOf(note), MAX_NOTE) };
     lines.push(line);
+    // Without amounts in the file there is nothing to match, and the typed rates stay
+    if (!summary && qty && (table.priceIsTotal || amounts.whole > 0)) {
+      const priced = (rate: number | null) => D(rate ?? 0).times(table.priceIsTotal ? 1 : D(qty).times(units));
+      const stated = (amount: number | null) => (amount ? D(amount).times(units) : null);
+      const material = asLabor ? D(0) : (stated(amounts.material) ?? priced(rawMaterial));
+      const labor = asLabor ? priced(rawMaterial) : (stated(amounts.labor) ?? priced(rawLabor));
+      // The file adds up its total column, so where that disagrees with the two amounts beside it, the total holds
+      const off = (stated(amounts.total) ?? material.plus(labor)).minus(material).minus(labor);
+      const onLabor = material.isZero() || (amounts.labor === null && amounts.material !== null && labor.gt(0));
+      if (onLabor && table.labor !== null) fileAmounts.push({ line, material, labor: Decimal.max(0, labor.plus(off)) });
+      else fileAmounts.push({ line, material: Decimal.max(0, material.plus(off)), labor });
+    }
     const offer = table.offerUnitPrice === null ? null : numberOf(row[table.offerUnitPrice]);
     const offerRate = offer === null ? ('' as const) : roundRate(offer);
     offerLines.push({ ...line, matRate: asLabor ? '' : offerRate, labRate: asLabor ? offerRate : '' });
   }
+  settleToFile(fileAmounts);
   return {
     sheet: {
       name: sheet.name.trim(),

@@ -1,3 +1,4 @@
+import { computeBoqTotals } from '@/domain/boq';
 import { describe, expect, test } from 'vitest';
 import { parseBoqWorkbook, type BoqSheetCell, type BoqSheetGrid } from '@/domain/boq-import';
 
@@ -174,6 +175,42 @@ describe('reading the rows', () => {
 
 describe('matching the total of the file', () => {
   const total = (lines: { qty: number | ''; matRate: number | ''; labRate: number | '' }[]) => lines.reduce((sum, l) => sum + (l.qty || 0) * ((l.matRate || 0) + (l.labRate || 0)), 0);
+
+  const read = (rows: Raw[][]) => parseBoqWorkbook([form('ปร.4', rows)]);
+  const satang = (lines: { qty: number | ''; matRate: number | ''; labRate: number | '' }[]) =>
+    computeBoqTotals({ rows: lines.map((l) => ({ isCategory: false, qty: l.qty, materialRate: l.matRate, laborRate: l.labRate })), overheadPercent: 0, discountAmount: 0, vatPercent: 0 }).directCost.toFixed(2);
+
+  test('unrounded amounts add up to the same satang as in Excel, and clean rates stay as typed', () => {
+    const rows: Raw[][] = Array.from({ length: 30 }, (_, i) => ['', `งาน ${i}`, 1.3333, 'ม.', 10.01, 1.3333 * 10.01, 0, 0, 1.3333 * 10.01]);
+    const { lines } = read([['', 'ราคาลงตัว', 3, 'จุด', 100, 300, 50, 150, 450], ...rows]);
+    expect(satang(lines)).toBe((450 + 30 * 1.3333 * 10.01).toFixed(2));
+    expect(lines[0]).toMatchObject({ matRate: 100, labRate: 50 });
+  });
+
+  test('where the amount is not quantity × rate, the amount of the file is used', () => {
+    const { lines, amountMismatches } = read([['', 'ทดสอบท่อ', 2, 'งาน', 100, 200, 50, 110, 310]]);
+    expect(lines[0]).toMatchObject({ matRate: 100, labRate: 55 });
+    expect(amountMismatches).toHaveLength(1);
+  });
+
+  test('a total that disagrees with the two amounts beside it wins, as it does in the sum of the file', () => {
+    expect(satang(read([['', 'ฝาท่อ', 1, 'ชุด', 100, 100, 50, 50, 160]]).lines)).toBe('160.00');
+  });
+
+  test('reads amounts under the heading เป็นเงิน', () => {
+    const r = parseBoqWorkbook([
+      sheet('ปร.4', [
+        ['ลำดับ', 'รายการ', 'จำนวน', 'หน่วย', 'ค่าวัสดุ', '', 'ค่าแรงงาน', '', 'รวมเป็นเงิน'],
+        ['', '', '', '', 'หน่วยละ', 'เป็นเงิน', 'หน่วยละ', 'เป็นเงิน'],
+        ['', 'ทดสอบท่อ', 1, 'งาน', 1805.16, 1805.16, 540.96, 552, 2357.16],
+      ]),
+    ]);
+    expect(r.lines[0]).toMatchObject({ matRate: 1805.16, labRate: 552 });
+  });
+
+  test('a file without amounts keeps its rates', () => {
+    expect(read([['', 'ตะปู', 1728.2256, 'กก.', 12.345, '', 6.784]]).lines[0]).toMatchObject({ matRate: 12.345, labRate: 6.784 });
+  });
 
   test('rows hidden in Excel are left out and counted', () => {
     const hidden = { ...form('ปร.4', [[1.1, 'งานเก่า', 1, 'งาน', 900, 900], [1.2, 'งานจริง', 2, 'จุด', 100, 200]]), hiddenRows: [6] };
