@@ -136,3 +136,17 @@ export async function deletePrsAction(
     throw err;
   }
 }
+
+/** Reads photos of a material request into lines for the PR form; nothing is saved */
+export async function readPrImagesAction(
+  input: import('@/server/services/pr-image-read').PrImageInput,
+): Promise<{ ok: true; value: import('@/domain/pr-image').PrImageResult } | SaveResult> {
+  await requireWriter();
+  const { readPrImages } = await import('@/server/services/pr-image-read');
+  try {
+    return { ok: true, value: await readPrImages(input) };
+  } catch (err) {
+    if (err instanceof DomainError) return { ok: false, error: err.message };
+    throw err;
+  }
+}

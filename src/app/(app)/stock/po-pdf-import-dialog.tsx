@@ -3,60 +3,11 @@
 import { useRef, useState } from 'react';
 import { FileUp, Loader2, X } from 'lucide-react';
 import type { PoPdfOrder, PoPdfResult } from '@/server/services/po-pdf-read';
+import { isPdfFile, pdfPageImages, photoImage } from '@/lib/page-images';
 import { readPoPdfAction } from './actions';
 
 /** Pages read from one file; a PO with its quotation and request attached fits well within this */
 const MAX_PAGES = 8;
-/** Long edge of a page image: sharp enough for small table text on an A4 scan */
-const IMAGE_LONG_EDGE = 2000;
-
-function canvasToBase64(canvas: HTMLCanvasElement): string {
-  const url = canvas.toDataURL('image/jpeg', 0.85);
-  return url.slice(url.indexOf(',') + 1);
-}
-
-async function pdfPageImages(file: File, onStatus: (s: string) => void): Promise<{ images: string[]; pages: number }> {
-  const pdfjs = await import('pdfjs-dist');
-  pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString();
-  const doc = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false }).promise;
-  try {
-    const images: string[] = [];
-    const count = Math.min(doc.numPages, MAX_PAGES);
-    for (let n = 1; n <= count; n++) {
-      onStatus(`กำลังเตรียมหน้า ${n} / ${count}`);
-      const page = await doc.getPage(n);
-      const base = page.getViewport({ scale: 1 });
-      const viewport = page.getViewport({ scale: IMAGE_LONG_EDGE / Math.max(base.width, base.height) });
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.floor(viewport.width);
-      canvas.height = Math.floor(viewport.height);
-      const ctx = canvas.getContext('2d')!;
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      await page.render({ canvasContext: ctx, viewport }).promise;
-      images.push(canvasToBase64(canvas));
-      canvas.width = 0;
-      page.cleanup();
-    }
-    return { images, pages: doc.numPages };
-  } finally {
-    void doc.destroy();
-  }
-}
-
-async function photoImage(file: File): Promise<string> {
-  const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, IMAGE_LONG_EDGE / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.round(bitmap.width * scale);
-  canvas.height = Math.round(bitmap.height * scale);
-  const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close();
-  return canvasToBase64(canvas);
-}
 
 const qty = (n: number) => n.toLocaleString('th-TH', { maximumFractionDigits: 3 });
 
@@ -78,8 +29,8 @@ export function PoPdfImportDialog({ onPick, onClose }: { onPick: (order: PoPdfOr
     setSkipped(0);
     try {
       let images: string[];
-      if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
-        const r = await pdfPageImages(file, setStatus);
+      if (isPdfFile(file)) {
+        const r = await pdfPageImages(file, MAX_PAGES, setStatus);
         images = r.images;
         setSkipped(Math.max(0, r.pages - images.length));
       } else if (file.type.startsWith('image/')) {
