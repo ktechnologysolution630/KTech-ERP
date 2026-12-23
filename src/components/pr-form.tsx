@@ -33,6 +33,8 @@ import { UNSORTED_GROUP, classifyItem, groupOfItemCode, groupsOfCategory } from 
 import { detectItemType } from '@/domain/item-classify';
 import type { BoqQtyOption } from '@/server/services/pr-boq';
 import { SearchSelect } from '@/components/search-select';
+import { PrImageButton } from '@/components/pr-image-button';
+import { placePrImageLine, projectOfPrImage, type PrImageResult } from '@/domain/pr-image';
 
 /** Value of the BOQ picker for a goods line that is not in the BOQ */
 const OUTSIDE_BOQ = 'OUTSIDE';
@@ -79,6 +81,8 @@ interface LineState {
   note: string;
   /** Category and group were filled in from what was typed, not chosen; typing again may change them */
   autoType?: boolean;
+  /** Filled in from a photo; can be taken out again in one go */
+  fromImage?: boolean;
 }
 
 const emptyLine = (kind: PrLineKind): LineState => ({
@@ -229,6 +233,9 @@ export function PrForm({
   );
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const [readingImage, setReadingImage] = useState(false);
+  /** Notes from the last photo read, shown until closed */
+  const [imageNotes, setImageNotes] = useState<string[] | null>(null);
 
   const pickableItems = items.filter((i) => i.active !== false);
   /** Items of the line's group, else of its category; the whole register when neither narrows it */
@@ -749,14 +756,54 @@ export function PrForm({
    * no address is on file. A place the user
    * typed themselves stays; one filled from the previous project follows the new project.
    */
+  // A project with no site address on file delivers to the project itself, by name
+  const siteOf = (pid: string) => {
+    const p = projects.find((x) => x.id === pid);
+    return p ? p.location?.trim() || p.name : '';
+  };
   const pickProject = (id: string) => {
-    // A project with no site address on file delivers to the project itself, by name
-    const siteOf = (pid: string) => {
-      const p = projects.find((x) => x.id === pid);
-      return p ? p.location?.trim() || p.name : '';
-    };
     if (!deliveryPlace.trim() || deliveryPlace === siteOf(projectId)) setDeliveryPlace(siteOf(id));
     setProjectId(id);
+  };
+
+  /**
+   * Fills the form from a photo of a material request. Lines are added after those already filled in;
+   * header fields someone chose or typed stay as they are.
+   */
+  const fillFromImage = (r: PrImageResult) => {
+    const notes = [...r.warnings];
+    const named = projectOfPrImage(r.project, projects);
+    if (!projectId && !existing) {
+      if (named) pickProject(named.id);
+      else if (r.project) notes.unshift(`ในภาพเขียนโครงการ "${r.project}" ระบบหาไม่พบ กรุณาเลือกโครงการเอง`);
+    } else if (named && named.id !== projectId) {
+      notes.unshift(`ในภาพเป็นโครงการ ${named.code} ไม่ตรงกับโครงการที่เลือกไว้ กรุณาตรวจ`);
+    }
+    if (r.deliveryPlace && (!deliveryPlace.trim() || deliveryPlace === siteOf(projectId))) setDeliveryPlace(r.deliveryPlace);
+    if (r.receiver && (!requester.trim() || requester === currentUserName)) setRequester(r.receiver);
+    const read = r.lines.map((l): LineState => {
+      const placed = placePrImageLine(l, pickableItems);
+      return {
+        ...emptyLine('GOODS'),
+        ...placed,
+        // The requester still picks the BOQ line; only goods outside the BOQ's scope have a fixed answer
+        boq: placed.category === BOQ_FREE_CATEGORY ? OTHER_BOQ : '',
+        neededDate: r.neededDate,
+        fromImage: true,
+      };
+    });
+    const noQty = read.filter((l) => !l.qty).map((l) => l.description);
+    if (noQty.length) notes.unshift(`ยังไม่มีจำนวน กรุณาใส่เอง: ${noQty.join(', ')}`);
+    // The blank first row of a new form makes way for what was read
+    setLines((prev) => [...prev.filter((l) => l.id || l.description.trim() || l.category), ...read]);
+    setImageNotes([`เติมจากภาพแล้ว ${read.length} รายการ กรุณาตรวจชื่อ จำนวน และหน่วยก่อนส่ง`, ...notes]);
+  };
+  const removeImageLines = () => {
+    setLines((prev) => {
+      const rest = prev.filter((l) => !l.fromImage);
+      return rest.length ? rest : kinds.map(emptyLine);
+    });
+    setImageNotes(null);
   };
 
   /** The project of a new PR; fixed once the PR is saved */
@@ -786,6 +833,9 @@ export function PrForm({
             {error}
           </p>
         )}
+        {prType === 'GOODS' && !purchasingEdit && (
+          <PrImageButton disabled={pending} onRead={fillFromImage} onError={setError} onBusy={setReadingImage} />
+        )}
         <button
           type="button"
           onClick={() => router.back()}
@@ -806,7 +856,7 @@ export function PrForm({
         <>
         <button
           type="button"
-          disabled={pending}
+          disabled={pending || readingImage}
           onClick={() => handleSave(false)}
           className="rounded-lg border border-brand bg-white px-4 py-2 text-sm font-medium text-brand hover:bg-blue-50 disabled:opacity-50"
         >
@@ -814,7 +864,7 @@ export function PrForm({
         </button>
         <button
           type="button"
-          disabled={pending}
+          disabled={pending || readingImage}
           onClick={() => handleSave(true)}
           className="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-hover disabled:opacity-50"
         >
@@ -823,6 +873,29 @@ export function PrForm({
         </>
         )}
       </div>
+
+      {imageNotes && (
+        <div role="status" className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-slate-800">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <p className="font-semibold">{imageNotes[0]}</p>
+            <div className="flex gap-3 text-xs font-medium">
+              <button type="button" onClick={removeImageLines} className="text-red-600 hover:underline">
+                ลบรายการที่เติมจากภาพ
+              </button>
+              <button type="button" onClick={() => setImageNotes(null)} className="text-slate-600 hover:underline">
+                ปิดข้อความ
+              </button>
+            </div>
+          </div>
+          {imageNotes.length > 1 && (
+            <ul className="mt-1 list-disc space-y-0.5 pl-5 text-xs">
+              {imageNotes.slice(1).map((w, i) => (
+                <li key={i}>{w}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
 
       {repeatedLines > 0 && (
         <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
