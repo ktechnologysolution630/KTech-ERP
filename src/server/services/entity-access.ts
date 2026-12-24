@@ -45,7 +45,7 @@ const tripPeople = (tripIdColumn: PgColumn) =>
 const viaPo = (poIdColumn: PgColumn) => sql<string | null>`(select ${pos.projectId} from ${pos} where ${pos.id} = ${poIdColumn})`;
 
 /** Recorded in the activity log only: nothing can be attached to them */
-type LogOnlyEntityType = 'BOQ_TAKEOFF' | 'VAULT' | 'CUSTOMER' | 'COMPANY_ACCOUNT' | 'ACCOUNT_CATEGORY' | 'ACCOUNTING' | 'SYSTEM' | 'DELEGATION';
+type LogOnlyEntityType = 'BOQ_TAKEOFF' | 'VAULT' | 'CUSTOMER' | 'COMPANY_ACCOUNT' | 'ACCOUNT_CATEGORY' | 'ACCOUNTING' | 'SYSTEM' | 'DELEGATION' | 'COMPANY_DOC';
 
 const LOOKUPS: Record<Exclude<EntityType, LogOnlyEntityType>, Lookup> = {
   PROJECT: { table: projects, id: projects.id, project: projects.id },

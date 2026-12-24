@@ -171,6 +171,12 @@ describe('usage assistant', () => {
     for (const q of ['กรอก PR จากรูปหรือ PDF', 'Insert ไฟล์ภาพ', 'อ่าน PDF ลงใบขอซื้อ', 'อ่านรูปลงใบขอซื้อ', 'ถ่ายรูปใบสั่งวัสดุแล้วเปิด PR']) {
       expect(best(q, ['FOREMAN']), q).toBe('Insert ไฟล์ภาพ / PDF ใน PR: ระบบอ่านรายการจากไฟล์แล้วกรอกให้');
     }
+    for (const q of ['อัปเดตเอกสาร', 'พิมพ์ใบสั่งวัสดุหน้างาน', 'อัปเดตเอกสารใบสั่งวัสดุหน้างาน', 'เปลี่ยนใบสั่งวัสดุเป็นไฟล์ใหม่', 'ดูประวัติแบบฟอร์มเก่า']) {
+      expect(best(q, ['ADMIN']), q).toMatch(/อัปเดตเอกสาร/);
+    }
+    expect(best('เปลี่ยนเลขที่เอกสาร', ['ADMIN'])).not.toMatch(/อัปเดตเอกสาร/);
+    expect(starterQuestions(['FOREMAN'])).toContain('พิมพ์ใบสั่งวัสดุหน้างาน');
+    expect(starterQuestions(['OWNER'])).toContain('อัปเดตเอกสารใบสั่งวัสดุหน้างาน');
     expect(best('KDesk ต้องกดยอมรับไหม', ['ADMIN'])).toMatch(/รีโมตช่วยเหลือ/);
   });
 
