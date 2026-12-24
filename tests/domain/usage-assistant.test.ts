@@ -168,8 +168,8 @@ describe('usage assistant', () => {
     expect(best('แจ้งเตือน', ['PM'])).toBe('ดูว่ามีงานอะไรรอคุณ');
     expect(best('ส่งรูปหน้างาน', ['FOREMAN'])).toBe('รายงานประจำวัน');
     expect(best('พิมพ์ PDF ใบสั่งซื้อ', ['PURCHASING'])).toBe('พิมพ์ PDF รวมไฟล์แนบ และข้อมูลอัปเดตเอง');
-    for (const q of ['กรอก PR จากรูปใบสั่งวัสดุ', 'Insert ไฟล์ภาพ', 'อ่านรูปลงใบขอซื้อ', 'ถ่ายรูปใบสั่งวัสดุแล้วเปิด PR']) {
-      expect(best(q, ['FOREMAN']), q).toBe('Insert ไฟล์ภาพใน PR: ระบบอ่านรายการจากรูปแล้วกรอกให้');
+    for (const q of ['กรอก PR จากรูปหรือ PDF', 'Insert ไฟล์ภาพ', 'อ่าน PDF ลงใบขอซื้อ', 'อ่านรูปลงใบขอซื้อ', 'ถ่ายรูปใบสั่งวัสดุแล้วเปิด PR']) {
+      expect(best(q, ['FOREMAN']), q).toBe('Insert ไฟล์ภาพ / PDF ใน PR: ระบบอ่านรายการจากไฟล์แล้วกรอกให้');
     }
     expect(best('KDesk ต้องกดยอมรับไหม', ['ADMIN'])).toMatch(/รีโมตช่วยเหลือ/);
   });

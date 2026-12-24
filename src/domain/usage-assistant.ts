@@ -138,8 +138,8 @@ export function parseGuide(html: string): GuideTopic[] {
 
 /** Words people type that the manual writes another way */
 const SYNONYMS: [RegExp, string][] = [
-  // PR form: Insert ไฟล์ภาพ reads a photo of a material request into the lines (2026-12-23)
-  [/insert.*|(อ่าน|ใส่|แทรก|นำเข้า|สแกน|ถ่าย|อัปโหลด|อัพโหลด|กรอก).{0,20}(รูป|ภาพ).{0,30}(\bpr\b|ใบขอซื้อ|ใบสั่งวัสดุ|รายการ)|(\bpr\b|ใบขอซื้อ|ใบสั่งวัสดุ).{0,20}(จาก|ด้วย|ใส่|อ่าน|สแกน|ถ่าย).{0,10}(รูป|ภาพ)/i, 'Insert ไฟล์ภาพใน PR ระบบอ่านรายการจากรูปแล้วกรอกให้'],
+  // PR form: Insert ไฟล์ภาพ / PDF reads a request into the lines (2026-12-23, PDF named and combined form 2026-12-24)
+  [/insert.*|(อ่าน|ใส่|แทรก|นำเข้า|สแกน|ถ่าย|อัปโหลด|อัพโหลด|กรอก).{0,20}(รูป|ภาพ|pdf|ใบเสนอราคาช่าง).{0,30}(\bpr\b|ใบขอซื้อ|ใบสั่งวัสดุ|รายการ)|(\bpr\b|ใบขอซื้อ|ใบสั่งวัสดุ).{0,20}(จาก|ด้วย|ใส่|อ่าน|สแกน|ถ่าย).{0,10}(รูป|ภาพ|pdf)/i, 'Insert ไฟล์ภาพ / PDF ใน PR ระบบอ่านรายการจากไฟล์แล้วกรอกให้'],
   // "นอก BOQ" sits at the foot of the BOQ box on the PR form (2026-12-22)
   [/นอก ?boq.*(ไม่มี|ไม่เจอ|ไม่เห็น|หาย|ไหน|เลือก)|(หา|เลือก).*นอก ?boq|ไม่มีใน ?boq.*|(รายการ|ช่อง) ?boq.*(เลือกอะไร|เลือกยังไง)/i, 'เปิดใบขอซื้อ เลือก นอก BOQ ล่างสุดของรายการ ช่องรายการ BOQ'],
   // โพสต์ Facebook: every photo carries the company logo watermark (2026-12-21)
@@ -512,7 +512,7 @@ export const ROLE_TITLES: Record<string, string> = {
 export function starterQuestions(roles: Role[]): string[] {
   const has = (...r: Role[]) => r.some((x) => roles.includes(x));
   const out: string[] = ['เอกสารค้างอยู่ที่ฝ่ายไหน'];
-  if (has('FOREMAN', 'ENGINEER', 'ARCHITECT', 'PROJECT_CLERK')) out.push('เปิดใบขอซื้อยังไง', 'กรอก PR จากรูปใบสั่งวัสดุ', 'ขอซื้ออุปกรณ์ช่าง', 'รับของหน้างานยังไง', 'เบิกงวดค่าแรงช่าง', 'แก้รายงานประจำวันที่ส่งแล้ว', 'ยกเลิกใบขอซื้อ');
+  if (has('FOREMAN', 'ENGINEER', 'ARCHITECT', 'PROJECT_CLERK')) out.push('เปิดใบขอซื้อยังไง', 'กรอก PR จากรูปหรือ PDF', 'ขอซื้ออุปกรณ์ช่าง', 'รับของหน้างานยังไง', 'เบิกงวดค่าแรงช่าง', 'แก้รายงานประจำวันที่ส่งแล้ว', 'ยกเลิกใบขอซื้อ');
   if (has('ENGINEER', 'ARCHITECT')) out.splice(1, 0, 'วัดพื้นที่ห้องด้วยไม้กายสิทธิ์');
   if (has('PM')) out.push('PM ตรวจใบขอเบิก PRV', 'จ้างช่าง 2 ชุดงานเดียวกัน', 'PM อนุมัติใบขอซื้อ', 'แปลงปูนใน BOQ เป็นถุง', 'ยอด BOQ ไม่ตรงกับไฟล์', 'อัปเดต BOQ ให้ตรงไฟล์');
   if (has('PURCHASING', 'PURCHASING_HEAD')) out.push('ส่งเอกสาร PO ให้แอดมิน', 'ใบขอซื้ออนุมัติแล้วรอเปิด PO', 'จัดหมวดวัสดุใหม่จาก PR', 'แก้ PO ที่อนุมัติแล้ว');

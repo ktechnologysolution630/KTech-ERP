@@ -81,7 +81,7 @@ interface LineState {
   note: string;
   /** Category and group were filled in from what was typed, not chosen; typing again may change them */
   autoType?: boolean;
-  /** Filled in from a photo; can be taken out again in one go */
+  /** Filled in from a photo or PDF; can be taken out again in one go */
   fromImage?: boolean;
 }
 
@@ -234,7 +234,7 @@ export function PrForm({
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const [readingImage, setReadingImage] = useState(false);
-  /** Notes from the last photo read, shown until closed */
+  /** Notes from the last file read, shown until closed */
   const [imageNotes, setImageNotes] = useState<string[] | null>(null);
 
   const pickableItems = items.filter((i) => i.active !== false);
@@ -531,7 +531,7 @@ export function PrForm({
             ส่วนที่ {work ? 2 : 1} · {LINE_KIND_LABEL[kind]}
           </p>
         )}
-        <table className={`w-full border-collapse text-sm ${work ? 'min-w-[1020px]' : priced ? 'min-w-[1260px]' : 'min-w-[1160px]'}`}>
+        <table className={`w-full border-collapse text-sm ${work ? 'min-w-[1160px]' : priced ? 'min-w-[1420px]' : 'min-w-[1160px]'}`}>
           <thead className={paperTableHead}>
             <tr>
               <PaperTh th="ลำดับ" en="Item" className="w-12" />
@@ -766,43 +766,62 @@ export function PrForm({
     setProjectId(id);
   };
 
+  /** Each section of the form keeps at least one row to type in */
+  const withEveryKind = (list: LineState[]) => [...list, ...kinds.filter((k) => !list.some((l) => l.kind === k)).map(emptyLine)];
   /**
-   * Fills the form from a photo of a material request. Lines are added after those already filled in;
+   * Fills the form from a photo or PDF of a request. Lines are added after those already filled in;
    * header fields someone chose or typed stay as they are.
    */
-  const fillFromImage = (r: PrImageResult) => {
+  const fillFromFile = (r: PrImageResult) => {
     const notes = [...r.warnings];
+    const usable = r.lines.filter((l) => kinds.includes(l.kind));
+    const leftOut = r.lines.length - usable.length;
+    if (leftOut) {
+      const why = `ในไฟล์มีค่าแรง ${leftOut} รายการ ไม่ได้เติมให้ เพราะแบบฟอร์มนี้ใช้ขอซื้อสินค้าอย่างเดียว ให้ใช้แบบฟอร์ม "${PR_TYPE_META.GOODS_AND_LABOR.label}"`;
+      if (!usable.length) {
+        setError(why);
+        return;
+      }
+      notes.unshift(why);
+    }
     const named = projectOfPrImage(r.project, projects);
     if (!projectId && !existing) {
       if (named) pickProject(named.id);
-      else if (r.project) notes.unshift(`ในภาพเขียนโครงการ "${r.project}" ระบบหาไม่พบ กรุณาเลือกโครงการเอง`);
+      else if (r.project) notes.unshift(`ในไฟล์เขียนโครงการ "${r.project}" ระบบหาไม่พบ กรุณาเลือกโครงการเอง`);
     } else if (named && named.id !== projectId) {
-      notes.unshift(`ในภาพเป็นโครงการ ${named.code} ไม่ตรงกับโครงการที่เลือกไว้ กรุณาตรวจ`);
+      notes.unshift(`ในไฟล์เป็นโครงการ ${named.code} ไม่ตรงกับโครงการที่เลือกไว้ กรุณาตรวจ`);
     }
     if (r.deliveryPlace && (!deliveryPlace.trim() || deliveryPlace === siteOf(projectId))) setDeliveryPlace(r.deliveryPlace);
-    if (r.receiver && (!requester.trim() || requester === currentUserName)) setRequester(r.receiver);
-    const read = r.lines.map((l): LineState => {
+    // Only the goods form asks who takes delivery; the others ask who requests
+    if (r.receiver && prType === 'GOODS' && (!requester.trim() || requester === currentUserName)) setRequester(r.receiver);
+    if (!perLineDate && r.neededDate && !needBy) setNeedBy(r.neededDate);
+    const read = usable.map((l): LineState => {
       const placed = placePrImageLine(l, pickableItems);
       return {
-        ...emptyLine('GOODS'),
+        ...emptyLine(l.kind),
         ...placed,
+        estUnitPrice: priced ? placed.estUnitPrice : '',
         // The requester still picks the BOQ line; only goods outside the BOQ's scope have a fixed answer
-        boq: placed.category === BOQ_FREE_CATEGORY ? OTHER_BOQ : '',
-        neededDate: r.neededDate,
+        boq: placed.kind === 'GOODS' && placed.category === BOQ_FREE_CATEGORY ? OTHER_BOQ : '',
+        neededDate: perLineDate ? r.neededDate : '',
         fromImage: true,
       };
     });
     const noQty = read.filter((l) => !l.qty).map((l) => l.description);
     if (noQty.length) notes.unshift(`ยังไม่มีจำนวน กรุณาใส่เอง: ${noQty.join(', ')}`);
+    if (priced) {
+      const noWage = read.filter((l) => l.kind === 'LABOR' && !l.estUnitPrice).map((l) => l.description);
+      if (noWage.length) notes.unshift(`ยังไม่มีค่าจ้าง กรุณาใส่เอง: ${noWage.join(', ')}`);
+      for (const kind of kinds) {
+        if (!read.some((l) => l.kind === kind)) notes.push(`ไม่พบรายการ${LINE_KIND_LABEL[kind]}ในไฟล์`);
+      }
+    }
     // The blank first row of a new form makes way for what was read
-    setLines((prev) => [...prev.filter((l) => l.id || l.description.trim() || l.category), ...read]);
-    setImageNotes([`เติมจากภาพแล้ว ${read.length} รายการ กรุณาตรวจชื่อ จำนวน และหน่วยก่อนส่ง`, ...notes]);
+    setLines((prev) => withEveryKind([...prev.filter((l) => l.id || l.description.trim() || l.category), ...read]));
+    setImageNotes([`เติมจากไฟล์แล้ว ${read.length} รายการ กรุณาตรวจชื่อ จำนวน${priced ? ' หน่วย และราคา' : ' และหน่วย'}ก่อนส่ง`, ...notes]);
   };
   const removeImageLines = () => {
-    setLines((prev) => {
-      const rest = prev.filter((l) => !l.fromImage);
-      return rest.length ? rest : kinds.map(emptyLine);
-    });
+    setLines((prev) => withEveryKind(prev.filter((l) => !l.fromImage)));
     setImageNotes(null);
   };
 
@@ -833,8 +852,8 @@ export function PrForm({
             {error}
           </p>
         )}
-        {prType === 'GOODS' && !purchasingEdit && (
-          <PrImageButton disabled={pending} onRead={fillFromImage} onError={setError} onBusy={setReadingImage} />
+        {prType !== 'LABOR' && !purchasingEdit && (
+          <PrImageButton disabled={pending} onRead={fillFromFile} onError={setError} onBusy={setReadingImage} />
         )}
         <button
           type="button"
@@ -880,7 +899,7 @@ export function PrForm({
             <p className="font-semibold">{imageNotes[0]}</p>
             <div className="flex gap-3 text-xs font-medium">
               <button type="button" onClick={removeImageLines} className="text-red-600 hover:underline">
-                ลบรายการที่เติมจากภาพ
+                ลบรายการที่เติมจากไฟล์
               </button>
               <button type="button" onClick={() => setImageNotes(null)} className="text-slate-600 hover:underline">
                 ปิดข้อความ

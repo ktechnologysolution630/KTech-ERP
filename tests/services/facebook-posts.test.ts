@@ -90,6 +90,9 @@ describe('facebook posts', () => {
     // Due at 09:00 Bangkok that day
     expect(post!.scheduledAt.toISOString()).toBe('2026-12-21T02:00:00.000Z');
 
+    // The database stamps the real time; put the draft on the test's Monday so the test passes on any date
+    await db.update(facebookPosts).set({ createdAt: MONDAY_7AM }).where(eq(facebookPosts.id, post!.id));
+
     // Same day again: nothing new
     expect(await createDraftsForNewPhotos(db, new Date(MONDAY_7AM.getTime() + 3600_000), caption)).toEqual([]);
     // Thursday with no new photos: nothing
