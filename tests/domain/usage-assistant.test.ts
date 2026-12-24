@@ -176,7 +176,8 @@ describe('usage assistant', () => {
     }
     expect(best('เปลี่ยนเลขที่เอกสาร', ['ADMIN'])).not.toMatch(/อัปเดตเอกสาร/);
     expect(starterQuestions(['FOREMAN'])).toContain('พิมพ์ใบสั่งวัสดุหน้างาน');
-    expect(starterQuestions(['OWNER'])).toContain('อัปเดตเอกสารใบสั่งวัสดุหน้างาน');
+    expect(starterQuestions(['OWNER'])).toContain('เพิ่มรายการในใบสั่งวัสดุหน้างาน');
+    for (const q of ['เพิ่มรายการในใบสั่งวัสดุหน้างาน', 'ใบสั่งวัสดุแก้รายการยังไง']) expect(best(q, ['OWNER']), q).toBe('แก้รายการในใบสั่งวัสดุหน้างานได้ในเว็บ');
     expect(best('KDesk ต้องกดยอมรับไหม', ['ADMIN'])).toMatch(/รีโมตช่วยเหลือ/);
   });
 
