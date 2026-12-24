@@ -11,8 +11,8 @@ export const companyDocuments = pgTable('company_documents', {
   title: text('title').notNull(),
   /** Who fills it in and what happens to it next */
   description: text('description').default('').notNull(),
-  /** The form the system can draw from edited items; null when the document is only ever uploaded */
-  template: text('template').$type<'SITE_MATERIAL'>(),
+  /** The form the system draws; null when the document is only ever uploaded. Only the list has items to edit. */
+  template: text('template').$type<'SITE_ORDER_FORM' | 'SITE_ITEM_LIST'>(),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
@@ -30,7 +30,7 @@ export const companyDocumentVersions = pgTable(
     note: text('note').default('').notNull(),
     /** Null for the version that came with the system */
     uploadedBy: uuid('uploaded_by').references(() => users.id),
-    /** The items this version was made from in the app; null for an uploaded file */
+    /** The items of ลิสต์รายการและรหัสกลุ่ม in this version; null for an uploaded file */
     content: jsonb('content').$type<SiteFormContent>(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },

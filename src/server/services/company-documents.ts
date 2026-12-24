@@ -6,6 +6,7 @@ import { type Db } from '@/db/client';
 import { companyDocuments, companyDocumentVersions, users, type SessionUser } from '@/db/schema';
 import { DomainError } from '@/domain/errors';
 import {
+  COLUMN_NAMES,
   DEFAULT_SITE_FORM,
   groupName,
   MAX_ITEM_NAME,
@@ -16,7 +17,7 @@ import {
   type SiteFormContent,
 } from '@/domain/site-material-form';
 import { ensureFontsRegistered } from '@/pdf/layout';
-import { SiteMaterialFormPdf } from '@/pdf/site-material-form';
+import { SiteItemListPdf, SiteOrderFormPdf } from '@/pdf/site-material-form';
 import { can } from '@/server/policy';
 import { logActivity } from './activity';
 import { removeStoredFile, storeFile } from './attachments';
@@ -36,7 +37,7 @@ export interface CompanyDocument {
   id: string;
   title: string;
   description: string;
-  /** The items to edit in the app, for a form the system draws; null for other documents */
+  /** The items to edit in the app, for ลิสต์รายการและรหัสกลุ่ม; null for other documents */
   siteForm: SiteFormContent | null;
   /** The version in use is an uploaded file, so saving edited items replaces it with the system's own form */
   currentIsUpload: boolean;
@@ -84,7 +85,7 @@ export async function listCompanyDocuments(db: Db): Promise<CompanyDocument[]> {
       id,
       title,
       description,
-      siteForm: template === 'SITE_MATERIAL' ? (own.find((v) => v.content)?.content ?? DEFAULT_SITE_FORM) : null,
+      siteForm: template === 'SITE_ITEM_LIST' ? (own.find((v) => v.content)?.content ?? DEFAULT_SITE_FORM) : null,
       currentIsUpload: !!own[0]?.uploadedBy && !own[0].content,
       versions: own.map((v) => ({ id: v.id, version: v.version, url: v.url, note: v.note, uploaderName: v.uploaderName, createdAt: v.createdAt })),
     };
@@ -109,32 +110,50 @@ function parseSiteForm(input: unknown): SiteFormContent {
   }
   SITE_FORM_COLUMNS.forEach((_, c) => {
     const room = roomLeft(content, c);
-    if (room < 0) throw new DomainError('VALIDATION', `คอลัมน์${c === 0 ? 'ซ้าย' : 'ขวา'}มีรายการเกินหน้ากระดาษ ${-room} รายการ`, 400);
+    if (room < 0) throw new DomainError('VALIDATION', `คอลัมน์${COLUMN_NAMES[c]}มีรายการเกินหน้ากระดาษ ${-room} รายการ`, 400);
   });
   return content;
 }
 
-async function drawSiteForm(db: Db, content: SiteFormContent): Promise<Buffer> {
+async function drawItemList(db: Db, content: SiteFormContent): Promise<Buffer> {
   ensureFontsRegistered();
   const { header } = await getFormTemplates(db);
-  return renderToBuffer(SiteMaterialFormPdf({ content, companyName: header.companyNameEn }) as unknown as React.ReactElement<never>);
+  return renderToBuffer(SiteItemListPdf({ content, companyName: header.companyNameEn }) as unknown as React.ReactElement<never>);
+}
+
+/** The PDF of a version that came with the system: its url leads here, as no file is stored for it */
+export async function drawBuiltInVersion(db: Db, versionId: string): Promise<Buffer> {
+  const [version] = z.string().uuid().safeParse(versionId).success
+    ? await db
+        .select({ template: companyDocuments.template, content: companyDocumentVersions.content })
+        .from(companyDocumentVersions)
+        .innerJoin(companyDocuments, eq(companyDocuments.id, companyDocumentVersions.documentId))
+        .where(eq(companyDocumentVersions.id, versionId))
+    : [];
+  if (version?.template === 'SITE_ITEM_LIST') return drawItemList(db, version.content ?? DEFAULT_SITE_FORM);
+  if (version?.template === 'SITE_ORDER_FORM') {
+    ensureFontsRegistered();
+    const { header } = await getFormTemplates(db);
+    return renderToBuffer(SiteOrderFormPdf({ companyName: header.companyNameEn }) as unknown as React.ReactElement<never>);
+  }
+  throw new DomainError('NOT_FOUND', 'ไม่พบเอกสารนี้', 404);
 }
 
 /** The PDF the edited items would make, without saving it */
 export async function previewSiteForm(db: Db, actor: SessionUser, input: unknown): Promise<Buffer> {
   assertManager(actor);
-  return drawSiteForm(db, parseSiteForm(input));
+  return drawItemList(db, parseSiteForm(input));
 }
 
-/** Draws the form from the edited items and puts it in use as a new version */
+/** Draws the list from the edited items and puts it in use as a new version */
 export async function saveSiteForm(db: Db, actor: SessionUser, id: string, input: unknown, note?: string): Promise<number> {
   assertManager(actor);
   const [doc] = await db.select({ template: companyDocuments.template }).from(companyDocuments).where(eq(companyDocuments.id, id));
   if (!doc) throw new DomainError('NOT_FOUND', 'ไม่พบเอกสารนี้', 404);
-  if (doc.template !== 'SITE_MATERIAL') throw new DomainError('VALIDATION', 'เอกสารนี้แก้รายการในเว็บไม่ได้ ให้อัปโหลดไฟล์ใหม่แทน', 400);
+  if (doc.template !== 'SITE_ITEM_LIST') throw new DomainError('VALIDATION', 'เอกสารนี้แก้รายการในเว็บไม่ได้ ให้อัปโหลดไฟล์ใหม่แทน', 400);
   const content = parseSiteForm(input);
-  const pdf = await drawSiteForm(db, content);
-  const file = new File([new Uint8Array(pdf)], 'site-material-form.pdf', { type: 'application/pdf' });
+  const pdf = await drawItemList(db, content);
+  const file = new File([new Uint8Array(pdf)], 'site-item-list.pdf', { type: 'application/pdf' });
   return replaceCompanyDocument(db, actor, id, { file, note, content });
 }
 

@@ -176,8 +176,9 @@ describe('usage assistant', () => {
     }
     expect(best('เปลี่ยนเลขที่เอกสาร', ['ADMIN'])).not.toMatch(/อัปเดตเอกสาร/);
     expect(starterQuestions(['FOREMAN'])).toContain('พิมพ์ใบสั่งวัสดุหน้างาน');
-    expect(starterQuestions(['OWNER'])).toContain('เพิ่มรายการในใบสั่งวัสดุหน้างาน');
-    for (const q of ['เพิ่มรายการในใบสั่งวัสดุหน้างาน', 'ใบสั่งวัสดุแก้รายการยังไง']) expect(best(q, ['OWNER']), q).toBe('แก้รายการในใบสั่งวัสดุหน้างานได้ในเว็บ');
+    expect(starterQuestions(['OWNER'])).toContain('เพิ่มรายการในแผ่นลิสต์รายการ');
+    for (const q of ['เพิ่มรายการในใบสั่งวัสดุหน้างาน', 'ใบสั่งวัสดุแก้รายการยังไง', 'เพิ่มรายการในแผ่นลิสต์รายการ']) expect(best(q, ['OWNER']), q).toBe('แก้รายการในแผ่นลิสต์รายการได้ในเว็บ');
+    for (const q of ['ดูรหัสกลุ่มที่ไหน', 'พิมพ์แผ่นลิสต์รายการ']) expect(best(q, ['FOREMAN']), q).toBe('ใบสั่งวัสดุหน้างานเหลือหน้าเดียว รหัสกลุ่มแยกเป็นแผ่นลิสต์รายการ');
     expect(best('KDesk ต้องกดยอมรับไหม', ['ADMIN'])).toMatch(/รีโมตช่วยเหลือ/);
   });
 
