@@ -1,18 +1,14 @@
 'use client';
 
 import { useRef, useState, useTransition } from 'react';
-import { Download, Eye, FileText, History, Plus, Printer, Trash2, Upload } from 'lucide-react';
+import { Download, Eye, FileText, History, ListPlus, Plus, Printer, Trash2, Upload } from 'lucide-react';
 import { DocumentViewer } from '@/components/project-site/document-viewer';
+import type { SiteFormContent } from '@/domain/site-material-form';
 import { addDocumentAction, deleteDocumentAction, replaceDocumentAction } from './actions';
+import { SiteFormEditor } from './site-form-editor';
+import { button, input, labelCls, primary } from './styles';
 
 const MAX_FILE_MB = 10;
-const button =
-  'inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50';
-const primary =
-  'inline-flex items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50';
-const input = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm placeholder:text-slate-400';
-const labelCls = 'mb-1 block text-xs font-medium text-slate-700';
-
 interface VersionView {
   id: string;
   version: number;
@@ -26,6 +22,8 @@ interface DocumentView {
   id: string;
   title: string;
   description: string;
+  siteForm: SiteFormContent | null;
+  currentIsUpload: boolean;
   versions: VersionView[];
 }
 
@@ -118,6 +116,7 @@ export function DocumentsClient({ documents, canManage }: { documents: DocumentV
   const [viewing, setViewing] = useState<OpenFile | null>(null);
   /** The document whose upload form is open; 'new' adds a document */
   const [uploading, setUploading] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
   const [historyOf, setHistoryOf] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ ok: boolean; message: string } | null>(null);
   const [deleting, startDelete] = useTransition();
@@ -137,11 +136,19 @@ export function DocumentsClient({ documents, canManage }: { documents: DocumentV
 
   const openForm = (key: string) => {
     setNotice(null);
+    setEditing(null);
     setUploading((k) => (k === key ? null : key));
+  };
+
+  const openEditor = (id: string) => {
+    setNotice(null);
+    setUploading(null);
+    setEditing((k) => (k === id ? null : id));
   };
 
   const done = (message: string) => {
     setUploading(null);
+    setEditing(null);
     setNotice({ ok: true, message });
   };
 
@@ -211,6 +218,11 @@ export function DocumentsClient({ documents, canManage }: { documents: DocumentV
             </div>
 
             <div className="flex flex-wrap gap-2 border-t border-slate-100 pt-3">
+              {canManage && doc.siteForm && (
+                <button type="button" onClick={() => openEditor(doc.id)} aria-expanded={editing === doc.id} className={button}>
+                  <ListPlus className="h-4 w-4" /> แก้รายการ
+                </button>
+              )}
               {canManage && (
                 <button type="button" onClick={() => openForm(doc.id)} aria-expanded={uploading === doc.id} className={button}>
                   <Upload className="h-4 w-4" /> อัปโหลดไฟล์ใหม่แทน
@@ -238,6 +250,10 @@ export function DocumentsClient({ documents, canManage }: { documents: DocumentV
             </div>
 
             {uploading === doc.id && <UploadForm doc={doc} onDone={done} onCancel={() => setUploading(null)} />}
+
+            {editing === doc.id && doc.siteForm && (
+              <SiteFormEditor id={doc.id} saved={doc.siteForm} replacesUpload={doc.currentIsUpload} onDone={done} onCancel={() => setEditing(null)} />
+            )}
 
             {historyOf === doc.id && (
               <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200">
