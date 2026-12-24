@@ -28,3 +28,4 @@ export * from './petty-cash';
 export * from './delegations';
 export * from './vendor-docs';
 export * from './facebook';
+export * from './company-documents';

@@ -89,7 +89,7 @@ export const SYSTEM_RESET_CONFIRM = 'ล้างข้อมูลทั้ง�
 export const KEPT_COUNTERS = ['BOQ', 'PJ', 'V', 'MAT', 'AST', 'TO'] as const;
 
 /** Files and comments on these stay, since the records they hang on stay */
-const KEPT_ENTITY_TYPES: EntityType[] = ['BOQ', 'BOQ_TAKEOFF', 'PROJECT', 'MILESTONE', 'VENDOR', 'ITEM', 'ASSET', 'CUSTOMER', 'COMPANY_ACCOUNT', 'ACCOUNT_CATEGORY', 'VAULT'];
+const KEPT_ENTITY_TYPES: EntityType[] = ['BOQ', 'BOQ_TAKEOFF', 'PROJECT', 'MILESTONE', 'VENDOR', 'ITEM', 'ASSET', 'CUSTOMER', 'COMPANY_ACCOUNT', 'ACCOUNT_CATEGORY', 'VAULT', 'COMPANY_DOC'];
 
 const STARTED_MILESTONE = inArray(milestones.status, ['CLAIMED', 'APPROVED', 'PAID']);
 const ALERTED_BOQ_LINE = ne(boqLines.usageAlertLevel, 0);
