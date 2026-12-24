@@ -239,25 +239,34 @@ describe('facebook posts', () => {
 });
 
 describe('watermark', () => {
-  test('repeats the logo faintly over the whole photo', async () => {
-    const white = await sharp({ create: { width: 1000, height: 800, channels: 3, background: '#ffffff' } }).png().toBuffer();
-    const out = await watermarkPhoto(white, await defaultLogo());
+  test('logo in the top-left corner and the company name repeated over the whole photo', async () => {
+    const grey = await sharp({ create: { width: 1000, height: 800, channels: 3, background: '#404040' } }).png().toBuffer();
+    const out = await watermarkPhoto(grey, await defaultLogo());
     const { data, info } = await sharp(out.content).raw().toBuffer({ resolveWithObject: true });
     expect([info.width, info.height]).toEqual([1000, 800]);
-    // Count the logo's blue tint in each quarter of the photo, and the strongest tint anywhere
-    const tinted = [0, 0, 0, 0];
-    let strongest = 0;
-    for (let y = 0; y < info.height; y += 4) {
-      for (let x = 0; x < info.width; x += 4) {
-        const i = (y * info.width + x) * info.channels;
-        const tint = data[i + 2]! - data[i]!;
-        strongest = Math.max(strongest, tint);
-        if (tint > 8) tinted[(y < 400 ? 0 : 2) + (x < 500 ? 0 : 1)]!++;
+    const px = (x: number, y: number) => {
+      const i = (y * info.width + x) * info.channels;
+      return [data[i]!, data[i + 1]!, data[i + 2]!];
+    };
+    // The logo's blue in the top-left corner
+    let blue = 0;
+    for (let y = 20; y < 100; y += 2) for (let x = 20; x < 100; x += 2) {
+      const [r, , b] = px(x, y);
+      if (b - r > 40) blue++;
+    }
+    expect(blue).toBeGreaterThan(100);
+    // The see-through white words lighten the grey in every quarter, but never to solid white
+    const light = [0, 0, 0, 0];
+    let brightest = 0;
+    for (let y = 150; y < info.height; y += 3) {
+      for (let x = 0; x < info.width; x += 3) {
+        const [r, g, b] = px(x, y);
+        brightest = Math.max(brightest, r);
+        if (r > 90 && Math.abs(r - b) < 15 && Math.abs(r - g) < 15) light[(y < 400 ? 0 : 2) + (x < 500 ? 0 : 1)]!++;
       }
     }
-    for (const q of tinted) expect(q).toBeGreaterThan(100);
-    // Faint: never close to the solid logo blue
-    expect(strongest).toBeLessThan(40);
+    for (const q of light) expect(q).toBeGreaterThan(50);
+    expect(brightest).toBeLessThan(200);
   });
 
   test('turns phone photos upright and shrinks very large photos', async () => {
