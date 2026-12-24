@@ -7,7 +7,8 @@ import { projects } from './master';
  * APPROVED: will go to the page at scheduledAt. POSTED: on the page. SKIPPED: an admin chose not to post.
  * FAILED: Facebook refused it; the error says why and an admin may approve it again.
  */
-export type FacebookPostStatus = 'DRAFT' | 'APPROVED' | 'POSTED' | 'SKIPPED' | 'FAILED';
+/** POSTING: a run has taken it and is putting it on the page right now */
+export type FacebookPostStatus = 'DRAFT' | 'APPROVED' | 'POSTING' | 'POSTED' | 'SKIPPED' | 'FAILED';
 
 /** One Facebook Page post about one project, made from photos uploaded to that project's albums. */
 export const facebookPosts = pgTable(
