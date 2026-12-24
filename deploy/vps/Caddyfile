@@ -1,0 +1,8 @@
+{$SITE_ADDRESS} {
+	encode zstd gzip
+	reverse_proxy app:3000 {
+		# While the app restarts for an update, wait for it instead of showing an error
+		lb_try_duration 60s
+		lb_try_interval 500ms
+	}
+}

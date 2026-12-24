@@ -1,6 +1,6 @@
 # ย้าย KTech ERP ไปรันเอง (QNAP NAS หรือ VPS)
 
-ไฟล์ชุดนี้ใช้ได้ทั้ง 2 ทาง เลือกทางไหนก็ใช้ไฟล์เดียวกัน
+ไฟล์ชุดนี้ใช้กับ NAS ถ้าใช้ VPS ดู [deploy/vps](../vps/README.md)
 
 | | QNAP TS-332X ในออฟฟิศ | VPS (เช่า server) |
 |---|---|---|
@@ -91,38 +91,15 @@ Container Station › **Registry** (QTS 4.5 อยู่ใน Preferences › R
 4. กลับไปกด **Start** ที่ `ktech-app`
 
 ### A5. ใช้งาน
-- ในออฟฟิศ: `http://<IP ของ NAS>:3000`
-- ข้างนอก: `https://erp.โดเมนของคุณ`
+- ในออฟฟิศและข้างนอกใช้ที่อยู่เดียวกัน (เข้าผ่าน `http://<IP ของ NAS>:3000` จะล็อกอินไม่ผ่าน เพราะระบบบังคับ HTTPS)
+  `https://erp.โดเมนของคุณ`
 - ล็อกอินด้วยอีเมล/รหัสเดิมจาก Render ได้ทันที
 
 ---
 
-## ทาง B: ติดตั้งบน VPS (Ubuntu)
+## ทาง B: ติดตั้งบน VPS
 
-```bash
-# ติดตั้ง Docker
-curl -fsSL https://get.docker.com | sh
-
-# เตรียมโฟลเดอร์
-sudo mkdir -p /opt/ktech/postgres /opt/ktech/backups
-cd /opt/ktech
-# คัดลอก docker-compose.yml ที่แก้แล้วมาไว้ที่นี่ แล้วบอกตำแหน่งข้อมูล
-echo "KTECH_DIR=/opt/ktech" > .env
-
-# ใส่รหัสดึงอิมเมจ (Password = token จากขั้นที่ 0)
-docker login ghcr.io -u <ชื่อผู้ใช้ GitHub>
-
-docker compose up -d
-```
-
-กู้ข้อมูลจาก Render: อัปโหลดไฟล์ `.dir.tar.gz` ไปไว้ที่ `/opt/ktech/backups` แล้ว
-```bash
-docker stop ktech-app
-docker exec ktech-db ktech-restore /backups/<ชื่อไฟล์>.dir.tar.gz
-docker start ktech-app
-```
-
-บน VPS ถ้าไม่ต้องการให้เปิดพอร์ต 3000 ตรง ๆ ให้ลบ 2 บรรทัด `ports:` ของ app ออก (เข้าผ่าน tunnel อย่างเดียว)
+ใช้ชุดติดตั้งแยกสำหรับ VPS: [deploy/vps/README.md](../vps/README.md)
 
 **ใช้ NAS เก็บ backup ของ VPS:** บน QNAP เปิด Hybrid Backup Sync › Sync › ดึงโฟลเดอร์ `/opt/ktech/backups` จาก VPS ผ่าน SFTP/rsync มาเก็บทุกวัน
 
@@ -133,7 +110,6 @@ docker start ktech-app
 **อัปเดตระบบเป็นเวอร์ชันล่าสุด** (หลังมีการแก้ระบบและ GitHub สร้างอิมเมจเสร็จ)
 - QNAP: Container Station › แอป `ktech` › เลือก container `ktech-app` › **Recreate** และติ๊ก "pull image"
   ถ้าเวอร์ชันนั้นไม่มีปุ่ม Recreate: ลบแอป `ktech` แล้วสร้างใหม่ด้วย YAML เดิม (ข้อมูลไม่หาย เพราะเก็บอยู่ใน `/share/Container/ktech`)
-- VPS: `cd /opt/ktech && docker compose pull && docker compose up -d`
 
 ระบบปรับโครงสร้างฐานข้อมูลให้เองตอนเปิด ไม่ต้องทำอะไรเพิ่ม
 
