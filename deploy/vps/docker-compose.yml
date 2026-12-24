@@ -1,0 +1,118 @@
+# KTech ERP on a VPS (sized for Hosting Lotus Cloud VPS Linux 3: 4 cores, 8 GB RAM, 180 GB SSD).
+# Guide: deploy/vps/README.md. Do not edit values here: install.sh writes them to .env and app.env.
+#
+# Database and app run in UTC, as on Render, so dates come out the same after the move.
+name: ktech
+
+services:
+  db:
+    image: ghcr.io/ktechnologysolution630/ktech-erp-db:latest
+    container_name: ktech-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ktech
+      POSTGRES_USER: ktech
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?run install.sh first}
+    command:
+      - postgres
+      - -c
+      - shared_buffers=1GB
+      - -c
+      - effective_cache_size=3GB
+      - -c
+      - work_mem=16MB
+      - -c
+      - maintenance_work_mem=256MB
+      - -c
+      - max_connections=60
+    shm_size: 256m
+    volumes:
+      - ./data/postgres:/var/lib/postgresql
+      - ./backups:/backups
+    mem_limit: 2500m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ktech -d ktech"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    logging: &logging
+      driver: json-file
+      options: { max-size: 10m, max-file: "5" }
+
+  app:
+    image: ghcr.io/ktechnologysolution630/ktech-erp:latest
+    container_name: ktech-app
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      # raw: a "$" or "#" inside a secret is kept as typed
+      - path: app.env
+        format: raw
+    environment:
+      DATABASE_URL: postgres://ktech:${DB_PASSWORD}@db:5432/ktech
+      NODE_OPTIONS: --max-old-space-size=2048
+    # server.mjs lets running requests finish for up to 25 s
+    stop_grace_period: 30s
+    mem_limit: 3g
+    logging: *logging
+
+  # HTTPS: gets and renews the certificate by itself
+  web:
+    image: caddy:2-alpine
+    container_name: ktech-web
+    restart: unless-stopped
+    depends_on:
+      - app
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?run install.sh first}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./data/caddy:/data
+    mem_limit: 256m
+    logging: *logging
+
+  # Facebook posts: replaces cron-job.org. Does nothing until the page id and token are set (ktech facebook),
+  # so a test copy never posts to the real page.
+  scheduler:
+    image: ghcr.io/ktechnologysolution630/ktech-erp-db:latest
+    container_name: ktech-scheduler
+    restart: unless-stopped
+    depends_on:
+      - app
+    env_file:
+      - path: app.env
+        format: raw
+    entrypoint: ["sh", "/scheduler.sh"]
+    init: true
+    volumes:
+      - ./scheduler.sh:/scheduler.sh:ro
+    mem_limit: 64m
+    logging: *logging
+
+  backup:
+    image: ghcr.io/ktechnologysolution630/ktech-erp-db:latest
+    container_name: ktech-backup
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    entrypoint: ["ktech-backup-loop"]
+    init: true
+    environment:
+      PGHOST: db
+      POSTGRES_DB: ktech
+      POSTGRES_USER: ktech
+      PGPASSWORD: ${DB_PASSWORD}
+      BACKUP_HOUR: "2"
+      BACKUP_KEEP_DAYS: "30"
+      TZ: Asia/Bangkok
+    volumes:
+      - ./backups:/backups
+    mem_limit: 512m
+    logging: *logging
