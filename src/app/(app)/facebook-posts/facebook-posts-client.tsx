@@ -10,6 +10,7 @@ import { createDraftsNowAction, markFacebookPostPostedAction, saveFacebookPostAc
 const STATUS: Record<FacebookPostStatus, { label: string; cls: string }> = {
   DRAFT: { label: 'รออนุมัติ', cls: 'bg-amber-100 text-amber-800' },
   APPROVED: { label: 'อนุมัติแล้ว รอเวลาโพสต์', cls: 'bg-blue-100 text-blue-800' },
+  POSTING: { label: 'กำลังโพสต์ขึ้นเพจ…', cls: 'bg-indigo-100 text-indigo-800' },
   POSTED: { label: 'โพสต์แล้ว', cls: 'bg-emerald-100 text-emerald-800' },
   SKIPPED: { label: 'ไม่โพสต์', cls: 'bg-slate-100 text-slate-600' },
   FAILED: { label: 'โพสต์ไม่สำเร็จ', cls: 'bg-rose-100 text-rose-700' },
@@ -29,7 +30,7 @@ function PostCard({ post, maxPhotos, configured }: { post: FacebookPostDto; maxP
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const [copied, setCopied] = useState(false);
-  const editable = post.status !== 'POSTED';
+  const editable = post.status !== 'POSTED' && post.status !== 'POSTING';
   const status = STATUS[post.status];
 
   const toggle = (id: string) => {
@@ -235,7 +236,7 @@ export function FacebookPostsClient({ posts, configured, maxPhotos }: { posts: F
   const [drafting, startDrafting] = useTransition();
   const [note, setNote] = useState<string | null>(null);
   const shown = useMemo(
-    () => (filter === 'ALL' ? posts : posts.filter((p) => p.status === 'DRAFT' || p.status === 'APPROVED' || p.status === 'FAILED')),
+    () => (filter === 'ALL' ? posts : posts.filter((p) => p.status === 'DRAFT' || p.status === 'APPROVED' || p.status === 'POSTING' || p.status === 'FAILED')),
     [filter, posts],
   );
   return (

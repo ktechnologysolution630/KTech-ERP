@@ -35,6 +35,14 @@ const MAX_CAPTION = 5000;
 const BANGKOK_OFFSET_MS = 7 * 60 * 60 * 1000;
 const CAPTION_MODEL = 'claude-sonnet-5-5';
 const GRAPH_VERSION = process.env.FACEBOOK_GRAPH_VERSION || 'v23.0';
+/**
+ * A post a run took longer ago than this was cut off (server restart, deploy) before it finished: it is shown as
+ * failed and may be approved again, after checking the page
+ */
+const POSTING_STALE_MS = 30 * 60 * 1000;
+const INTERRUPTED = 'การโพสต์ถูกขัดจังหวะ (เช่น ระบบรีสตาร์ต) กรุณาเปิดเพจดูก่อนว่าโพสต์นี้ขึ้นแล้วหรือยัง ถ้ายังไม่ขึ้นให้กดอนุมัติใหม่ ถ้าขึ้นแล้วให้กด "โพสต์เองแล้ว"';
+const isStalePosting = (p: { status: FacebookPostStatus; updatedAt: Date }, now = new Date()) =>
+  p.status === 'POSTING' && now.getTime() - p.updatedAt.getTime() > POSTING_STALE_MS;
 
 export const canManageFacebookPosts = (actor: SessionUser) => can(actor, 'settings.manage');
 
@@ -285,6 +293,7 @@ export async function listFacebookPosts(db: Db, actor: SessionUser, limit = 60):
       facebookPostId: facebookPosts.facebookPostId,
       error: facebookPosts.error,
       createdAt: facebookPosts.createdAt,
+      updatedAt: facebookPosts.updatedAt,
     })
     .from(facebookPosts)
     .innerJoin(projects, eq(projects.id, facebookPosts.projectId))
@@ -298,10 +307,13 @@ export async function listFacebookPosts(db: Db, actor: SessionUser, limit = 60):
     : [];
   const byId = new Map(photos.map((p) => [p.id, p]));
 
-  return rows.map(({ sourcePhotoIds, ...r }) => {
+  return rows.map(({ sourcePhotoIds, updatedAt, ...r }) => {
     const order = [...r.photoIds, ...sourcePhotoIds.filter((id) => !r.photoIds.includes(id))];
+    const stale = isStalePosting({ status: r.status, updatedAt });
     return {
       ...r,
+      status: stale ? ('FAILED' as const) : r.status,
+      error: stale ? INTERRUPTED : r.error,
       // A photo deleted from the album since drops out of the post too
       photoIds: r.photoIds.filter((id) => byId.has(id)),
       photos: order.flatMap((id) => (byId.has(id) ? [byId.get(id)!] : [])),
@@ -324,6 +336,10 @@ async function loadEditable(db: Db, id: string) {
   const [post] = await db.select().from(facebookPosts).where(eq(facebookPosts.id, id)).limit(1);
   if (!post) throw new DomainError('NOT_FOUND', 'ไม่พบโพสต์นี้', 404);
   if (post.status === 'POSTED') throw new DomainError('INVALID_STATE', 'โพสต์นี้ขึ้นเพจไปแล้ว แก้ไขในระบบไม่ได้');
+  // While a run is putting it on the page, approving or editing it again could post it twice
+  if (post.status === 'POSTING' && !isStalePosting(post)) {
+    throw new DomainError('INVALID_STATE', 'ระบบกำลังโพสต์ขึ้นเพจอยู่ รอสักครู่แล้วรีเฟรชหน้า');
+  }
   return post;
 }
 
@@ -488,7 +504,7 @@ export async function publishDuePosts(
     // Claim: only one run moves it out of APPROVED
     const claimed = await db
       .update(facebookPosts)
-      .set({ status: 'FAILED', error: 'กำลังโพสต์…', updatedAt: now })
+      .set({ status: 'POSTING', error: '', updatedAt: new Date() })
       .where(and(eq(facebookPosts.id, id), eq(facebookPosts.status, 'APPROVED')))
       .returning();
     const post = claimed[0];
