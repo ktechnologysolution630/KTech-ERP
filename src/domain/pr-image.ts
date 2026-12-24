@@ -1,9 +1,12 @@
 import { normalizeSearch } from '@/lib/search-match';
 import { detectItemType, type RegisterItem } from './item-classify';
 import { ITEM_GROUPS, classifyItem } from './item-groups';
+import type { PrLineKind } from './pr-type';
 
-/** One line read from a photo of a material request */
+/** One line read from a photo or PDF of a request */
 export interface PrImageLine {
+  /** Goods to buy, or hired work */
+  kind: PrLineKind;
   name: string;
   /** Size, model or colour, when it stands in a column of its own */
   size: string;
@@ -15,6 +18,8 @@ export interface PrImageLine {
   /** The code was written on the paper, not judged from the name */
   groupWritten: boolean;
   usedFor: string;
+  /** Price or wage per unit, 0 when not shown; only the priced form uses it */
+  unitPrice: number;
 }
 
 export interface PrImageResult {
@@ -28,35 +33,43 @@ export interface PrImageResult {
 }
 
 export interface PlacedPrLine {
+  kind: PrLineKind;
   itemId: string;
   description: string;
   detail: string;
   qty: string;
   unitName: string;
+  estUnitPrice: string;
   category: string;
   group: string;
   /** Category and group are a guess from the name; the form says so and lets typing change them */
   autoType: boolean;
 }
 
-/** Fits a read line to the PR form: a register item of exactly that name, and its category and group */
+/**
+ * Fits a read line to the PR form: goods take a register item of exactly that name, and its category
+ * and group. Hired work has no register item; its group is filled only when written on the paper.
+ */
 export function placePrImageLine(line: PrImageLine, register: readonly (RegisterItem & { id: string; unitName: string })[]): PlacedPrLine {
   const name = [line.name, line.size].map((s) => s.trim()).filter(Boolean).join(' ');
   const key = normalizeSearch(name);
-  const item = register.find((i) => normalizeSearch(i.name) === key);
+  const work = line.kind === 'LABOR';
+  const item = work ? undefined : register.find((i) => normalizeSearch(i.name) === key);
   const placed = item ? classifyItem(item) : null;
   const read = ITEM_GROUPS.find((g) => g.code === line.groupCode);
   const base = {
+    kind: line.kind,
     itemId: item?.id ?? '',
     description: item?.name ?? name,
     detail: line.usedFor.trim(),
     qty: line.quantity > 0 ? String(line.quantity) : '',
-    unitName: line.unit.trim() || item?.unitName || 'ชิ้น',
+    unitName: line.unit.trim() || item?.unitName || (work ? 'งาน' : 'ชิ้น'),
+    estUnitPrice: line.unitPrice > 0 ? String(line.unitPrice) : '',
   };
   if (placed?.category) return { ...base, category: placed.category, group: placed.group, autoType: false };
-  if (read) return { ...base, category: read.category, group: read.name, autoType: !line.groupWritten };
+  if (read) return { ...base, category: read.category, group: work && !line.groupWritten ? '' : read.name, autoType: !line.groupWritten };
   const found = detectItemType(name, register);
-  return { ...base, category: found?.category ?? '', group: found?.group ?? '', autoType: Boolean(found) };
+  return { ...base, category: found?.category ?? '', group: (!work && found?.group) || '', autoType: Boolean(found) };
 }
 
 /** The project a paper names, by its code (K69-004) or else its full name; undefined when not certain */

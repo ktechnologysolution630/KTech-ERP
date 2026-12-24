@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { placePrImageLine, projectOfPrImage, type PrImageLine } from '@/domain/pr-image';
 
-const read = (p: Partial<PrImageLine>): PrImageLine => ({ name: '', size: '', quantity: 1, unit: '', groupCode: '', groupWritten: false, usedFor: '', ...p });
+const read = (p: Partial<PrImageLine>): PrImageLine => ({ kind: 'GOODS', unitPrice: 0, name: '', size: '', quantity: 1, unit: '', groupCode: '', groupWritten: false, usedFor: '', ...p });
 const register = [{ id: 'i1', code: '30-04-001', name: 'บอลวาล์ว 3/4"', unitName: 'ตัว', category: null }];
 
 describe('placing a line read from a photo', () => {
@@ -20,6 +20,11 @@ describe('placing a line read from a photo', () => {
   it('falls back to the words in the name, and leaves an unread quantity blank', () => {
     expect(placePrImageLine(read({ name: 'สังกะสีลอนเล็ก', quantity: 0 }), [])).toMatchObject({ category: 'งานสถาปัตยกรรม', group: 'งานหลังคา', qty: '' });
     expect(placePrImageLine(read({ name: 'xyz' }), [])).toMatchObject({ category: '', autoType: false });
+  });
+  it('gives hired work no register item, its own unit, its wage, and only a written group', () => {
+    const work = read({ kind: 'LABOR', name: 'บอลวาล์ว 3/4"', groupCode: '30-04', unitPrice: 150 });
+    expect(placePrImageLine(work, register)).toMatchObject({ kind: 'LABOR', itemId: '', unitName: 'งาน', estUnitPrice: '150', category: 'งานสุขาภิบาล', group: '' });
+    expect(placePrImageLine({ ...work, groupWritten: true }, register).group).toBe('ก๊อกน้ำ วาล์ว และอุปกรณ์');
   });
 });
 

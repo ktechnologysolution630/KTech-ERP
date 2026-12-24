@@ -137,7 +137,7 @@ export async function deletePrsAction(
   }
 }
 
-/** Reads photos of a material request into lines for the PR form; nothing is saved */
+/** Reads photos or PDF pages of a request into lines for the PR form; nothing is saved */
 export async function readPrImagesAction(
   input: import('@/server/services/pr-image-read').PrImageInput,
 ): Promise<{ ok: true; value: import('@/domain/pr-image').PrImageResult } | SaveResult> {
