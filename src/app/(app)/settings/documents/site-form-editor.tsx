@@ -3,11 +3,11 @@
 import { useEffect, useRef, useState, useTransition } from 'react';
 import { Eye, Plus, Save, X } from 'lucide-react';
 import { DocumentViewer } from '@/components/project-site/document-viewer';
-import { groupName, MAX_ITEM_NAME, MAX_ITEM_UNIT, roomLeft, SITE_FORM_COLUMNS, type SiteFormContent, type SiteFormItem } from '@/domain/site-material-form';
+import { COLUMN_NAMES, groupName, MAX_ITEM_NAME, MAX_ITEM_UNIT, roomLeft, SITE_FORM_COLUMNS, type SiteFormContent, type SiteFormItem } from '@/domain/site-material-form';
 import { previewSiteFormAction, saveSiteFormAction } from './actions';
 import { button, input, labelCls, primary } from './styles';
 
-/** Edits what ใบสั่งวัสดุหน้างาน prints for ticking, group by group as on the paper, and makes a new version of it */
+/** Edits the items of ลิสต์รายการและรหัสกลุ่ม, group by group as on the paper, and makes a new version of it */
 export function SiteFormEditor({
   id,
   saved,
@@ -77,7 +77,7 @@ export function SiteFormEditor({
     <div className="space-y-4 rounded-lg border border-slate-200 bg-slate-50 p-4">
       {replacesUpload && (
         <p className="text-xs text-amber-800">
-          ฉบับที่ใช้อยู่เป็นไฟล์ที่อัปโหลดเอง ถ้าบันทึกรายการด้านล่าง ระบบจะสร้างฟอร์มของระบบขึ้นมาใช้แทนไฟล์นั้น
+          ฉบับที่ใช้อยู่เป็นไฟล์ที่อัปโหลดเอง ถ้าบันทึกรายการด้านล่าง ระบบจะสร้างแผ่นลิสต์ขึ้นมาใช้แทนไฟล์นั้น
         </p>
       )}
       <div className="grid grid-cols-1 gap-x-6 gap-y-4 lg:grid-cols-2">
@@ -86,9 +86,9 @@ export function SiteFormEditor({
           return (
             <div key={c} className="space-y-4">
               <p className={`text-xs font-medium ${room < 0 ? 'text-red-600' : 'text-slate-600'}`}>
-                คอลัมน์{c === 0 ? 'ซ้าย' : 'ขวา'}ของกระดาษ: {room < 0 ? `เกินหน้า ${-room} รายการ` : `เพิ่มได้อีก ${room} รายการ`}
+                คอลัมน์{COLUMN_NAMES[c]}ของกระดาษ: {room < 0 ? `เกินหน้า ${-room} รายการ` : `เพิ่มได้อีก ${room} รายการ`}
               </p>
-              {column.map(({ code }) => {
+              {column.map((code) => {
                 const items = content[code] ?? [];
                 return (
                   <fieldset key={code} className="space-y-2">
@@ -131,7 +131,7 @@ export function SiteFormEditor({
                         </button>
                       </div>
                     ))}
-                    <button type="button" onClick={() => add(code)} disabled={room <= 0 && items.length > 0} className={button} aria-label={`เพิ่มรายการในกลุ่ม ${groupName(code)}`}>
+                    <button type="button" onClick={() => add(code)} disabled={room <= 0} className={button} aria-label={`เพิ่มรายการในกลุ่ม ${groupName(code)}`}>
                       <Plus className="h-4 w-4" /> เพิ่มรายการ
                     </button>
                   </fieldset>
@@ -164,7 +164,7 @@ export function SiteFormEditor({
           <Save className="h-4 w-4" /> {saving ? 'กำลังบันทึก...' : 'บันทึกเป็นฉบับใหม่'}
         </button>
       </div>
-      {preview && <DocumentViewer name="ตัวอย่างใบสั่งวัสดุหน้างาน.pdf" url={preview} onClose={() => setPreview(null)} />}
+      {preview && <DocumentViewer name="ตัวอย่างลิสต์รายการและรหัสกลุ่ม.pdf" url={preview} onClose={() => setPreview(null)} />}
     </div>
   );
 }

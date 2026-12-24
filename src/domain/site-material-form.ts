@@ -1,9 +1,9 @@
 import { ITEM_GROUPS } from './item-groups';
 
 /**
- * ใบสั่งวัสดุหน้างาน: the paper form foremen fill in (src/pdf/site-material-form.tsx draws it). The things to tick
- * on its second page are edited in ตั้งค่า › อัปเดตเอกสาร; group codes and names follow ITEM_GROUPS, the same as
- * the PR form, and the first page is all blank lines.
+ * ลิสต์รายการและรหัสกลุ่ม: the sheet foremen look at while they fill in ใบสั่งวัสดุหน้างาน (src/pdf/site-material-form.tsx
+ * draws both). Its items of หมวด อื่น are edited in ตั้งค่า › อัปเดตเอกสาร; group codes and names follow ITEM_GROUPS,
+ * the same as the PR form.
  */
 export interface SiteFormItem {
   name: string;
@@ -13,31 +13,28 @@ export interface SiteFormItem {
 /** The items printed under each group code of หมวด อื่น */
 export type SiteFormContent = Record<string, SiteFormItem[]>;
 
-/** The two columns of the second page, with the rows each group has on the original form */
-export const SITE_FORM_COLUMNS: readonly (readonly { code: string; rows: number }[])[] = [
-  [
-    { code: '90-07', rows: 15 },
-    { code: '90-02', rows: 15 },
-  ],
-  [
-    { code: '90-01', rows: 9 },
-    { code: '90-03', rows: 4 },
-    { code: '90-04', rows: 5 },
-    { code: '90-05', rows: 2 },
-    { code: '90-06', rows: 1 },
-    { code: '90-08', rows: 4 },
-  ],
+/** The groups of หมวด อื่น in the three columns of the sheet, left to right */
+export const SITE_FORM_COLUMNS: readonly (readonly string[])[] = [
+  ['90-07', '90-03'],
+  ['90-02', '90-04'],
+  ['90-01', '90-05', '90-06', '90-08'],
 ];
+export const COLUMN_NAMES = ['ซ้าย', 'กลาง', 'ขวา'];
 
-export const SITE_FORM_GROUP_CODES = SITE_FORM_COLUMNS.flat().map((g) => g.code);
+export const SITE_FORM_GROUP_CODES = SITE_FORM_COLUMNS.flat();
 export const groupName = (code: string) => ITEM_GROUPS.find((g) => g.code === code)?.name ?? code;
 
 export const MAX_ITEM_NAME = 45;
 export const MAX_ITEM_UNIT = 10;
 
-/** Row heights in mm: the usual one, and the lowest that still leaves room to write by hand */
-const ROW = 6.9;
-const MIN_ROW = 5.4;
+/** Heights in mm: the space for หมวด อื่น at the foot of the sheet, a group's title bar, the padding around its items, and the gap between groups */
+const COLUMN_HEIGHT = 132;
+const TITLE = 6.4;
+const PADDING = 2.4;
+export const GROUP_GAP = 2.4;
+/** The usual height of an item, and the lowest that still reads well */
+const ROW = 4.45;
+const MIN_ROW = 3.7;
 
 const list = (...rows: string[]): SiteFormItem[] =>
   rows.map((r) => {
@@ -57,41 +54,21 @@ export const DEFAULT_SITE_FORM: SiteFormContent = {
   '90-08': [],
 };
 
-export interface SiteFormColumn {
-  /** Height of every row in the column, in mm */
-  rowHeight: number;
-  groups: { code: string; items: SiteFormItem[]; blanks: number }[];
+const itemsIn = (content: SiteFormContent, column: number) => SITE_FORM_COLUMNS[column]!.map((code) => content[code]?.length ?? 0);
+
+/** What is left of a column's height for its items */
+function heightForItems(content: SiteFormContent, column: number): number {
+  const groups = itemsIn(content, column);
+  return COLUMN_HEIGHT - groups.length * TITLE - (groups.length - 1) * GROUP_GAP - groups.filter((n) => n > 0).length * PADDING;
 }
 
-const usualRows = (column: number) => SITE_FORM_COLUMNS[column]!.reduce((n, g) => n + g.rows, 0);
-const maxRows = (column: number) => Math.floor((usualRows(column) * ROW) / MIN_ROW);
-
-/** Items that still fit in a column of the page; negative when there are too many. An empty group keeps one line. */
+/** Items that still fit in a column of the sheet; negative when there are too many */
 export function roomLeft(content: SiteFormContent, column: number): number {
-  return maxRows(column) - SITE_FORM_COLUMNS[column]!.reduce((n, g) => n + Math.max(1, content[g.code]?.length ?? 0), 0);
+  return Math.floor(heightForItems(content, column) / MIN_ROW) - itemsIn(content, column).reduce((a, b) => a + b, 0);
 }
 
-/**
- * Fits the items on the page: new items take the place of blank lines, first in the groups with the most of
- * them. When only one blank line is left in each group the rows get lower, and after that the last blanks go.
- */
-export function layoutSiteForm(content: SiteFormContent): SiteFormColumn[] {
-  return SITE_FORM_COLUMNS.map((column, c) => {
-    const groups = column.map(({ code, rows }) => {
-      const items = content[code] ?? [];
-      return { code, items, blanks: Math.max(1, rows - items.length) };
-    });
-    // The original leaves งานภูมิทัศน์ without a blank line; one is added only where there is room for it
-    const total = () => groups.reduce((n, g) => n + g.items.length + g.blanks, 0);
-    const trimTo = (target: number, keep: (g: (typeof groups)[number]) => number) => {
-      while (total() > target) {
-        const most = groups.filter((g) => g.blanks > keep(g)).sort((a, b) => b.blanks - a.blanks)[0];
-        if (!most) return;
-        most.blanks--;
-      }
-    };
-    trimTo(usualRows(c), () => 1);
-    trimTo(maxRows(c), (g) => (g.items.length ? 0 : 1));
-    return { groups, rowHeight: Math.min(ROW, (usualRows(c) * ROW) / total()) };
-  });
+/** Height of the items in a column, in mm: lower once there are more than fit at the usual height */
+export function itemHeight(content: SiteFormContent, column: number): number {
+  const count = itemsIn(content, column).reduce((a, b) => a + b, 0);
+  return count ? Math.min(ROW, heightForItems(content, column) / count) : ROW;
 }
